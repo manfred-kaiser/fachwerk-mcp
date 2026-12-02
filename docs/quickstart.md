@@ -6,7 +6,7 @@ Run this inside your Python project.
 
 OpenCode: put the entry into `opencode.jsonc` (`fachwerk-mcp print-config opencode` prints it):
 
-```jsonc
+```json
 {
   "$schema": "https://opencode.ai/config.json",
   "mcp": {
