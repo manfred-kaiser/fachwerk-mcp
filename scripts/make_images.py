@@ -41,22 +41,22 @@ g = head(W, H, "The write gate: an edit passes syntax, structure, format, lint, 
 g += text(W/2, 40, "One call: edit, check, write", 22, weight=700)
 g += text(W/2, 64, "Nothing reaches your files until every check has passed", 14, opacity=0.8)
 y, h = 110, 62
-steps = [("Syntax", "ast"), ("Structure", "tree diff"), ("Fix + format", "isort · black"), ("Lint", "ruff"), ("Types", "ty"), ("mypy", "shadow file")]
-x0, gap, bw = 112, 14, 104
+steps = [("Syntax", "ast", 96), ("Structure", "tree diff", 104), ("Fix + format", "isort · black", 120), ("Lint", "ruff · flake8 · pylint · bandit", 200), ("Types", "ty · mypy", 110)]
+x0, gap = 112, 14
 # bracket label
-bx1 = x0 - 10; bx2 = x0 + len(steps)*bw + (len(steps)-1)*gap + 10
+bx1 = x0 - 10; bx2 = x0 + sum(s[2] for s in steps) + (len(steps)-1)*gap + 10
 g += f'  <rect x="{bx1}" y="{y-14}" width="{bx2-bx1}" height="{h+28}" rx="14" fill="none" stroke="{GOLD}" stroke-width="1.5" stroke-dasharray="6 5"/>\n'
 g += text((bx1+bx2)/2, y-22, "write gate", 12, fill=GOLD, weight=700)
 # edit node
 g += f'  <circle cx="52" cy="{y+h/2}" r="30" fill="{GOLD}" stroke="#12284A" stroke-width="3"/>\n'
 g += text(52, y+h/2+5, "edit", 15, fill="#12284A", weight=700)
 g += f'  <line x1="84" y1="{y+h/2}" x2="{bx1-3}" y2="{y+h/2}" stroke="#FFFFFF" stroke-width="2" marker-end="url(#arr)"/>\n'
-xs = []
-for i, (a, b) in enumerate(steps):
-    x = x0 + i*(bw+gap); xs.append(x)
+x = x0
+for i, (a, b, bw) in enumerate(steps):
     g += box(x, y, bw, h, a, b)
     if i < len(steps)-1:
         g += f'  <line x1="{x+bw+1}" y1="{y+h/2}" x2="{x+bw+gap-2}" y2="{y+h/2}" stroke="#FFFFFF" stroke-width="2" marker-end="url(#arr)"/>\n'
+    x += bw + gap
 # written node
 wx = bx2 + 30
 g += f'  <line x1="{bx2+2}" y1="{y+h/2}" x2="{wx-2}" y2="{y+h/2}" stroke="{GREEN}" stroke-width="2.5" marker-end="url(#arrg)"/>\n'
@@ -80,7 +80,7 @@ a = head(W, H, "Architecture: MCP clients connect over Streamable HTTP or stdio 
 a += text(W/2, 38, "One server, many clients, many projects", 22, weight=700)
 # clients
 a += text(120, 82, "MCP clients", 13, weight=700, fill=GOLD)
-clients = ["Claude Code", "Codex CLI", "Cursor · VS Code · Zed"]
+clients = ["OpenCode", "Claude Code", "Cursor · VS Code · Zed"]
 for i, c in enumerate(clients):
     a += box(30, 98 + i*74, 180, 52, c, size=14)
 # arrows to server
@@ -95,7 +95,7 @@ sx, sy, sw, sh = 290, 66, 380, 376
 a += f'  <rect x="{sx}" y="{sy}" width="{sw}" height="{sh}" rx="18" fill="#FFFFFF" fill-opacity="0.07" stroke="{GOLD}" stroke-width="2"/>\n'
 a += text(sx+sw/2, sy+30, "fachwerk-mcp", 19, weight=700)
 a += text(sx+sw/2, sy+50, "built on the official MCP SDK", 12, opacity=0.8)
-mods = [("Project registry", "allowlist of roots, one lock per project"), ("Symbol index", "cached in $XDG_CACHE_HOME"), ("Language servers", "ruff · ty, shared, stop when idle"), ("Write gate", "syntax · structure · format · lint · types"), ("Sandbox", "commands without network")]
+mods = [("Project registry", "allowlist of roots, one lock per project"), ("Symbol index", "cached in $XDG_CACHE_HOME"), ("Language servers", "ty · ruff, shared, stop when idle"), ("Write gate", "your strict chain, only new findings block"), ("Sandbox", "tests and commands without network")]
 for i, (m, d) in enumerate(mods):
     acc = GOLD if m == "Write gate" else None
     a += box(sx+24, sy+72 + i*58, sw-48, 48, m, d, accent=acc, size=14)
@@ -116,6 +116,70 @@ a += text(820, 368, "caches and tokens live in", 12, opacity=0.9)
 a += text(820, 386, "the XDG folders", 12, opacity=0.9)
 a += "</svg>\n"
 (out/"architecture.svg").write_text(a)
+
+# ------------------------------------------------------------ 2b. the chain, the policy and the baseline
+W, H = 960, 560
+c = head(W, H, "The chain: one strict policy runs black, isort, ruff, flake8, pylint, bandit, mypy and ty on every edit of the agent. The settings of the project are ignored in the default profile; only findings the edit adds block it.")
+c += text(W/2, 38, "Your strictest checks, in front of every write", 22, weight=700)
+c += text(W/2, 62, "One policy, eight tools, one verdict", 14, opacity=0.8)
+# the agent
+c += box(24, 150, 150, 70, "Coding agent", "OpenCode · Claude Code", size=15)
+c += f'  <line x1="176" y1="185" x2="210" y2="185" stroke="#FFFFFF" stroke-width="2" marker-end="url(#arr)"/>\n'
+# the gate with the chain
+gx, gy, gw, gh = 214, 96, 560, 236
+c += f'  <rect x="{gx}" y="{gy}" width="{gw}" height="{gh}" rx="18" fill="#FFFFFF" fill-opacity="0.07" stroke="{GOLD}" stroke-width="2"/>\n'
+c += text(gx+gw/2, gy+28, "fachwerk-mcp write gate", 17, weight=700, fill=GOLD)
+cx = gx + 40
+groups = [("format", ["black", "isort"], 1), ("lint", ["ruff", "flake8", "pylint", "bandit"], 2), ("types", ["mypy", "ty"], 1)]
+for label, tools, cols in groups:
+    gwid = cols*96 + (cols-1)*8
+    c += text(cx + gwid/2, gy+54, label, 12, weight=700, opacity=0.8)
+    for i, tname in enumerate(tools):
+        col, row = i % cols, i // cols
+        c += box(cx + col*104, gy+64 + row*42, 96, 34, tname, size=13, accent=GOLD if label == "lint" else None)
+    cx += gwid + 24
+# the policy feeds the tools
+c += box(gx+40, gy+160, 230, 56, "Recommended policy", "strict, ships with the server", accent=GREEN, size=14)
+c += f'  <path d="M{gx+155} {gy+158} V{gy+150} H{gx+272} V{gy+146}" stroke="{GREEN}" stroke-width="2.5" fill="none" marker-end="url(#arrg)"/>\n'
+c += text(gx+gw-132, gy+178, "all or nothing:", 13, weight=700)
+c += text(gx+gw-132, gy+197, "one failure, nothing written", 12, opacity=0.85)
+c += text(gx+gw-132, gy+215, "only new findings count", 12, opacity=0.85)
+# the project's own settings
+c += box(24, 262, 150, 70, "Your tool settings", "pyproject.toml ...", size=14)
+c += f'  <path d="M176 297 H{gx-4}" stroke="{RED}" stroke-width="2" fill="none" stroke-dasharray="6 5"/>\n'
+c += f'  <circle cx="{(176+gx)/2}" cy="297" r="11" fill="{RED}"/>\n'
+c += text((176+gx)/2, 303, "×", 16, fill="#12284A", weight=700)
+c += text(24, 352, "ignored by default (profile recommended)", 12, fill=RED, weight=600, anchor="start")
+c += text(24, 370, "profile project: your tools and settings;", 12, opacity=0.85, anchor="start")
+c += text(24, 386, "the server then cannot ensure its strict rules", 12, opacity=0.85, anchor="start")
+# outcomes
+ox = gx + gw + 36
+ow = W - ox - 22
+c += f'  <line x1="{gx+gw+2}" y1="168" x2="{ox-4}" y2="168" stroke="{GREEN}" stroke-width="2.5" marker-end="url(#arrg)"/>\n'
+c += f'  <rect x="{ox}" y="146" width="{ow}" height="44" rx="22" fill="{GREEN}"/>\n'
+c += text(ox+ow/2, 174, "written", 15, fill="#12284A", weight=700)
+c += f'  <line x1="{gx+gw+2}" y1="262" x2="{ox-4}" y2="262" stroke="{RED}" stroke-width="2.5" marker-end="url(#arrr)"/>\n'
+c += f'  <rect x="{ox}" y="232" width="{ow}" height="62" rx="12" fill="{RED}" fill-opacity="0.14" stroke="{RED}" stroke-width="1.5"/>\n'
+c += text(ox+ow/2, 258, "rejected", 14, fill=RED, weight=700)
+c += text(ox+ow/2, 278, "every finding", 12, opacity=0.85)
+# baseline strip
+by = 412
+c += f'  <rect x="24" y="{by}" width="{W-48}" height="126" rx="16" fill="#FFFFFF" fill-opacity="0.07" stroke="#FFFFFF" stroke-opacity="0.35" stroke-width="1.5"/>\n'
+c += text(W/2, by+30, "Baseline: a project that is not clean yet still works (example numbers)", 16, weight=700)
+c += text(W/2, by+50, "Findings a file had before the agent started are counted and never block; only what the edit adds does", 12.5, opacity=0.85)
+c += f'  <rect x="170" y="{by+70}" width="150" height="34" rx="8" fill="#A0AEC0" fill-opacity="0.55"/>\n'
+c += text(245, by+92, "12 existing", 13, weight=600)
+c += text(170, by+120, "before the agent's work", 11.5, opacity=0.8, anchor="start")
+c += f'  <rect x="410" y="{by+70}" width="150" height="34" rx="8" fill="#A0AEC0" fill-opacity="0.55"/>\n'
+c += text(485, by+92, "12 existing", 13, weight=600)
+c += f'  <rect x="566" y="{by+70}" width="86" height="34" rx="8" fill="{RED}" fill-opacity="0.9"/>\n'
+c += text(609, by+92, "1 new", 13, fill="#12284A", weight=700)
+c += text(410, by+120, "after the edit: the 1 new finding blocks it", 11.5, opacity=0.8, anchor="start")
+c += f'  <line x1="330" y1="{by+87}" x2="402" y2="{by+87}" stroke="#FFFFFF" stroke-width="2" marker-end="url(#arr)"/>\n'
+c += f'  <rect x="700" y="{by+70}" width="228" height="34" rx="8" fill="{GREEN}" fill-opacity="0.9"/>\n'
+c += text(814, by+92, "fixed by the agent: 0 new → written", 12, fill="#12284A", weight=700)
+c += "</svg>\n"
+(out/"chain.svg").write_text(c)
 
 # ------------------------------------------------------------ 3. demo session (animated terminal)
 def demo(animated=True):

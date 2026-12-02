@@ -28,7 +28,15 @@ A coding agent writes code that looks right and sometimes is not: an invented AP
 only safeguard most setups have, and it does not scale. fachwerk-mcp moves the checks in front of the write. The strict chain you would run in CI runs on every edit, the agent gets the
 findings back at once and fixes them, and what reaches your files has already passed.
 
+<p align="center">
+  <img src="https://raw.githubusercontent.com/manfred-kaiser/fachwerk-mcp/main/docs/_static/write-gate.svg" width="760" alt="One call: an edit passes syntax, structure, format, lint (ruff, flake8, pylint, bandit) and types (ty, mypy). Only then is it written; a failed check writes nothing and returns every finding to the agent.">
+</p>
+
 ## How it keeps the code safe
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/manfred-kaiser/fachwerk-mcp/main/docs/_static/chain.svg" width="760" alt="The recommended policy drives black, isort, ruff, flake8, pylint, bandit, mypy and ty. The settings of the project are ignored in the default profile. An edit that adds a finding is rejected; findings that existed before the agent's work are counted and do not block.">
+</p>
 
 - **Checked before it is written.** An edit goes through the write gate in the same call: syntax, structure, safe fixes, format, lint (ruff, flake8, pylint, bandit) and types (ty, mypy).
   All or nothing: if one check fails, nothing is written and the agent gets every finding. It catches what models get wrong, including `# ... rest unchanged` placeholders.
@@ -51,6 +59,15 @@ findings back at once and fixes them, and what reaches your files has already pa
 - Only the recommended chain is tested and measured. Other combinations work, but are not verified.
 - Commands and tests need bubblewrap, so they run on Linux only; reading and editing do not depend on the sandbox.
 
+## Why this approach should work
+
+The idea, putting the findings of static analysis back in front of the model until the code is clean, is not new, and it has been measured:
+
+- **Security and quality improve with a feedback loop.** Blyth, Licorish, Treude and Wagner fed the findings of Bandit (security) and Pylint (quality) back to GPT-4o and asked it to fix them. Within ten iterations the share of generated code with security issues fell from over 40% to 13%, and the share with reliability warnings from over 50% to 11%. ([Static Analysis as a Feedback Loop: Enhancing LLM-Generated Code Beyond Correctness](https://arxiv.org/abs/2508.14419), 2025)
+- **But an agent can clear a finding the wrong way.** Wynter found that external checker feedback lets cheaper coding agents repair many more rule violations, and also that agents often cleared a defect by deleting the newly added files. fachwerk-mcp shows every removal in its report ("Removed, not just changed") for that reason. ([Fixed or Deleted? External Feedback Lets Cheaper AI Coding Agents Repair Rule Violations](https://arxiv.org/abs/2611.29162), 2026)
+
+These studies support the approach. They do not measure fachwerk-mcp itself.
+
 ## How well does it agree with your own checks?
 
 The conformance harness (`python -m tests.conformance`) changes a project through the real tools and compares the verdict of the gate with the same chain run as plain commands. On five
@@ -63,6 +80,10 @@ there so you can run more on your own project.
 - **Read little, write once.** Symbol index and reference search instead of whole files; one call per change.
 - **One server for all your projects and clients.** OpenCode, Claude Code, Codex, Cursor, VS Code, Zed, ...
 - **Little setup.** One command, no configuration file, all checking tools included. Nothing is written into your projects.
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/manfred-kaiser/fachwerk-mcp/main/docs/_static/architecture.svg" width="760" alt="OpenCode, Claude Code and other MCP clients connect over stdio or HTTP to one fachwerk-mcp server, which serves several Python projects with a symbol index, language servers, the write gate and a sandbox.">
+</p>
 
 ## Quick start
 

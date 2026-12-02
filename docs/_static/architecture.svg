@@ -10,9 +10,9 @@
   <text x="480.0" y="38" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="22" font-weight="700" fill="#FFFFFF" text-anchor="middle" opacity="1">One server, many clients, many projects</text>
   <text x="120" y="82" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="700" fill="#F6B91D" text-anchor="middle" opacity="1">MCP clients</text>
   <rect x="30" y="98" width="180" height="52" rx="10" fill="#FFFFFF" fill-opacity="0.10" stroke="#FFFFFF" stroke-opacity="0.4" stroke-width="1.5"/>
-  <text x="120.0" y="129.0" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="14" font-weight="600" fill="#FFFFFF" text-anchor="middle" opacity="1">Claude Code</text>
+  <text x="120.0" y="129.0" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="14" font-weight="600" fill="#FFFFFF" text-anchor="middle" opacity="1">OpenCode</text>
   <rect x="30" y="172" width="180" height="52" rx="10" fill="#FFFFFF" fill-opacity="0.10" stroke="#FFFFFF" stroke-opacity="0.4" stroke-width="1.5"/>
-  <text x="120.0" y="203.0" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="14" font-weight="600" fill="#FFFFFF" text-anchor="middle" opacity="1">Codex CLI</text>
+  <text x="120.0" y="203.0" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="14" font-weight="600" fill="#FFFFFF" text-anchor="middle" opacity="1">Claude Code</text>
   <rect x="30" y="246" width="180" height="52" rx="10" fill="#FFFFFF" fill-opacity="0.10" stroke="#FFFFFF" stroke-opacity="0.4" stroke-width="1.5"/>
   <text x="120.0" y="277.0" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="14" font-weight="600" fill="#FFFFFF" text-anchor="middle" opacity="1">Cursor · VS Code · Zed</text>
   <path d="M212 124 C 250 124, 250 235, 286 235" stroke="#FFFFFF" stroke-width="2" fill="none" marker-end="url(#arr)"/>
@@ -32,13 +32,13 @@
   <text x="480.0" y="237.0" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="12" font-weight="400" fill="#FFFFFF" text-anchor="middle" opacity="0.75">cached in $XDG_CACHE_HOME</text>
   <rect x="314" y="254" width="332" height="48" rx="10" fill="#FFFFFF" fill-opacity="0.10" stroke="#FFFFFF" stroke-opacity="0.4" stroke-width="1.5"/>
   <text x="480.0" y="276.0" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="14" font-weight="600" fill="#FFFFFF" text-anchor="middle" opacity="1">Language servers</text>
-  <text x="480.0" y="295.0" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="12" font-weight="400" fill="#FFFFFF" text-anchor="middle" opacity="0.75">ruff · ty, shared, stop when idle</text>
+  <text x="480.0" y="295.0" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="12" font-weight="400" fill="#FFFFFF" text-anchor="middle" opacity="0.75">ty · ruff, shared, stop when idle</text>
   <rect x="314" y="312" width="332" height="48" rx="10" fill="#FFFFFF" fill-opacity="0.10" stroke="#F6B91D" stroke-opacity="1" stroke-width="1.5"/>
   <text x="480.0" y="334.0" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="14" font-weight="600" fill="#FFFFFF" text-anchor="middle" opacity="1">Write gate</text>
-  <text x="480.0" y="353.0" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="12" font-weight="400" fill="#FFFFFF" text-anchor="middle" opacity="0.75">syntax · structure · format · lint · types</text>
+  <text x="480.0" y="353.0" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="12" font-weight="400" fill="#FFFFFF" text-anchor="middle" opacity="0.75">your strict chain, only new findings block</text>
   <rect x="314" y="370" width="332" height="48" rx="10" fill="#FFFFFF" fill-opacity="0.10" stroke="#FFFFFF" stroke-opacity="0.4" stroke-width="1.5"/>
   <text x="480.0" y="392.0" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="14" font-weight="600" fill="#FFFFFF" text-anchor="middle" opacity="1">Sandbox</text>
-  <text x="480.0" y="411.0" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="12" font-weight="400" fill="#FFFFFF" text-anchor="middle" opacity="0.75">commands without network</text>
+  <text x="480.0" y="411.0" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="12" font-weight="400" fill="#FFFFFF" text-anchor="middle" opacity="0.75">tests and commands without network</text>
   <text x="820" y="82" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="700" fill="#F6B91D" text-anchor="middle" opacity="1">Your projects</text>
   <path d="M730 108 h22 l8 9 h38 a6 6 0 0 1 6 6 v36 a6 6 0 0 1 -6 6 h-68 a6 6 0 0 1 -6 -6 z" fill="#FFFFFF" fill-opacity="0.92"/>
   <text x="818" y="135" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace" font-size="13" font-weight="600" fill="#FFFFFF" text-anchor="start" opacity="1">~/projects/app</text>
