@@ -60,12 +60,8 @@ def test_the_line_of_a_call_carries_the_digest_but_no_arguments(tmp_path: Path) 
 
 
 def test_a_call_without_a_digest_has_no_key_field(tmp_path: Path) -> None:
-    log.record(
-        "code_grep",
-        log.Outcome(kind="ok", seconds=0.1),
-        state_dir=tmp_path,
-        root=tmp_path,
-    )
+    outcome = log.Outcome(kind="ok", seconds=0.1)
+    log.record("code_grep", outcome, state_dir=tmp_path, root=tmp_path)
     assert "key" not in json.loads(
         (tmp_path / log.FILE_NAME).read_text(encoding="utf-8")
     )

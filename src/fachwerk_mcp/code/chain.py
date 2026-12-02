@@ -25,6 +25,8 @@ from dataclasses import dataclass, field
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Any
 
+from fachwerk_mcp.code.toolconfig import INI_FILES
+
 if TYPE_CHECKING:
     from pathlib import Path
 
@@ -217,17 +219,6 @@ VALUE_OPTIONS = {
 #: the options of a command that are kept and handed to the tool when it checks a file (everything else decides how the tool reports or what it is run on)
 #: the length of a short option (`-s`); a longer word that starts with one has its value attached (`-sB101`)
 SHORT_OPTION = 2
-#: the ini files that name tools
-INI_FILES = (
-    "setup.cfg",
-    "tox.ini",
-    ".flake8",
-    ".pylintrc",
-    "pylintrc",
-    "mypy.ini",
-    ".mypy.ini",
-    ".isort.cfg",
-)
 RUFF_KEPT = "select|ignore|extend-select|extend-ignore|per-file-ignores|extend-per-file-ignores|target-version|line-length|preview|no-preview|config|isolated|exclude|extend-exclude|fixable|unfixable|extend-fixable|ignore-noqa|unsafe-fixes|no-unsafe-fixes"
 KEPT_OPTIONS = {
     "ruff": re.compile(rf"^--({RUFF_KEPT})(=.*)?$"),

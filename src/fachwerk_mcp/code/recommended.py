@@ -24,6 +24,8 @@ from importlib import resources
 from pathlib import Path
 from typing import Any
 
+from fachwerk_mcp.storage import toml_writer
+
 POLICY_FILE = "data/recommended/policy.toml"
 AREAS = ("src", "tests")
 #: the keys of a project's mypy configuration a type check cannot do without
@@ -202,30 +204,11 @@ def detect_facts(root: Path, tool: dict[str, Any] | None = None) -> Facts:
 
 
 # --------------------------------------------------------------------------------------------------------------------------- writing the files
-def toml_value(value: object) -> str:
-    """Return a value in TOML syntax (string, number, boolean, list of those)."""
-    if isinstance(value, bool):
-        return "true" if value else "false"
-    if isinstance(value, int | float):
-        return str(value)
-    if isinstance(value, list | tuple):
-        return "[" + ", ".join(toml_value(v) for v in value) + "]"
-    return json.dumps(str(value))
 
 
-def toml_dumps(table: dict[str, Any], prefix: str = "") -> str:
-    """Return a table as TOML text: the plain values first, then the sub tables."""
-    lines = [
-        f"{key} = {toml_value(value)}"
-        for key, value in table.items()
-        if not isinstance(value, dict)
-    ]
-    out = "\n".join(lines) + ("\n" if lines else "")
-    for key, value in table.items():
-        if isinstance(value, dict):
-            name = f"{prefix}.{key}" if prefix else key
-            out += f"\n[{name}]\n" + toml_dumps(value, name)
-    return out
+def toml_dumps(table: dict[str, Any]) -> str:
+    """Return a table as TOML text (the writer of the settings files, which also quotes keys that are not bare ones, such as a glob)."""
+    return toml_writer.dumps(table)
 
 
 def _ruff(policy: dict[str, Any], facts: Facts, area: str, root: Path) -> str:

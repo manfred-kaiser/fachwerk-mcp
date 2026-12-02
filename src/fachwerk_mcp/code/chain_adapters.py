@@ -21,7 +21,7 @@ import re
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
-from fachwerk_mcp.code import baseline, chain, chain_run, recommended
+from fachwerk_mcp.code import baseline, chain_run, recommended, toolconfig
 from fachwerk_mcp.code.abort import ABANDONED, CallCancelledError
 from fachwerk_mcp.code.adapter_base import Adapter, Finding, StepResult
 from fachwerk_mcp.code.gate_profile import PROJECT, RECOMMENDED
@@ -36,7 +36,7 @@ LEVEL = "chain"
 #: the files of a project that hold the settings of the tools (their content is part of the key of cached results)
 CONFIG_FILES = (
     "pyproject.toml",
-    *chain.INI_FILES,
+    *toolconfig.INI_FILES,
     "ruff.toml",
     ".ruff.toml",
     "bandit.yaml",
