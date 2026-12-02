@@ -187,7 +187,7 @@ def test_a_change_can_be_cleared_again(
     (change,) = config.approve(clear.id, "u", service.CLI)
     assert (change.old, change.new) == (["a/"], None)
     assert "cleared" in change.line()
-    assert store.SettingsFile(dirs.project_config(project)).read() == {}
+    assert not store.SettingsFile(dirs.project_config(project)).read()
 
 
 def test_an_id_can_be_given_by_its_start_and_a_wrong_one_is_an_error(

@@ -57,7 +57,7 @@ def test_clearing_a_key_removes_it_and_an_empty_table(
     file.apply({("code_gate", "mode"): None})
     assert file.read() == {"ignore": ["x/"]}
     file.apply({("ignore",): None})
-    assert file.read() == {}
+    assert not file.read()
 
 
 def test_other_content_of_the_file_is_kept(dirs: Dirs, project: Path) -> None:
