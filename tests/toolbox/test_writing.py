@@ -1,0 +1,541 @@
+# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+"""The writing tools `replace_symbol`, `add_code`, `replace_in_symbol` and `check`, and the write step they share (`write`, `_commit`).
+
+The toolbox is composed from the mixins under test and doubles (`tests/toolbox/support_writing.py`); the gate is the real one with black, isort and the built-in lint.
+"""
+
+# pylint: disable=protected-access  # `_commit` and `_plan_*` are the steps under test
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+import pytest
+
+from fachwerk_mcp.code.toolbox import ToolError
+from fachwerk_mcp.code.toolbox.plans import Plan
+from tests.toolbox.support_writing import (
+    HEADLINE,
+    SHOUT,
+    build_project,
+    make_box,
+    snapshot,
+)
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+    from pathlib import Path
+
+    from tests.toolbox.support_writing import Box
+
+DUP = (
+    "class A:\n    @property\n    def v(self) -> int:\n        return 1\n\n"
+    "    @v.setter\n    def v(self, value: int) -> None:\n        pass\n"
+)
+TABS = "class T:\n\tdef a(self) -> int:\n\t\treturn 1\n"
+
+
+@pytest.fixture
+def root(tmp_path: Path) -> Path:
+    return build_project(tmp_path / "shop", {"dup.py": DUP, "tabs.py": TABS})
+
+
+@pytest.fixture
+def box(root: Path) -> Box:
+    return make_box(root)
+
+
+def text(root: Path, rel: str) -> str:
+    return (root / rel).read_text(encoding="utf-8")
+
+
+def refused(box: Box, call: Callable[[], object]) -> str:
+    """Return the text of the `ToolError` a call raises (the files stay as they are: the caller checks that)."""
+    assert box.version == 0
+    with pytest.raises(ToolError) as caught:
+        call()
+    return str(caught.value)
+
+
+# -- replace_symbol
+def test_replace_symbol_changes_only_the_definition_and_reports(
+    root: Path, box: Box
+) -> None:
+    before = text(root, "pkg/models.py")
+    answer = box.replace_symbol("pkg/models.py", "Article.headline", HEADLINE)
+    after = text(root, "pkg/models.py")
+    assert answer.startswith("pkg/models.py written.")
+    assert "formatted: yes (black" in answer
+    assert "changed: Article.headline" in answer
+    assert "def headline(self, width: int = 30) -> str:" in after
+    assert "def publish" in after
+    assert after.replace(HEADLINE, "") != before  # something was replaced
+    assert before.count("class ") == after.count("class ")
+    assert "FOLLOW Article.headline" in answer
+    assert box.followed == [[("pkg/models.py", "Article.headline")]]
+
+
+def test_a_write_is_bookkept(root: Path, box: Box) -> None:
+    box.replace_symbol("pkg/models.py", "Article.headline", HEADLINE)
+    assert box.version == 1
+    assert [c.rel for c in box.changes] == ["pkg/models.py"]
+    assert "Article.headline" in box.changes[0].summary
+    assert box.changes[0].check.startswith("Checks: formatted")
+    assert box.changes[0].before is not None
+    assert [[entry[0] for entry in group] for group in box.history] == [
+        ["pkg/models.py"]
+    ]
+    assert box.history[0][0][2] == text(root, "pkg/models.py")
+    assert box.told == [(["pkg/models.py"], False)]
+    signature = next(
+        sym["s"]
+        for sym in box.index.files["pkg/models.py"]["symbols"]
+        if sym["q"] == "Article.headline"
+    )
+    assert "width: int=30" in signature
+
+
+def test_the_gate_formats_and_says_what_it_changed_in_the_text(
+    root: Path, box: Box
+) -> None:
+    answer = box.replace_symbol(
+        "pkg/services.py",
+        "slugify_title",
+        "def slugify_title(title:str)->str:\n  '''Return a slug.'''\n  return title.lower()",
+    )
+    assert "def slugify_title(title: str) -> str:" in text(root, "pkg/services.py")
+    assert "formatted: yes" in answer
+
+
+def test_a_definition_that_is_already_like_this_is_no_change(box: Box) -> None:
+    first = box.replace_symbol("pkg/models.py", "Article.headline", HEADLINE)
+    again = box.replace_symbol("pkg/models.py", "Article.headline", HEADLINE)
+    assert first.startswith("pkg/models.py written.")
+    assert again == "No change: pkg/models.py is already like this."
+    assert box.version == 1
+    assert len(box.history) == 1
+
+
+def test_code_that_does_not_parse_changes_nothing(root: Path, box: Box) -> None:
+    before = snapshot(root)
+    message = refused(
+        box,
+        lambda: box.replace_symbol(
+            "pkg/models.py",
+            "Article.headline",
+            "    def headline(self, width:\n        return 1\n",
+        ),
+    )
+    assert "not valid Python" in message
+    assert "Nothing was written" in message
+    assert snapshot(root) == before
+
+
+def test_a_placeholder_instead_of_the_whole_definition_is_refused(
+    root: Path, box: Box
+) -> None:
+    before = snapshot(root)
+    message = refused(
+        box,
+        lambda: box.replace_symbol(
+            "pkg/models.py",
+            "Article.headline",
+            "    def headline(self, width: int = 30) -> str:\n        # ... rest unchanged\n        return self.title\n",
+        ),
+    )
+    assert "placeholder comment" in message
+    assert snapshot(root) == before
+
+
+def test_a_pasted_block_that_does_not_fit_is_refused_and_the_file_stays(
+    root: Path, box: Box
+) -> None:
+    before = snapshot(root)
+    message = refused(
+        box,
+        lambda: box.replace_symbol(
+            "pkg/models.py",
+            "Article.headline",
+            HEADLINE + "\n\nclass Extra:\n    pass\n",
+        ),
+    )
+    assert "outside of what was meant" in message
+    assert snapshot(root) == before
+    assert box.changes == []
+    assert box.version == 0
+
+
+def test_a_wrong_name_is_refused_and_points_to_rename_symbol(
+    root: Path, box: Box
+) -> None:
+    before = snapshot(root)
+    answer = box.replace_symbol(
+        "pkg/models.py", "Article.headline", HEADLINE.replace("headline", "cut")
+    )
+    assert "Article.headline is to be replaced" in answer
+    assert "rename_symbol" in answer
+    assert snapshot(root) == before
+
+
+def test_a_missing_symbol_points_to_outline(box: Box) -> None:
+    answer = box.replace_symbol("pkg/models.py", "Article.nope", HEADLINE)
+    assert answer == (
+        "Article.nope not found in pkg/models.py. outline pkg/models.py shows the names. Nothing was written."
+    )
+
+
+def test_other_files_than_python_are_refused(box: Box) -> None:
+    message = refused(box, lambda: box.replace_symbol("notes.txt", "x", HEADLINE))
+    assert "understands only Python files" in message
+    assert "edit_file" in message
+
+
+def test_a_name_defined_twice_is_told_apart_by_an_ordinal(root: Path, box: Box) -> None:
+    box.replace_symbol(
+        "dup.py",
+        "A.v#2",
+        "    @v.setter\n    def v(self, value: int) -> None:\n        print(value)\n",
+    )
+    written = text(root, "dup.py")
+    assert "return 1" in written
+    assert "print(value)" in written
+
+
+def test_a_module_variable_is_replaced_as_a_whole(root: Path) -> None:
+    build_project(root, {"consts.py": "LIMIT = 10\nNAME: str = 'a'\n"})
+    box = make_box(root)
+    box.replace_symbol("consts.py", "LIMIT", "LIMIT = 25")
+    assert text(root, "consts.py") == "LIMIT = 25\nNAME: str = 'a'\n"
+    answer = box.replace_symbol("consts.py", "NAME", "OTHER = 1")
+    assert "binds OTHER, but the variable NAME is to be replaced" in answer
+    assert "NAME" in text(root, "consts.py")
+
+
+def test_a_place_indented_with_tabs_is_refused_with_the_next_step(
+    root: Path, box: Box
+) -> None:
+    before = snapshot(root)
+    answer = box.replace_symbol(
+        "tabs.py", "T.a", "    def a(self) -> int:\n        return 2\n"
+    )
+    assert "indented with tabs" in answer
+    assert "replace_in_symbol or edit_file" in answer
+    assert snapshot(root) == before
+
+
+def test_crlf_line_ends_survive_a_replace(root: Path) -> None:
+    (root / "crlf.py").write_bytes(
+        b"def one() -> int:\r\n    return 1\r\n\r\n\r\ndef two() -> int:\r\n    return 2\r\n"
+    )
+    box = make_box(root)
+    box.replace_symbol("crlf.py", "one", "def one() -> int:\n    return 11\n")
+    data = (root / "crlf.py").read_bytes()
+    assert b"return 11\r\n" in data
+    assert b"\r\n" in data
+    assert data.count(b"\n") == data.count(b"\r\n")
+
+
+# -- add_code
+def test_add_code_in_every_place(root: Path, box: Box) -> None:
+    box.add_code("pkg/models.py", SHOUT, "Article", "end")
+    box.add_code("pkg/models.py", "    kind = 'article'", "Article", "start")
+    box.add_code(
+        "pkg/models.py", "def helper() -> int:\n    return 1", "Comment", "after"
+    )
+    box.add_code(
+        "pkg/models.py", "def first() -> int:\n    return 0", "Article", "before"
+    )
+    written = text(root, "pkg/models.py")
+    assert written.index("def first") < written.index("class Article")
+    assert written.index('"""An article of the shop."""') < written.index("kind =")
+    assert written.index("kind =") < written.index("def __init__")
+    assert written.index("def headline") < written.index("def shout")
+    assert written.index("def shout") < written.index("class Comment")
+    assert written.rstrip().endswith("return 1")
+    assert "\n\n\ndef first() -> int:\n    return 0\n\n\nclass Article" in written
+    assert "def shout(self) -> str:" in written
+
+
+def test_add_code_without_a_symbol_goes_below_the_imports_or_to_the_end(
+    root: Path, box: Box
+) -> None:
+    box.add_code("pkg/services.py", "import json", "", "start")
+    box.add_code(
+        "pkg/services.py", "def last() -> int:\n    return json.loads('1')", "", "end"
+    )
+    written = text(root, "pkg/services.py")
+    assert written.index("from pkg.models import") < written.index("import json")
+    assert written.index("import json") < written.index("def published_titles")
+    assert written.rstrip().endswith('return json.loads("1")')
+    assert "\n\n\ndef last()" in written
+
+
+def test_add_code_creates_a_new_file_and_tells_the_servers(
+    root: Path, box: Box
+) -> None:
+    answer = box.add_code("pkg/extra.py", "VALUE = 1\n")
+    assert answer.startswith("pkg/extra.py written.")
+    assert text(root, "pkg/extra.py") == "VALUE = 1\n"
+    assert box.changes[0].before is None
+    assert box.history[0][0][1] is None
+    assert box.told == [(["pkg/extra.py"], True)]
+    assert "pkg/extra.py" in box.index.files
+
+
+def test_add_code_before_a_definition_keeps_the_blank_lines(
+    root: Path, box: Box
+) -> None:
+    box.add_code(
+        "pkg/services.py",
+        "def first() -> int:\n    return 0",
+        "published_titles",
+        "before",
+    )
+    assert "\n\n\ndef first() -> int:\n    return 0\n\n\ndef published_titles" in text(
+        root, "pkg/services.py"
+    )
+
+
+def test_add_code_refuses_a_name_that_exists(root: Path, box: Box) -> None:
+    before = snapshot(root)
+    answer = box.add_code(
+        "pkg/models.py",
+        "    def publish(self) -> None:\n        pass\n",
+        "Article",
+        "end",
+    )
+    assert answer == (
+        "Article.publish already exists in pkg/models.py. Nothing was written. To change it use replace_symbol, otherwise choose another name."
+    )
+    assert snapshot(root) == before
+
+
+def test_add_code_refuses_a_bad_place_and_a_variable_without_a_body(
+    root: Path, box: Box
+) -> None:
+    build_project(root, {"consts.py": "LIMIT = 10\n"})
+    box = make_box(root)
+    assert box.add_code("pkg/models.py", "x = 1", "Article", "middle") == (
+        "where must be 'before', 'after', 'start' or 'end'. Nothing was written."
+    )
+    assert "Article.nope not found in pkg/models.py" in box.add_code(
+        "pkg/models.py", "x = 1", "Article.nope", "after"
+    )
+    answer = box.add_code("consts.py", "x = 1", "LIMIT", "end")
+    assert "LIMIT is a variable without a body" in answer
+    assert text(root, "consts.py") == "LIMIT = 10\n"
+
+
+def test_add_code_next_to_a_variable_leaves_no_blank_lines(root: Path) -> None:
+    build_project(root, {"consts.py": "LIMIT = 10\n"})
+    box = make_box(root)
+    box.add_code("consts.py", "NAME = 'a'", "LIMIT", "after")
+    assert text(root, "consts.py") == 'LIMIT = 10\nNAME = "a"\n'
+
+
+def test_add_code_in_a_class_indented_with_tabs_is_refused(
+    root: Path, box: Box
+) -> None:
+    answer = box.add_code(
+        "tabs.py", "    def b(self) -> int:\n        return 2\n", "T", "end"
+    )
+    assert "indented with tabs" in answer
+    assert text(root, "tabs.py") == TABS
+
+
+# -- replace_in_symbol
+def test_replace_in_symbol_changes_one_place(root: Path, box: Box) -> None:
+    answer = box.replace_in_symbol(
+        "pkg/models.py",
+        "Article.publish",
+        "self.published = True",
+        "self.published = bool(1)",
+    )
+    assert answer.startswith("pkg/models.py written.")
+    assert "bool(1)" in text(root, "pkg/models.py")
+    assert text(root, "pkg/models.py").count("self.published") == 2
+
+
+def test_a_text_that_is_not_there_names_the_similar_lines(root: Path, box: Box) -> None:
+    before = snapshot(root)
+    answer = box.replace_in_symbol(
+        "pkg/models.py", "Article.headline", "retrun self.title", "return 1"
+    )
+    assert "old_string does not occur in Article.headline" in answer
+    assert "Similar lines" in answer
+    assert "return self.title" in answer
+    assert snapshot(root) == before
+
+
+def test_a_text_that_occurs_several_times_asks_for_more_context(box: Box) -> None:
+    answer = box.replace_in_symbol(
+        "pkg/models.py", "Article.headline", "self.title", "title"
+    )
+    assert "occurs 3 times in Article.headline" in answer
+    assert "mode=regex with allow_multiple=true" in answer
+
+
+def test_regex_mode_replaces_every_match_and_names_the_lines(
+    root: Path, box: Box
+) -> None:
+    answer = box.replace_in_symbol(
+        "pkg/models.py",
+        "Article.headline",
+        r"self\.title",
+        "self.name",
+        mode="regex",
+        allow_multiple=True,
+    )
+    assert "3 places replaced" in answer
+    assert text(root, "pkg/models.py").count("self.name") == 3
+
+
+def test_an_unknown_mode_is_refused(box: Box) -> None:
+    answer = box.replace_in_symbol(
+        "pkg/models.py", "Article.headline", "x", "y", mode="fuzzy"
+    )
+    assert (
+        answer == 'mode must be "literal" or "regex", not "fuzzy". Nothing was written.'
+    )
+
+
+def test_a_text_that_differs_only_in_layout_is_replaced_and_the_note_says_so(
+    root: Path,
+) -> None:
+    build_project(
+        root,
+        {
+            "layout.py": "def call() -> list[int]:\n    return sorted(\n        [3, 1, 2],\n        reverse=True,\n    )\n"
+        },
+    )
+    box = make_box(root)
+    answer = box.replace_in_symbol(
+        "layout.py", "call", "sorted([3, 1, 2], reverse=True)", "sorted([3, 1, 2])"
+    )
+    assert "matched only after the layout was aligned" in answer
+    assert "sorted([3, 1, 2])" in text(root, "layout.py")
+
+
+def test_an_edit_outside_the_named_definition_cannot_sneak_in(
+    root: Path, box: Box
+) -> None:
+    before = snapshot(root)
+    message = refused(
+        box,
+        lambda: box.replace_in_symbol(
+            "pkg/models.py",
+            "Article.headline",
+            'return self.title[: width - 1] + "…"',
+            'return self.title[: width - 1] + "…"\n\n\nclass Sneaky:\n    pass',
+        ),
+    )
+    assert "outside of what was meant" in message
+    assert snapshot(root) == before
+
+
+def test_replace_in_symbol_works_on_a_variable(root: Path) -> None:
+    build_project(root, {"consts.py": "LIMIT = 10\nOTHER = 10\n"})
+    box = make_box(root)
+    box.replace_in_symbol("consts.py", "LIMIT", "10", "20")
+    assert text(root, "consts.py") == "LIMIT = 20\nOTHER = 10\n"
+
+
+# -- the plan helpers and the write step
+def test_run_plan_gives_a_refusal_back_and_adds_the_note(root: Path, box: Box) -> None:
+    before = text(root, "pkg/models.py")
+    assert box._run_plan("pkg/models.py", before, "refused") == "refused"
+    answer = box._run_plan(
+        "pkg/models.py",
+        before,
+        Plan(before.replace("= 40", "= 41"), note="Note: it was changed."),
+    )
+    assert answer.endswith(" Note: it was changed.")
+    assert "= 41" in text(root, "pkg/models.py")
+
+
+def test_write_refuses_with_a_tool_error_and_writes_nothing(
+    root: Path, box: Box
+) -> None:
+    before = snapshot(root)
+    with pytest.raises(ToolError, match="would not be valid Python"):
+        box.write("pkg/models.py", text(root, "pkg/models.py"), "def broken(:\n")
+    assert snapshot(root) == before
+    assert box.history == []
+
+
+def test_commit_without_follow_up_leaves_the_facts_to_the_caller(
+    root: Path, box: Box
+) -> None:
+    before = text(root, "pkg/services.py")
+    verdict = box.gate.check("pkg/services.py", before, before + "\n\nVALUE = 1\n")
+    answer = box._commit("pkg/services.py", before, verdict, None, follow=False)
+    assert answer.startswith("pkg/services.py written.")
+    assert "FOLLOW" not in answer
+    assert box.followed == []
+
+
+# -- check
+def test_check_reports_without_changing_anything(root: Path, box: Box) -> None:
+    before = snapshot(root)
+    answer = box.check("pkg/services.py")
+    assert answer.startswith("pkg/services.py: Checks:")
+    assert "lint: 0 open" in answer
+    assert snapshot(root) == before
+    assert (box.version, box.changes, box.history) == (0, [], [])
+
+
+def test_check_caps_the_findings_and_gives_the_rest_on_request(root: Path) -> None:
+    many = "".join(f"import mod{i}\n" for i in range(15))
+    build_project(root, {"many.py": many + "\n\ndef f() -> int:\n    return 1\n"})
+    box = make_box(root)
+    assert "15 existing findings" in box.check(
+        "many.py"
+    )  # not under git: the state at the first look is the baseline
+    answer = box.check("many.py", existing=True)
+    assert answer.count("F401 [") == 10
+    assert (
+        "(+5 more findings, by rule: F401 (5x); `check` with all_findings=true shows all)"
+        in answer
+    )
+    everything = box.check("many.py", all_findings=True, existing=True)
+    assert everything.count("F401 [") == 15
+    assert "more findings" not in everything
+
+
+def test_check_says_when_the_file_differs_from_the_formatter(
+    root: Path, box: Box
+) -> None:
+    build_project(root, {"loose.py": "def f( x:int )->int:\n    return x\n"})
+    answer = box.check("loose.py")
+    assert "differs from the formatter of the project" in answer
+    assert "Interpreter:" in answer
+
+
+def test_check_refuses_a_path_outside_the_project(box: Box) -> None:
+    with pytest.raises(ToolError):
+        box.check("../outside.py")
+
+
+# -- line numbers follow the syntax tree, not `str.splitlines`
+LINE_BREAKERS = {
+    "form feed": "def one() -> int:\n    return 1\n\n\x0c\ndef two() -> int:\n    return 2\n\n\ndef three() -> int:\n    return 3\n",
+    "line separator": "S = 'a\u2028b'\n\n\ndef two() -> int:\n    return 2\n\n\ndef three() -> int:\n    return 3\n",
+}
+
+
+@pytest.mark.parametrize("kind", sorted(LINE_BREAKERS))
+def test_a_character_that_splitlines_breaks_at_does_not_shift_the_edit(
+    root: Path, kind: str
+) -> None:
+    build_project(root, {"odd.py": LINE_BREAKERS[kind]})
+    box = make_box(root)
+    box.replace_symbol("odd.py", "three", "def three() -> int:\n    return 33\n")
+    assert text(root, "odd.py").endswith("def three() -> int:\n    return 33\n")
+    assert text(root, "odd.py").count("return 3") == 1
+    box.add_code("odd.py", "def four() -> int:\n    return 4\n", "three", "after")
+    box.replace_in_symbol("odd.py", "two", "return 2", "return 22")
+    written = text(root, "odd.py")
+    assert "return 22" in written
+    assert written.count("def ") == (4 if kind == "form feed" else 3)
+    assert ("\x0c" in written) == (kind == "form feed")
+    assert ("\u2028" in written) == (kind == "line separator")

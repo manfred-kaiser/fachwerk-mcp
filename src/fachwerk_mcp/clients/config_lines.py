@@ -1,0 +1,237 @@
+# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+"""Configuration lines that register the server with Claude Code, Codex, Cursor, VS Code and Zed.
+
+Two ways to connect:
+
+* **stdio**: the client starts `uvx fachwerk-mcp stdio` itself (`stdio_config`). The default level `run` needs no flag; `--level <x>` is added only when
+  it differs.
+* **HTTP**: a running `fachwerk-mcp serve` (`http_config`); the client sends a bearer token. The functions take the token as an argument and write a
+  placeholder when none is given, so a token never ends up in a file by accident.
+
+The formats follow the documentation of each client. Every function returns the text; nothing is written anywhere.
+"""
+
+from __future__ import annotations
+
+import json
+import shlex
+from typing import Final
+
+SERVER_KEY: Final = "fachwerk"
+PROGRAM: Final = "uvx"
+PACKAGE: Final = "fachwerk-mcp"
+DEFAULT_LEVEL: Final = "run"
+DEFAULT_URL: Final = "http://127.0.0.1:8808/mcp"
+OPENCODE_SCHEMA: Final = "https://opencode.ai/config.json"
+TOKEN_PLACEHOLDER: Final = "<token>"  # noqa: S105 - a placeholder, not a credential
+TOKEN_ENV: Final = (
+    "FACHWERK_MCP_TOKEN"  # noqa: S105 - the name of an environment variable
+)
+CLIENTS: Final = ("claude-code", "codex", "cursor", "opencode", "vscode", "zed")
+
+#: where the entry goes, per client
+DESTINATIONS: Final = {
+    "claude-code": "Claude Code: run the command (it writes ~/.claude.json; add --scope project for .mcp.json in the project).",
+    "codex": "Codex CLI: ~/.codex/config.toml",
+    "cursor": "Cursor: .cursor/mcp.json in the project or ~/.cursor/mcp.json",
+    "opencode": "OpenCode: opencode.jsonc in the project (or run `opencode mcp add --global`)",
+    "vscode": "VS Code: .vscode/mcp.json in the project",
+    "zed": "Zed: settings.json (section context_servers)",
+}
+
+
+def _json(data: object) -> str:
+    """Write data as indented JSON."""
+    return json.dumps(data, indent=2)
+
+
+def _literal(value: object) -> str:
+    """Write a string or a list of strings as a TOML literal (a JSON string is a valid TOML basic string)."""
+    return json.dumps(value)
+
+
+def stdio_command(level: str = DEFAULT_LEVEL) -> list[str]:
+    """Return the command a client runs to start the server over stdio."""
+    command = [PROGRAM, PACKAGE, "stdio"]
+    if level != DEFAULT_LEVEL:
+        command += ["--level", level]
+    return command
+
+
+def serve_command(host: str | None = None, port: int | None = None) -> list[str]:
+    """Return the command that starts the HTTP daemon (`--host` and `--port` only when given)."""
+    command = [PACKAGE, "serve"]
+    if host:
+        command += ["--host", host]
+    if port is not None:
+        command += ["--port", str(port)]
+    return command
+
+
+def _entry(level: str) -> dict[str, object]:
+    command = stdio_command(level)
+    return {"command": command[0], "args": command[1:]}
+
+
+def _bearer(token: str) -> dict[str, str]:
+    return {"Authorization": f"Bearer {token}"}
+
+
+# ----- stdio ------------------------------------------------------------------------------------------------------------------------------------
+def claude_code(level: str = DEFAULT_LEVEL) -> str:
+    """Return the `claude mcp add` command for stdio."""
+    return shlex.join(["claude", "mcp", "add", SERVER_KEY, "--", *stdio_command(level)])
+
+
+def codex(level: str = DEFAULT_LEVEL) -> str:
+    """Return the `config.toml` section for stdio."""
+    entry = _entry(level)
+    return f"[mcp_servers.{SERVER_KEY}]\ncommand = {_literal(entry['command'])}\nargs = {_literal(entry['args'])}\n"
+
+
+def cursor(level: str = DEFAULT_LEVEL) -> str:
+    """Return the `mcp.json` content for stdio."""
+    return _json({"mcpServers": {SERVER_KEY: _entry(level)}})
+
+
+def vscode(level: str = DEFAULT_LEVEL) -> str:
+    """Return the `.vscode/mcp.json` content for stdio."""
+    return _json({"servers": {SERVER_KEY: {"type": "stdio", **_entry(level)}}})
+
+
+def zed(level: str = DEFAULT_LEVEL) -> str:
+    """Return the `context_servers` setting for stdio."""
+    return _json({"context_servers": {SERVER_KEY: _entry(level)}})
+
+
+def opencode(level: str = DEFAULT_LEVEL) -> str:
+    """Return the `opencode.jsonc` content for stdio."""
+    return _json(
+        {
+            "$schema": OPENCODE_SCHEMA,
+            "mcp": {
+                "servers": {
+                    SERVER_KEY: {"type": "local", "command": stdio_command(level)},
+                },
+            },
+        },
+    )
+
+
+# ----- HTTP -------------------------------------------------------------------------------------------------------------------------------------
+def claude_code_http(url: str = DEFAULT_URL, token: str = TOKEN_PLACEHOLDER) -> str:
+    """Return the `claude mcp add` command for the HTTP daemon."""
+    header = f"Authorization: Bearer {token}"
+    return shlex.join(
+        [
+            "claude",
+            "mcp",
+            "add",
+            "--transport",
+            "http",
+            SERVER_KEY,
+            url,
+            "--header",
+            header,
+        ],
+    )
+
+
+def codex_http(url: str = DEFAULT_URL) -> str:
+    """Return the `config.toml` section for the HTTP daemon; Codex reads the token from the environment variable `FACHWERK_MCP_TOKEN`."""
+    return f"[mcp_servers.{SERVER_KEY}]\nurl = {_literal(url)}\nbearer_token_env_var = {_literal(TOKEN_ENV)}\n"
+
+
+def cursor_http(url: str = DEFAULT_URL, token: str = TOKEN_PLACEHOLDER) -> str:
+    """Return the `mcp.json` content for the HTTP daemon."""
+    return _json(
+        {"mcpServers": {SERVER_KEY: {"url": url, "headers": _bearer(token)}}},
+    )
+
+
+def vscode_http(url: str = DEFAULT_URL, token: str = TOKEN_PLACEHOLDER) -> str:
+    """Return the `.vscode/mcp.json` content for the HTTP daemon."""
+    return _json(
+        {
+            "servers": {
+                SERVER_KEY: {"type": "http", "url": url, "headers": _bearer(token)},
+            },
+        },
+    )
+
+
+def zed_http(url: str = DEFAULT_URL, token: str = TOKEN_PLACEHOLDER) -> str:
+    """Return the `context_servers` setting for the HTTP daemon."""
+    return _json(
+        {"context_servers": {SERVER_KEY: {"url": url, "headers": _bearer(token)}}},
+    )
+
+
+def opencode_http(url: str = DEFAULT_URL, token: str = TOKEN_PLACEHOLDER) -> str:
+    """Return the `opencode.jsonc` content for the HTTP daemon (OAuth is switched off: the server uses a bearer token)."""
+    return _json(
+        {
+            "$schema": OPENCODE_SCHEMA,
+            "mcp": {
+                "servers": {
+                    SERVER_KEY: {
+                        "type": "remote",
+                        "url": url,
+                        "oauth": False,
+                        "headers": _bearer(token),
+                    },
+                },
+            },
+        },
+    )
+
+
+def stdio_config(client: str, level: str = DEFAULT_LEVEL) -> str:
+    """Return the stdio entry for `client` (one of `CLIENTS`)."""
+    match client:
+        case "claude-code":
+            return claude_code(level)
+        case "codex":
+            return codex(level)
+        case "cursor":
+            return cursor(level)
+        case "vscode":
+            return vscode(level)
+        case "opencode":
+            return opencode(level)
+        case "zed":
+            return zed(level)
+    msg = f"unknown client {client!r}; use one of {', '.join(CLIENTS)}"
+    raise ValueError(msg)
+
+
+def http_config(
+    client: str,
+    url: str = DEFAULT_URL,
+    token: str = TOKEN_PLACEHOLDER,
+) -> str:
+    """Return the entry for `client` (one of `CLIENTS`) that connects to the HTTP daemon at `url`."""
+    match client:
+        case "claude-code":
+            return claude_code_http(url, token)
+        case "codex":
+            return codex_http(url)
+        case "cursor":
+            return cursor_http(url, token)
+        case "vscode":
+            return vscode_http(url, token)
+        case "opencode":
+            return opencode_http(url, token)
+        case "zed":
+            return zed_http(url, token)
+    msg = f"unknown client {client!r}; use one of {', '.join(CLIENTS)}"
+    raise ValueError(msg)
+
+
+def destination(client: str) -> str:
+    """Return a line that says where the entry of `client` goes."""
+    try:
+        return DESTINATIONS[client]
+    except KeyError:
+        msg = f"unknown client {client!r}; use one of {', '.join(CLIENTS)}"
+        raise ValueError(msg) from None

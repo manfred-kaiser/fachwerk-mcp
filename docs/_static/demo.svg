@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 440" width="960" height="440" role="img" aria-label="Illustrative session: the agent's first edit is rejected with every finding and nothing is written; the corrected edit is written, and the answer says where the code is used and which tests to run.">
+  <title>Illustrative session: the agent's first edit is rejected with every finding and nothing is written; the corrected edit is written, and the answer says where the code is used and which tests to run.</title>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2C5282"/><stop offset="1" stop-color="#12284A"/></linearGradient>
+    <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#FFFFFF"/></marker>
+    <marker id="arrg" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#68D391"/></marker>
+    <marker id="arrr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#FC8181"/></marker>
+  </defs>
+<style>
+.l0{animation:a0 22s infinite}@keyframes a0{0%{opacity:0}2%{opacity:0}3.5%{opacity:1}94%{opacity:1}98%{opacity:0}100%{opacity:0}}
+.l1{animation:a1 22s infinite}@keyframes a1{0%{opacity:0}12%{opacity:0}13.5%{opacity:1}94%{opacity:1}98%{opacity:0}100%{opacity:0}}
+.l2{animation:a2 22s infinite}@keyframes a2{0%{opacity:0}20%{opacity:0}21.5%{opacity:1}94%{opacity:1}98%{opacity:0}100%{opacity:0}}
+.l3{animation:a3 22s infinite}@keyframes a3{0%{opacity:0}27%{opacity:0}28.5%{opacity:1}94%{opacity:1}98%{opacity:0}100%{opacity:0}}
+.l4{animation:a4 22s infinite}@keyframes a4{0%{opacity:0}33%{opacity:0}34.5%{opacity:1}94%{opacity:1}98%{opacity:0}100%{opacity:0}}
+.l5{animation:a5 22s infinite}@keyframes a5{0%{opacity:0}46%{opacity:0}47.5%{opacity:1}94%{opacity:1}98%{opacity:0}100%{opacity:0}}
+.l6{animation:a6 22s infinite}@keyframes a6{0%{opacity:0}54%{opacity:0}55.5%{opacity:1}94%{opacity:1}98%{opacity:0}100%{opacity:0}}
+.l7{animation:a7 22s infinite}@keyframes a7{0%{opacity:0}61%{opacity:0}62.5%{opacity:1}94%{opacity:1}98%{opacity:0}100%{opacity:0}}
+.l8{animation:a8 22s infinite}@keyframes a8{0%{opacity:0}66%{opacity:0}67.5%{opacity:1}94%{opacity:1}98%{opacity:0}100%{opacity:0}}
+.l9{animation:a9 22s infinite}@keyframes a9{0%{opacity:0}71%{opacity:0}72.5%{opacity:1}94%{opacity:1}98%{opacity:0}100%{opacity:0}}
+@media (prefers-reduced-motion: reduce){[class^="l"]{animation:none}}
+</style>
+
+  <rect width="960" height="440" rx="20" fill="#0E1A2E"/>
+  <path d="M0 20 a20 20 0 0 1 20 -20 h920 a20 20 0 0 1 20 20 v28 h-960 z" fill="#182A47"/>
+  <circle cx="28" cy="24" r="6" fill="#FC8181"/>
+  <circle cx="50" cy="24" r="6" fill="#F6B91D"/>
+  <circle cx="72" cy="24" r="6" fill="#68D391"/>
+  <text x="480.0" y="29" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="600" fill="#9FB3CF" text-anchor="middle" opacity="1">claude · fachwerk-mcp</text>
+  <text x="936" y="29" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="12" font-weight="400" fill="#9FB3CF" text-anchor="end" opacity="0.8">illustrative session</text>
+  <g class="l0"><text x="40" y="104" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace" font-size="15" xml:space="preserve"><tspan fill="#F6B91D" font-weight="700">› </tspan><tspan fill="#FFFFFF" font-weight="400">Add a discount to Order.total</tspan></text></g>
+  <g class="l1"><text x="40" y="140" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace" font-size="15" xml:space="preserve"><tspan fill="#FFFFFF" font-weight="700">● code_replace_symbol  </tspan><tspan fill="#9FB3CF" font-weight="400">shop/orders.py::Order.total</tspan></text></g>
+  <g class="l2"><text x="40" y="168" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace" font-size="15" xml:space="preserve"><tspan fill="#FC8181" font-weight="700">  ✗ Rejected: nothing written</tspan></text></g>
+  <g class="l3"><text x="40" y="196" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace" font-size="15" xml:space="preserve"><tspan fill="#9FB3CF" font-weight="400">    shop/orders.py:42:12  </tspan><tspan fill="#FC8181" font-weight="400">mypy  union-attr  </tspan><tspan fill="#FFFFFF" font-weight="400">Item "None" has no attribute "rate"</tspan></text></g>
+  <g class="l4"><text x="40" y="224" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace" font-size="15" xml:space="preserve"><tspan fill="#9FB3CF" font-weight="400">    shop/orders.py:43:21  </tspan><tspan fill="#FC8181" font-weight="400">ruff  F821  </tspan><tspan fill="#FFFFFF" font-weight="400">Undefined name `Decimal`</tspan></text></g>
+  <g class="l5"><text x="40" y="260" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace" font-size="15" xml:space="preserve"><tspan fill="#FFFFFF" font-weight="700">● code_replace_symbol  </tspan><tspan fill="#9FB3CF" font-weight="400">shop/orders.py::Order.total</tspan></text></g>
+  <g class="l6"><text x="40" y="288" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace" font-size="15" xml:space="preserve"><tspan fill="#68D391" font-weight="700">  ✓ Written  </tspan><tspan fill="#9FB3CF" font-weight="400">formatted · imports sorted · 0 lint · 0 type errors</tspan></text></g>
+  <g class="l7"><text x="40" y="316" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace" font-size="15" xml:space="preserve"><tspan fill="#9FB3CF" font-weight="400">    Used in  </tspan><tspan fill="#FFFFFF" font-weight="400">shop/cart.py:88 (Cart.checkout)</tspan></text></g>
+  <g class="l8"><text x="40" y="344" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace" font-size="15" xml:space="preserve"><tspan fill="#9FB3CF" font-weight="400">    Tests    </tspan><tspan fill="#FFFFFF" font-weight="400">tests/test_orders.py::test_total</tspan></text></g>
+  <g class="l9"><text x="40" y="372" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace" font-size="15" xml:space="preserve"><tspan fill="#9FB3CF" font-weight="400">    Run      </tspan><tspan fill="#F6B91D" font-weight="400">pytest tests/test_orders.py</tspan></text></g>
+</svg>

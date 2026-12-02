@@ -1,0 +1,229 @@
+[build-system]
+build-backend = "hatchling.build"
+requires = [ "hatchling==1.32.4" ]
+
+[project]
+name = "fachwerk-mcp"
+version = "0.1.0"
+description = "MCP server for Python projects: coding agents can only write code that passed syntax, structure, black, isort, ruff and mypy"
+readme = "README.md"
+keywords = [ "agents", "language-server", "lsp", "mcp", "model-context-protocol", "python" ]
+license = "MIT"
+authors = [ { name = "Manfred Kaiser", email = "manfred.kaiser@ssh-mitm.at" } ]
+maintainers = [ { name = "Manfred Kaiser", email = "manfred.kaiser@ssh-mitm.at" } ]
+requires-python = ">=3.12"
+classifiers = [
+  "Development Status :: 2 - Pre-Alpha",
+  "License :: OSI Approved :: MIT License",
+  "Programming Language :: Python :: 3 :: Only",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Programming Language :: Python :: 3.14",
+  "Topic :: Software Development",
+  "Topic :: Software Development :: Quality Assurance",
+  "Typing :: Typed",
+]
+# Protocol, transports, schemas and authorization come from the official MCP SDK (v2, MCPServer); nothing of that is implemented here.
+# The checking tools of the write gate and the language servers are regular dependencies on purpose: the server must give its best results
+# straight after `uvx fachwerk-mcp stdio`, without extras to remember (black, isort, mypy through their Python interfaces; ruff and ty as
+# language servers: ty is the language server for navigation and types, ruff does lint and fixes; bandit, flake8 and pylint run as programs: they complete the
+# recommended chain, `fachwerk_mcp.code.gate_profile`).
+dependencies = [
+  "bandit>=1.9,<2",
+  "black>=26.10,<27",
+  "flake8>=7.3,<8",
+  "isort>=9.0,<10",
+  "mcp>=2.3,<3",
+  "mypy>=2.4,<3",
+  "pylint>=4.0,<5",
+  "ruff>=0.17,<0.18",
+  "ty>=1.0,<2",
+]
+
+[project.scripts]
+fachwerk-mcp = "fachwerk_mcp.cli:main"
+
+[project.optional-dependencies]
+docs = [ "myst-parser", "sphinx", "sphinx-copybutton", "sphinx-rtd-theme" ]
+
+[project.urls]
+Homepage = "https://github.com/manfred-kaiser/fachwerk-mcp"
+Documentation = "https://fachwerk-mcp.readthedocs.io"
+Changelog = "https://github.com/manfred-kaiser/fachwerk-mcp/blob/main/CHANGELOG.md"
+Source = "https://github.com/manfred-kaiser/fachwerk-mcp"
+Tracker = "https://github.com/manfred-kaiser/fachwerk-mcp/issues"
+
+[tool.hatch.build.targets.wheel]
+packages = [ "src/fachwerk_mcp" ]
+
+[tool.hatch.build.targets.sdist]
+# tests/ and docs/ stay (packagers run the suite); CI definitions and the maintainer's notes are of no use to a source distribution.
+exclude = [ ".github", "CLAUDE.md", "design" ]
+
+[tool.hatch.envs.hatch-test]
+dependencies = [ "pytest", "pytest-cov" ]
+
+[tool.hatch.envs.hatch-test.scripts]
+run = "pytest{env:HATCH_TEST_ARGS:} {args:tests/}"
+
+[[tool.hatch.envs.hatch-test.matrix]]
+python = [ "3.12", "3.13", "3.14" ]
+
+[tool.hatch.envs.docs]
+detached = false
+features = [ "docs" ]
+
+[tool.hatch.envs.docs.scripts]
+build = [ "sphinx-build -W docs build/html" ]
+
+[tool.hatch.envs.lint]
+detached = false
+dependencies = [
+  "bandit",
+  "black~=26.0",
+  "Flake8-pyproject",
+  "flake8",
+  "mypy",
+  "pylint",
+  "pytest",
+  "pytest-cov",
+  "ruff",
+]
+
+[tool.hatch.envs.lint.scripts]
+check = [
+  "pytest",
+  "black --check src/fachwerk_mcp tests docs",
+  "bandit -c pyproject.toml -r src/fachwerk_mcp",
+  # Tests get the same checks as the package, minus what a test is for: asserts (B101), a public bind address it expects to be refused (B104), and starting git and the server as child processes (B404, B603, B607).
+  "bandit -c pyproject.toml -r tests -x tests/fixtures -s B101,B104,B404,B603,B607",
+  "ruff check src/fachwerk_mcp tests docs",
+  "flake8 src/fachwerk_mcp tests docs",
+  "pylint src/fachwerk_mcp",
+  # A test is documented by its name (C0116, as D103); fixtures redefine their own names as arguments (W0621).
+  "pylint tests --disable=redefined-outer-name,missing-function-docstring",
+  "mypy",
+]
+
+[[tool.hatch.envs.lint.matrix]]
+python = [ "3.12", "3.13", "3.14" ]
+
+[tool.flake8]
+extend-exclude = [ "tests/fixtures" ]
+# E203/W503 are black's own documented flake8 exceptions; E704 joins them (black collapses `def f(): ...`).
+ignore = [ "E203", "E501", "E704", "W503" ]
+# docs/conf.py puts src/ on the path before it imports the package.
+per-file-ignores = [ "docs/conf.py:E402" ]
+
+[tool.black]
+target-version = [ "py312" ]
+
+[tool.ruff]
+extend-exclude = [ "tests/fixtures" ]
+
+[tool.ruff.lint]
+select = [ "ALL" ]
+ignore = [
+  "COM812", # trailing-comma-missing - conflicts with black
+  "CPY001", # missing-copyright-notice - LICENSE already carries it
+  "D203",   # one-blank-line-before-class
+  "D213",   # multi-line-summary-second-line
+  "E501",   # line-too-long - black owns line length
+  "ISC001", # single-line-implicit-string-concatenation - conflicts with black
+]
+
+[tool.ruff.lint.per-file-ignores]
+"docs/**" = [ "INP001" ]
+"src/fachwerk_mcp/cli.py" = [ "T201" ] # it's a CLI, printing to stdout is the point
+"tests/**" = [
+  "ASYNC240", # tests prepare and inspect files with plain pathlib calls
+  "S104",     # a test passes a public bind address to see it refused
+  "S607",     # git is started by name in test fixtures
+  "D103",    # a test is documented by its name; helpers, classes and methods still need a docstring
+  "PLR2004", # magic values are what a test compares against
+  "S101",    # assert
+  "SLF001",  # tests reach into internals to set up scenarios
+]
+
+[tool.ruff.lint.flake8-type-checking]
+strict = true
+
+[tool.ruff.lint.isort]
+known-first-party = [ "fachwerk_mcp" ]
+
+[tool.ruff.lint.pylint]
+max-args = 7
+max-statements = 60
+
+[tool.pylint]
+ignore-paths = [ "tests/fixtures" ]
+disable = [
+  "line-too-long",
+  "too-many-instance-attributes",
+  # Small data holders and protocols with fewer than two public methods by design.
+  "too-few-public-methods",
+]
+
+[tool.pylint.MASTER]
+load-plugins = "pylint.extensions.docparams"
+
+[tool.pylint.design]
+max-args = 7
+max-positional-arguments = 7
+max-locals = 32
+max-statements = 60
+
+[tool.pylint.format]
+max-module-lines = 1000
+
+[tool.bandit]
+# B101 (assert): internal type-narrowing checks only, never input validation or a security boundary.
+skips = [ "B101" ]
+
+[tool.pytest.ini_options]
+testpaths = [ "tests" ]
+norecursedirs = [ "tests/fixtures", ".git", "build" ]
+addopts = "-ra --cov=fachwerk_mcp --cov-report=term-missing"
+
+[tool.coverage.run]
+branch = true
+source = [ "fachwerk_mcp" ]
+
+[tool.coverage.report]
+show_missing = true
+exclude_lines = [
+  "if __name__ == .__main__.:",
+  "if TYPE_CHECKING:",
+  "pragma: no cover",
+  "raise NotImplementedError",
+]
+
+[tool.mypy]
+strict = true
+# Fixtures are sample projects and fake servers, not code of ours.
+exclude = [ "tests/fixtures/" ]
+show_column_numbers = true
+files = [ "src/fachwerk_mcp", "tests", "docs" ]
+
+[tool.bumpversion]
+current_version = "0.1.0"
+commit = false
+tag = false
+allow_dirty = true
+
+[[tool.bumpversion.files]]
+filename = "pyproject.toml"
+search = 'version = "{current_version}"'
+replace = 'version = "{new_version}"'
+
+[[tool.bumpversion.files]]
+filename = "src/fachwerk_mcp/__init__.py"
+search = '__version__ = "{current_version}"'
+replace = '__version__ = "{new_version}"'
+
+[[tool.bumpversion.files]]
+filename = "CHANGELOG.md"
+search = "## [Unreleased]"
+replace = """## [Unreleased]
+
+## [{new_version}] - {now:%Y-%m-%d}"""

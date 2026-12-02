@@ -1,0 +1,45 @@
+[project]
+name = "conformance-demo"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = [ "requests>=2" ]
+
+[tool.hatch.envs.lint]
+dependencies = [ "bandit", "black", "Flake8-pyproject", "flake8", "mypy", "pylint", "pytest", "ruff" ]
+
+[tool.hatch.envs.lint.scripts]
+check = [
+  "black --check pkg tests",
+  "bandit -c pyproject.toml -r pkg",
+  "bandit -c pyproject.toml -r tests -s B101,B404,B603,B607",
+  "ruff check pkg tests",
+  "flake8 pkg tests",
+  "pylint pkg",
+  "pylint tests --disable=redefined-outer-name,missing-function-docstring",
+  "mypy pkg tests",
+]
+
+[tool.black]
+target-version = [ "py312" ]
+
+[tool.flake8]
+ignore = [ "E203", "E501", "E704", "W503" ]
+
+[tool.ruff.lint]
+select = [ "ALL" ]
+ignore = [ "CPY001", "D203", "D213", "E501" ]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = [ "D103", "PLR2004", "S101" ]
+
+[tool.pylint]
+disable = [ "line-too-long", "too-many-instance-attributes" ]
+
+[tool.pylint.MASTER]
+load-plugins = "pylint.extensions.docparams"
+
+[tool.bandit]
+skips = [ "B101" ]
+
+[tool.mypy]
+strict = true

@@ -1,0 +1,13 @@
+[project]
+name = "codeproj"
+version = "0.1.0"
+dependencies = ["django"]
+
+[tool.black]
+line-length = 88
+
+[tool.ruff]
+line-length = 88
+
+[tool.ruff.lint]
+select = ["E", "F"]

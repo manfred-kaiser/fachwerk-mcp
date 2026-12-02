@@ -1,0 +1,517 @@
+# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+"""Runs the calls of the code tools: who calls, which project, what the settings allow, one call at a time per project, in a worker thread, logged.
+
+One `Toolbox` lives for each (project, caller), created on the first call (the index of a project is built then, not at the start of the server). Everything that
+decides is checked again on every call: the level of the caller (the access middleware), the profile and the excluded tools of the project (here), the secret
+file names (the toolbox). The language servers are one hub for the whole process under one budget.
+
+A call never fails with a stack trace for the model: a refusal of the toolbox is the error text, a cancelled call says that nothing was written, any other
+exception is logged on the server and answered with a short text. Every call, also a refused one, ends in the call log (`fachwerk_mcp.calls.log`: sizes and a
+reason code, never contents) and in the live monitor.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import time
+from dataclasses import dataclass, field, replace
+from typing import TYPE_CHECKING, Final
+
+import anyio
+from mcp.server.mcpserver.exceptions import ToolError
+
+from fachwerk_mcp.auth import current_principal
+from fachwerk_mcp.calls import log, toolbase
+from fachwerk_mcp.calls.monitor import MONITOR
+from fachwerk_mcp.code import profiles, project_settings, workers
+from fachwerk_mcp.code.abort import CallCancelledError, call_scope
+from fachwerk_mcp.code.env import project_environment
+from fachwerk_mcp.code.gate import CodeGate
+from fachwerk_mcp.code.index import Index
+from fachwerk_mcp.code.replace import PREVIEW_MARK
+from fachwerk_mcp.code.toolbox import FileAccess, Toolbox
+from fachwerk_mcp.code.toolbox import ToolError as ToolboxError
+from fachwerk_mcp.code.toolbox.constants import LSP_TOOLS, WRITE_TOOLS
+from fachwerk_mcp.code.toolbox.helpers import clip
+from fachwerk_mcp.code.toolbox.running import SandboxSetup
+from fachwerk_mcp.concurrency import run_cancellable
+from fachwerk_mcp.lsp import config as lsp_config
+from fachwerk_mcp.lsp.hub import LspHub
+from fachwerk_mcp.projectconfig import effective, store
+from fachwerk_mcp.projects.paths import DEFAULT_PROTECTED
+from fachwerk_mcp.projects.registry import ProjectError
+from fachwerk_mcp.sandbox import config as sandbox_config
+
+if TYPE_CHECKING:
+    import threading
+    from collections.abc import Callable, Mapping
+    from pathlib import Path
+
+    from fachwerk_mcp.auth import Principal
+    from fachwerk_mcp.calls.monitor import Monitor
+    from fachwerk_mcp.code.abort import CallState
+    from fachwerk_mcp.projects.registry import Project
+    from fachwerk_mcp.sandbox import access as sandbox_access
+    from fachwerk_mcp.state import AppState
+
+logger = logging.getLogger(__name__)
+
+#: seconds a single call may run before it is abandoned (a command has its own, shorter limit in the sandbox runner)
+CALL_SECONDS: Final = 150.0
+#: seconds a call waits for the project while another call runs there
+LOCK_SECONDS: Final = 150.0
+MESSAGE_LIMIT: Final = 200
+#: how a call ends, as the call log names it
+REFUSED: Final = "refused"
+ERROR: Final = "error"
+TIMEOUT: Final = "timeout"
+ABANDONED: Final = "abandoned"
+BUSY: Final = "busy"
+#: the tools whose answer depends on an open question of the settings, and the keys of those questions: the answer says which assumption it used
+ASSUMING: Final = {
+    "project_overview": ("python", "source_roots", "test_runner"),
+    "check": ("python", "source_roots"),
+    "check_changed": ("python", "source_roots"),
+    "run_tests": ("python", "test_runner"),
+}
+
+
+class CallFailedError(Exception):
+    """A call that ends with an error text for the model; `kind` is the ending of the call log (`refused`, `error`, `timeout`, `abandoned`, `busy`)."""
+
+    def __init__(self, kind: str, message: str) -> None:
+        """Keep the ending and the text."""
+        super().__init__(message)
+        self.kind = kind
+        self.message = message
+
+
+@dataclass
+class Caller:
+    """Who calls which project, with what the settings of the project allow."""
+
+    principal: Principal
+    project: Project
+    settings: project_settings.ProjectSettings
+    rights: profiles.Rights
+    #: what the server acts on besides `settings`: the test command, the protected patterns, the language server on or off
+    applied: effective.Applied = field(default_factory=effective.Applied)
+
+    @property
+    def fingerprint(self) -> str:
+        """A text that changes when a setting changes that the toolbox of the project is built from (it is built again then)."""
+        return repr(
+            (
+                self.settings.python,
+                sorted(self.settings.code_gate.items()),
+                self.applied.fingerprint,
+            )
+        )
+
+    def permit(self, short: str, level: str, *, memory: bool = False) -> None:
+        """Refuse (`CallFailedError`) a tool that the profile or the settings of the project switch off; the level of the caller was checked before."""
+        rights = self.rights
+        if short in rights.excluded:
+            msg = f"The tool {short} is switched off for this project (exclude_tools in the project settings)."
+            raise CallFailedError(REFUSED, msg)
+        allowed = {
+            "read": True,
+            "write": rights.memory_write if memory else rights.write,
+            "run": rights.run,
+        }[level]
+        if not allowed:
+            what = (
+                "writing notes"
+                if memory
+                else "changing code" if level == "write" else "running commands"
+            )
+            notes = " ".join(rights.notes)
+            msg = f"The tool {short} is not available: the profile and settings of this project ({rights.name}) do not allow {what}. {notes}".rstrip()
+            raise CallFailedError(REFUSED, msg)
+
+
+@dataclass
+class Work:
+    """What the worker thread of one call tells the caller."""
+
+    state: CallState | None = None
+    changed: bool | None = None
+
+
+def normalize_arguments(short: str, arguments: dict[str, object]) -> dict[str, object]:
+    """Return the arguments the toolbox expects: `apply_changes` takes the names of its tools without the prefix `code_` (a model often writes it)."""
+    raw = arguments.get("changes")
+    if short != "apply_changes" or not isinstance(raw, str):
+        return arguments
+    try:
+        data = json.loads(raw)
+    except ValueError:
+        return arguments
+    if not isinstance(data, list):
+        return arguments
+    fixed = [
+        (
+            {**item, "tool": item["tool"].removeprefix("code_")}
+            if isinstance(item, dict) and isinstance(item.get("tool"), str)
+            else item
+        )
+        for item in data
+    ]
+    return {**arguments, "changes": json.dumps(fixed)}
+
+
+class CodeRuntime:
+    """The toolboxes of the projects, the language-server hub and the way a call is run."""
+
+    def __init__(
+        self,
+        state: AppState,
+        *,
+        hub: LspHub | None = None,
+        monitor: Monitor | None = None,
+        call_seconds: float | None = None,
+    ) -> None:
+        """Take the state of the server; `hub` is the language-server hub (default: the servers of the configuration, under the budget of the settings)."""
+        self.state = state
+        settings = state.settings
+        self.hub = hub or LspHub(
+            lsp_config.load(state.dirs.config_file),
+            max_servers=settings.max_language_servers,
+            idle_seconds=settings.language_server_idle_seconds,
+        )
+        self.monitor = MONITOR if monitor is None else monitor
+        self.call_seconds = CALL_SECONDS if call_seconds is None else call_seconds
+        self.boxes: dict[tuple[Path, str], Toolbox] = {}
+        #: the settings each toolbox was built from (`Caller.fingerprint`)
+        self.prints: dict[tuple[Path, str], str] = {}
+        #: the tools the server offers and the level each needs (filled by the registration)
+        self.tools: dict[str, str] = {}
+        state.on_close.append(workers.close_shared)
+        state.on_close.append(self.hub.close)
+
+    # -- who and what ------------------------------------------------------------
+
+    def caller(self, project: str) -> Caller:
+        """Return the caller, the project (an empty name is the single project of the server) and what the settings of the project allow."""
+        principal = current_principal(
+            self.state.settings, token_required=self.state.token_required
+        )
+        try:
+            chosen = self.state.registry.resolve(project or None, principal.roots)
+        except ProjectError as error:
+            raise ToolError(str(error)) from error
+        dirs = self.state.dirs
+        settings = project_settings.load(
+            chosen.root, dirs.config_file, dirs.project_config(chosen.root)
+        )
+        applied = effective.applied(store.layers(chosen.root, dirs), settings)
+        settings = replace(settings, ignore=applied.ignore)
+        rights = profiles.effective(
+            principal.level,
+            profile=settings.profile,
+            read_only=settings.read_only,
+            exclude=(
+                settings.exclude_tools
+                if applied.language_server
+                else settings.exclude_tools | frozenset(LSP_TOOLS)
+            ),
+        )
+        return Caller(principal, chosen, settings, rights, applied)
+
+    def box(self, caller: Caller) -> Toolbox:
+        """Return the toolbox of (project, caller): built on the first call, set to the rights of this call, in sync with the disk."""
+        key = (caller.project.root, caller.principal.name)
+        found = self.boxes.get(key)
+        if found is not None and self.prints.get(key) != caller.fingerprint:
+            found = None  # a setting changed (a confirmed proposal, a hand edit): build again from the new settings
+        if found is None:
+            found = self._build(caller)
+            self.boxes[key] = found
+            self.prints[key] = caller.fingerprint
+        found.test_override = caller.applied.test_command
+        found.can_write = caller.rights.write
+        found.line_tools = self.state.settings.line_tools and caller.rights.write
+        found.sync_with_disk()
+        return found
+
+    def _build(self, caller: Caller) -> Toolbox:
+        """Build the toolbox of a project: the files with the protected names, the index, the write gate, the language servers and the sandbox."""
+        dirs = self.state.dirs
+        root = caller.project.root
+        config_file = dirs.config_file
+        project_file = dirs.project_config(root)
+        files = FileAccess(
+            root,
+            (
+                *DEFAULT_PROTECTED,
+                *self.state.settings.protected_names,
+                *caller.applied.protected,
+            ),
+        )
+        ignored = project_settings.matcher(caller.applied.ignore)
+        index = Index(
+            root,
+            cache_dir=caller.project.cache_dir,
+            skip=lambda rel: files.is_secret(rel) or ignored(rel),
+        )
+        python = project_environment(
+            root, global_file=config_file, project_file=project_file
+        ).python
+        hub = self.hub if caller.applied.language_server else None
+        gate = CodeGate.from_config(
+            root,
+            python,
+            config_file,
+            lsp=hub,
+            overrides=caller.settings.code_gate,
+            cache_dir=caller.project.cache_dir,
+        )
+        box = Toolbox(files, index, gate, python=python, lsp=hub)
+        box.sandbox = SandboxSetup(
+            paths=lambda: sandbox_config.load(config_file)[0],
+            protected=(dirs.config, dirs.state, dirs.cache),
+        )
+        return box
+
+    # -- running a call ---------------------------------------------------------------
+
+    async def execute(
+        self,
+        name: str,
+        caller: Caller,
+        arguments: Mapping[str, object],
+        work: Callable[[threading.Event, Work], str],
+    ) -> str:
+        """Run `work(cancel, record)` in a worker thread for the project: one call at a time, under the time limit, logged; the answer is clipped.
+
+        `ToolError` (the SDK's, shown to the model as the error result) for every refusal and failure.
+        """
+        project = caller.project
+        queued = time.monotonic()
+        kind, message, text = ERROR, "", ""
+        waited = seconds_run = 0.0
+        with anyio.move_on_after(LOCK_SECONDS) as scope:
+            await project.lock.acquire()
+        if scope.cancelled_caught:
+            msg = "Another call still holds this project (it has been running for a long time). Try again in a minute."
+            self._finish(
+                name,
+                project.root,
+                arguments,
+                "busy",
+                msg,
+                0,
+                (time.monotonic() - queued, 0.0),
+            )
+            raise ToolError(msg)
+        waited = time.monotonic() - queued
+        ident = self.monitor.begin(name, project.name)
+        started = time.monotonic()
+        try:
+            text = await self._in_thread(name, work)
+            kind = "ok"
+            return clip(text, toolbase.max_chars())
+        except CallFailedError as failure:
+            kind, message = failure.kind, failure.message
+            raise ToolError(message) from None
+        except anyio.get_cancelled_exc_class():
+            kind = ABANDONED
+            raise
+        finally:
+            project.lock.release()
+            seconds_run = time.monotonic() - started
+            self.monitor.end(ident, kind, seconds_run)
+            self._finish(
+                name,
+                project.root,
+                arguments,
+                kind,
+                message,
+                len(text),
+                (waited, seconds_run),
+            )
+
+    def _finish(
+        self,
+        name: str,
+        root: Path | str,
+        arguments: Mapping[str, object],
+        kind: str,
+        message: str,
+        result_chars: int,
+        times: tuple[float, float],
+    ) -> None:
+        """Write the call log line of a call (sizes and a reason code, never contents); `times` is (seconds waited, seconds run)."""
+        waited, seconds = times
+        log.record(
+            name,
+            log.Outcome(
+                kind,
+                seconds,
+                waited,
+                message,
+                args_chars=sum(len(str(value)) for value in arguments.values()),
+                result_chars=result_chars,
+                args_key=log.args_digest(arguments),
+            ),
+            state_dir=self.state.dirs.state,
+            root=root,
+        )
+
+    async def _in_thread(
+        self, name: str, work: Callable[[threading.Event, Work], str]
+    ) -> str:
+        """Run the work in a worker thread under the call scope and the time limit; map what it raises to `CallFailedError`."""
+        record = Work()
+
+        def job(cancel: threading.Event) -> str:
+            with call_scope(cancel, name) as state:
+                record.state = state
+                return work(cancel, record)
+
+        with anyio.move_on_after(self.call_seconds) as scope:
+            try:
+                return await run_cancellable(job)
+            except CallFailedError:
+                raise
+            except ToolboxError as error:
+                raise CallFailedError(REFUSED, str(error)) from None
+            except CallCancelledError:
+                if scope.cancel_called:
+                    raise self._timeout() from None
+                msg = "The call was cancelled; nothing was written."
+                raise CallFailedError(ABANDONED, msg) from None
+            except Exception as error:
+                raise self._unexpected(name, error, record) from error
+        raise self._timeout()
+
+    def _timeout(self) -> CallFailedError:
+        """Return the failure of a call that ran out of time (nothing was written: a call that already writes is never cut off)."""
+        msg = f"The call ran out of time after {self.call_seconds:g} s and was abandoned; nothing was written. Narrow the request (a more exact name, a narrower path) and try again."
+        return CallFailedError(TIMEOUT, msg)
+
+    @staticmethod
+    def _unexpected(name: str, error: Exception, record: Work) -> CallFailedError:
+        """Log an exception nobody planned for and return the short text for the model (never a stack trace)."""
+        logger.error("tool %s failed", name, exc_info=error)
+        state = record.state
+        short = toolbase.scrub(str(error))[:MESSAGE_LIMIT]
+        if state is not None and state.committing:
+            msg = f"The tool failed after it had written ({type(error).__name__}); the change is already on the disk. Check with code_git_diff, take it back with code_undo_changes."
+        else:
+            msg = f"The tool failed unexpectedly ({type(error).__name__}: {short}). The details are in the log of the server."
+        return CallFailedError(ERROR, msg)
+
+    # -- the tools of the toolbox ---------------------------------------------------------
+
+    async def dispatch(
+        self,
+        name: str,
+        level: str,
+        project: str,
+        arguments: Mapping[str, object],
+        make_work: Callable[[Caller], Callable[[threading.Event, Work], str]],
+        *,
+        memory: bool = False,
+    ) -> str:
+        """Run the tool `name` for a project: find the caller, check what the settings of the project allow, then run `make_work(caller)` as one call (see `execute`)."""
+        try:
+            caller = self.caller(project)
+        except ToolError as error:
+            self._log_refusal(name, str(error), project=None)
+            raise
+        try:
+            caller.permit(name.removeprefix("code_"), level, memory=memory)
+        except CallFailedError as failure:
+            self._log_refusal(name, failure.message, project=caller.project)
+            raise ToolError(failure.message) from None
+        return await self.execute(name, caller, arguments, make_work(caller))
+
+    async def call_tool(
+        self,
+        short: str,
+        level: str,
+        project: str,
+        arguments: dict[str, object],
+        ask: Callable[[sandbox_access.Outside, str], str | None] | None = None,
+    ) -> str:
+        """Run the tool `short` of the toolbox for a project and return its text.
+
+        `ask` answers the question about a path outside the sandbox (the user's answer, fetched before the call; `None`: nothing outside is shown).
+        """
+        wanted = normalize_arguments(short, arguments)
+
+        def make_work(caller: Caller) -> Callable[[threading.Event, Work], str]:
+            def work(_cancel: threading.Event, record: Work) -> str:
+                box = self.box(caller)
+                if ask is not None and box.sandbox is not None:
+                    box.sandbox.ask = ask
+                version = box.version
+                try:
+                    text = str(getattr(box, short)(**wanted))
+                    record.changed = bool(box.changes) or box.version != version
+                finally:
+                    box.changes.clear()
+                    if box.sandbox is not None:
+                        box.sandbox.ask = None
+                if (
+                    short in WRITE_TOOLS
+                    and not record.changed
+                    and not text.startswith(PREVIEW_MARK)
+                ):
+                    # a refusal of the write gate is an error for the client, not a success that changed nothing
+                    raise CallFailedError(REFUSED, text)
+                if short in ASSUMING:
+                    report = effective.compute(caller.project.root, self.state.dirs)
+                    text = "\n".join(
+                        [text, *effective.assumptions(report, ASSUMING[short])]
+                    )
+                return text
+
+            return work
+
+        return await self.dispatch(
+            "code_" + short, level, project, arguments, make_work
+        )
+
+    def plain_call(
+        self,
+        name: str,
+        arguments: Mapping[str, object],
+        body: Callable[[], str],
+    ) -> str:
+        """Run a cheap call that needs no project (the manual) and log it like the others."""
+        started = time.monotonic()
+        kind, text = "ok", ""
+        try:
+            text = body()
+        except Exception:
+            kind = ERROR
+            raise
+        finally:
+            self.monitor.note(name, "-", kind)
+            self._finish(
+                name,
+                "-",
+                arguments,
+                kind,
+                "",
+                len(text),
+                (0.0, time.monotonic() - started),
+            )
+        return text
+
+    def _log_refusal(self, name: str, message: str, *, project: Project | None) -> None:
+        """Log a call that was refused before it ran (no project, a tool the settings switch off)."""
+        self.monitor.note(name, project.name if project else "-", "refused")
+        log.record(
+            name,
+            log.Outcome("refused", 0.0, message=message),
+            state_dir=self.state.dirs.state,
+            root=project.root if project else "-",
+        )
+
+    def refused(self, name: str, message: str) -> None:
+        """Log a call the access middleware refused (the level of the caller): the tool and the reason code only."""
+        self._log_refusal(name, message, project=None)
