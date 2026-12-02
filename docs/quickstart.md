@@ -2,22 +2,38 @@
 
 ## One project, one client (stdio)
 
-Run this inside your Python project:
+Run this inside your Python project.
+
+OpenCode: put the entry into `opencode.jsonc` (`fachwerk-mcp print-config opencode` prints it):
+
+```jsonc
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "servers": {
+      "fachwerk": { "type": "local", "command": ["uvx", "fachwerk-mcp", "stdio"] }
+    }
+  }
+}
+```
+
+Claude Code:
 
 ```sh
 claude mcp add fachwerk -- uvx fachwerk-mcp stdio
 ```
 
-That is the whole setup. Add `--level write` to turn commands off, or `--level read` for a read-only server.
+That is the whole setup. Add `--level write` to turn commands off, or `--level read` for a read-only server
+(in OpenCode as two more items of `command`).
 
 - `uvx` runs the server without installing it. With `pip`: `pip install fachwerk-mcp`,
-  then `claude mcp add fachwerk -- fachwerk-mcp stdio`.
+  then use `fachwerk-mcp stdio` as the command (`claude mcp add fachwerk -- fachwerk-mcp stdio`).
 - Without `--root`, the folder you are in is the project root.
 - Everything the write gate and the language server need (black, isort, mypy, ruff, ty)
   is installed with the package; there are no extras to remember.
 - The client starts the server and ends it again. Every client gets its own process.
 
-Other clients: `fachwerk-mcp print-config claude-code | codex | cursor | vscode | zed`
+Other clients: `fachwerk-mcp print-config opencode | claude-code | codex | cursor | vscode | zed`
 prints the entry for that client.
 
 ## Several projects or several clients (HTTP)
@@ -28,7 +44,7 @@ fachwerk-mcp serve --root ~/projects/app --root ~/projects/lib
 
 Without `--root` the folder you are in is served. The server binds to `127.0.0.1`. On the
 first start it creates an access token named `default`, shows it once on stderr (only its hash
-is kept) and prints the command that connects Claude Code:
+is kept) and prints the entry that connects OpenCode and the command that connects Claude Code:
 
 ```sh
 claude mcp add --transport http fachwerk http://127.0.0.1:8808/mcp --header "Authorization: Bearer <token>"

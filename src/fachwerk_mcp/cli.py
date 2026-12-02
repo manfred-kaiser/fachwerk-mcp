@@ -208,6 +208,7 @@ def _run_serve(dirs: Dirs, args: argparse.Namespace) -> int:
         )
         print(f"  {created}", file=sys.stderr)
         print(
+            f'  connect OpenCode with this entry under mcp.servers in opencode.jsonc: "fachwerk": {{"type": "remote", "url": "{base_url}/mcp", "oauth": false, "headers": {{"Authorization": "Bearer {created}"}}}}\n'
             f'  connect Claude Code with: claude mcp add --transport http fachwerk {base_url}/mcp --header "Authorization: Bearer {created}"',
             file=sys.stderr,
         )

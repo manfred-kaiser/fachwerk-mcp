@@ -5,6 +5,7 @@ been checked: every edit passes syntax, structure, black, isort, ruff and mypy i
 and a failed check writes nothing.
 
 ```console
+$ fachwerk-mcp print-config opencode     # or claude-code, codex, cursor, vscode, zed
 $ claude mcp add fachwerk -- uvx fachwerk-mcp stdio
 ```
 

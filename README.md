@@ -47,7 +47,7 @@ findings back at once and fixes them, and what reaches your files has already pa
 ## What it does not do
 
 - It is not a proof of security. Linters find known patterns; they do not replace a review of what matters.
-- New suppression comments (`# nosec`, `# noqa`, `# type: ignore`) are not checked yet. This is a known, accepted gap of 0.1.0 (see the [changelog](CHANGELOG.md)).
+- New suppression comments (`# nosec`, `# noqa`, `# type: ignore`) are not checked yet. This is a known, accepted gap of 0.1.0 (see the [changelog](https://github.com/manfred-kaiser/fachwerk-mcp/blob/main/CHANGELOG.md)).
 - Only the recommended chain is tested and measured. Other combinations work, but are not verified.
 - Commands and tests need bubblewrap, so they run on Linux only; reading and editing do not depend on the sandbox.
 
@@ -61,21 +61,36 @@ there so you can run more on your own project.
 
 - **Made for Python.** Works on symbols, not lines; uses your virtual environment and your `pyproject.toml`; runs your tests with pytest.
 - **Read little, write once.** Symbol index and reference search instead of whole files; one call per change.
-- **One server for all your projects and clients.** Claude Code, Codex, Cursor, OpenCode, VS Code, Zed, ...
+- **One server for all your projects and clients.** OpenCode, Claude Code, Codex, Cursor, VS Code, Zed, ...
 - **Little setup.** One command, no configuration file, all checking tools included. Nothing is written into your projects.
 
 ## Quick start
 
-Run this inside your Python project:
+Run this inside your Python project.
+
+**OpenCode:** put this into `opencode.jsonc` in the project:
+
+```jsonc
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "servers": {
+      "fachwerk": { "type": "local", "command": ["uvx", "fachwerk-mcp", "stdio"] }
+    }
+  }
+}
+```
+
+**Claude Code:**
 
 ```sh
 claude mcp add fachwerk -- uvx fachwerk-mcp stdio
 ```
 
 That is all. The project you are in is the root; nothing else to install or configure.
-Other clients: `fachwerk-mcp print-config <client>` prints the entry for Claude Code, Codex,
-Cursor, VS Code, Zed and more. Prefer `pip`? `pip install fachwerk-mcp`, then use
-`fachwerk-mcp stdio` in the command above.
+Other clients: `fachwerk-mcp print-config <client>` prints the entry for OpenCode, Claude Code,
+Codex, Cursor, VS Code and Zed. Prefer `pip`? `pip install fachwerk-mcp`, then use
+`fachwerk-mcp stdio` as the command.
 
 **Several projects or several clients?** Run one shared server instead; it prints the line that
 connects your client:
@@ -89,8 +104,40 @@ Requires Python 3.12 or newer.
 ## Connect your agent
 
 `fachwerk-mcp print-config <client>` prints the exact entry for each client
-(`claude-code`, `codex`, `cursor`, `opencode`, `vscode`, `zed`); add `--level read|write` to
-write a lower access level into it. The two clients below in detail.
+(`opencode`, `claude-code`, `codex`, `cursor`, `vscode`, `zed`); add `--level read|write` to
+write a lower access level into it. The two agents below in detail.
+
+### OpenCode
+
+Put the entry into `opencode.jsonc` in your project, or into your global OpenCode config. OpenCode's
+current configuration keeps servers under `mcp.servers`:
+
+```jsonc
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "servers": {
+      "fachwerk": {
+        "type": "local",
+        "command": ["uvx", "fachwerk-mcp", "stdio"]
+      }
+    }
+  }
+}
+```
+
+| You want | Change |
+| --- | --- |
+| Edits but no commands, or read-only | append `"--level", "write"` (or `"read"`) to `command` |
+| A fixed project, whatever folder you start in | append `"--root", "/home/you/projects/app"` to `command` |
+| The shared server (`fachwerk-mcp serve`) | use `{"type": "remote", "url": "http://127.0.0.1:8808/mcp", "oauth": false, "headers": {"Authorization": "Bearer <token>"}}` instead of the `local` entry |
+| To switch it off for a while | add `"disabled": true` to the server entry |
+| The server in every project | `opencode mcp add --global`; without `--global` it writes to the project configuration |
+
+OpenCode names the tools `fachwerk_code_*` (server name, underscore, tool name). To make the
+write gate the only way to change files, deny OpenCode's own `edit` and `write` tools in its
+permission settings; the [OpenCode MCP documentation](https://opencode.ai/docs/mcp-servers/)
+has the current rules.
 
 ### Claude Code
 
@@ -113,48 +160,6 @@ Check with `claude mcp list`, or `/mcp` inside Claude Code. The tools show up as
 the write gate the only way to change files, deny those two in your permission settings
 (`"permissions": {"deny": ["Edit", "Write"]}` in `.claude/settings.json`), so every edit has to
 pass the checks. Run `/mcp` to reconnect after you update `fachwerk-mcp`.
-
-### OpenCode
-
-Put this into `opencode.jsonc` in your project (or into your global OpenCode config). OpenCode's
-current configuration keeps servers under `mcp.servers`:
-
-```jsonc
-{
-  "$schema": "https://opencode.ai/config.json",
-  "mcp": {
-    "servers": {
-      "fachwerk": {
-        "type": "local",
-        "command": ["uvx", "fachwerk-mcp", "stdio"]
-      }
-    }
-  }
-}
-```
-
-- **Lower access level:** append `"--level", "write"` (or `"read"`) to `command`.
-- **Fixed project:** append `"--root", "/home/you/projects/app"`.
-- **The shared server:** use `{"type": "remote", "url": "http://127.0.0.1:8808/mcp", "oauth": false, "headers": {"Authorization": "Bearer <token>"}}` instead of the `local` entry.
-- **Switch it off for a while:** add `"disabled": true` to the server entry.
-- **Global instead of per project:** `opencode mcp add --global` makes a server available in every project; without `--global` it writes to the project configuration.
-
-OpenCode names the tools `fachwerk_code_*` (server name, underscore, tool name). To make the
-write gate the only way to change files, deny OpenCode's own `edit` and `write` tools in its
-permission settings; the [OpenCode MCP documentation](https://opencode.ai/docs/mcp-servers/)
-has the current rules.
-
-### Until the package is on PyPI
-
-Install from a checkout and give the client the full path instead of `uvx fachwerk-mcp`:
-
-```sh
-git clone https://github.com/manfred-kaiser/fachwerk-mcp && cd fachwerk-mcp
-python -m venv .venv && .venv/bin/pip install -e .
-claude mcp add fachwerk -- "$PWD/.venv/bin/fachwerk-mcp" stdio --root ~/projects/app
-```
-
-In OpenCode, use `["/path/to/fachwerk-mcp/.venv/bin/fachwerk-mcp", "stdio", "--root", "/path/to/app"]` as `command`.
 
 ## Learn more
 

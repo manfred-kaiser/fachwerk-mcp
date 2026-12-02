@@ -29,10 +29,10 @@ def servers(client: str, text: str) -> dict[str, Any]:
 
 def test_the_six_clients_are_known() -> None:
     assert cl.CLIENTS == (
+        "opencode",
         "claude-code",
         "codex",
         "cursor",
-        "opencode",
         "vscode",
         "zed",
     )

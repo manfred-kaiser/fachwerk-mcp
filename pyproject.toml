@@ -61,7 +61,8 @@ packages = [ "src/fachwerk_mcp" ]
 exclude = [ ".github", "CLAUDE.md", "design" ]
 
 [tool.hatch.envs.hatch-test]
-dependencies = [ "pytest", "pytest-cov" ]
+# Flake8-pyproject: the conformance test runs flake8 with the settings of the fixture project, which are in its pyproject.toml
+dependencies = [ "Flake8-pyproject", "pytest", "pytest-cov" ]
 
 [tool.hatch.envs.hatch-test.scripts]
 run = "pytest{env:HATCH_TEST_ARGS:} {args:tests/}"

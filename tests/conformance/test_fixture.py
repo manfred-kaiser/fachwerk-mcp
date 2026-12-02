@@ -21,7 +21,7 @@ FIXTURE = Path(__file__).resolve().parent.parent / "fixtures" / "conformance_pro
 pytestmark = pytest.mark.skipif(
     any(
         importlib.util.find_spec(tool) is None
-        for tool in ("bandit", "flake8", "pylint", "mypy", "black")
+        for tool in ("bandit", "flake8", "flake8p", "pylint", "mypy", "black")
     ),
     reason="the whole chain is needed for the harness",
 )

@@ -27,7 +27,7 @@ TOKEN_PLACEHOLDER: Final = "<token>"  # noqa: S105 - a placeholder, not a creden
 TOKEN_ENV: Final = (
     "FACHWERK_MCP_TOKEN"  # noqa: S105 - the name of an environment variable
 )
-CLIENTS: Final = ("claude-code", "codex", "cursor", "opencode", "vscode", "zed")
+CLIENTS: Final = ("opencode", "claude-code", "codex", "cursor", "vscode", "zed")
 
 #: where the entry goes, per client
 DESTINATIONS: Final = {

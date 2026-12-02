@@ -327,5 +327,8 @@ def test_the_places_ty_gives_for_the_standard_library_are_recognized(
         )
     rows = libs.outside_places(answer.value)
     assert rows, "the definition of os.path.join lies in the unpacked typeshed of ty"
-    assert rows[0][0].endswith(("posixpath.pyi", "ntpath.pyi"))
+    # the stub of ty's typeshed or the module of the standard library on disk, whichever the language server names first
+    assert rows[0][0].endswith(
+        ("posixpath.pyi", "ntpath.pyi", "posixpath.py", "ntpath.py"),
+    )
     assert libs.places_text(rows).startswith("[library] ")

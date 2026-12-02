@@ -285,7 +285,12 @@ class RunHandlingTests(HomeCase):
         self, text: str, limits: bwrap.RunLimits | None = None
     ) -> bwrap.RunResult:
         """Run sh."""
-        return bwrap.run_sandboxed(self.state, self.spec(), ["sh", "-c", text], limits)
+        return bwrap.run_sandboxed(
+            self.state,
+            self.spec(),
+            ["bash", "-c", text],
+            limits,
+        )
 
     def test_a_command_returns_exit_code_and_output_of_both_streams(self) -> None:
         """A command returns exit code and output of both streams."""
@@ -417,7 +422,7 @@ class RealSandboxTests(HomeCase):
             home=self.home,
             hidden=(".secrets.json", ".state"),
         )
-        return bwrap.run_sandboxed(self.state, spec, ["sh", "-c", text], limits)
+        return bwrap.run_sandboxed(self.state, spec, ["bash", "-c", text], limits)
 
     def test_it_writes_in_the_project_folder_and_nowhere_else(self) -> None:
         """It writes in the project folder and nowhere else."""
@@ -533,7 +538,8 @@ class RealSandboxTests(HomeCase):
     def test_the_environment_of_a_program_is_read_only(self) -> None:
         """The environment of a program is read only."""
         self.run_sh(
-            f"touch {self.tools}/new", paths=paths_of(programs=["~/tools/bin/tool"])
+            f"touch {self.tools}/new",
+            paths=paths_of(programs=["~/tools/bin/tool"]),
         )
         assert not (self.tools / "new").exists()
 
