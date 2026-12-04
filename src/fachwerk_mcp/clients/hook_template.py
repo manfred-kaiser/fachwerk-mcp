@@ -38,7 +38,7 @@ HINT_TEXT = """\
 Code tools ({server}): order is overview, symbols, change, check.
 - Start with code_project_overview, then use code_find_symbol and code_outline instead of reading whole files.
 - Read one definition with code_read_symbol and change it with code_replace_symbol or code_replace_in_symbol; write whole files only for new files.
-- After every change read the check of the tool (format, lint, types) and run the matching tests with code_run_tests.
+- After every change read the check of the tool (format, lint, types); run the matching tests yourself with the tools of your client (the server runs no tests).
 """
 
 

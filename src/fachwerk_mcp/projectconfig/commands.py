@@ -2,7 +2,7 @@
 """The command line side of the settings: `fachwerk-mcp config list|show|approve|reject` and `fachwerk-mcp gate show|versions|accept-versions`.
 
 This is where the user decides what the model only proposed, for a client that cannot show a question, and where the user looks at how the write gate checks. The functions take the streams and the prompt as parameters so that they can be tested; `fachwerk_mcp.cli` passes the real ones.
-There is deliberately nothing here a model could reach through a tool: the proposals and the settings are in the state and configuration folders, which the sandbox hides.
+There is deliberately nothing here a model could reach through a tool: the proposals and the settings are in the state and configuration folders, which the file tools of the project do not reach.
 """
 
 from __future__ import annotations

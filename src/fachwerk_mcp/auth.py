@@ -23,7 +23,7 @@ from typing import TYPE_CHECKING, Any
 from mcp.server.auth.middleware.auth_context import get_access_token
 from mcp.server.auth.provider import AccessToken
 
-from fachwerk_mcp.settings import LEVELS, SettingsError, level_rank
+from fachwerk_mcp.settings import LEVELS, SettingsError, canonical_level, level_rank
 
 if TYPE_CHECKING:
     from fachwerk_mcp.settings import Settings
@@ -86,6 +86,7 @@ class TokenStore:
         self, name: str, level: str, roots: tuple[Path, ...] | None = None
     ) -> str:
         """Create a token; the clear text is returned once and never stored."""
+        level = canonical_level(level)
         level_rank(level)
         tokens = self._read()
         if any(entry["name"] == name for entry in tokens):
@@ -137,12 +138,17 @@ class StoredTokenVerifier:
     async def verify_token(self, token: str) -> AccessToken | None:
         """Return the access info of a valid token, else `None`."""
         entry = self._store.lookup(token)
-        if entry is None or entry["level"] not in LEVELS:
+        if entry is None:
+            return None
+        # a token that 0.1.x stored with the level `run` is read as `write` (see `settings.DEPRECATED_LEVELS`): fewer rights, never more
+        stored = entry["level"]
+        level = canonical_level(stored) if isinstance(stored, str) else ""
+        if level not in LEVELS:
             return None
         return AccessToken(
             token=token,
             client_id=entry["name"],
-            scopes=[entry["level"]],
+            scopes=[level],
             claims={"roots": entry["roots"]},
         )
 

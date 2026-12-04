@@ -5,8 +5,7 @@ The model reads what the server found (`config_get`: each setting with its sourc
 (`config_propose`) and reads the state of its proposals (`config_status`). **The user confirms, never the model**: there is no tool that approves.
 
 - With a client that can show a form, the question is asked by a **resolver** of the tool (`Resolve`): the SDK puts it to the user with the means of the negotiated protocol
-  (one round trip of its own with the 2026 protocol, a request in the middle of the call before), the tool body only receives the answer. This is how `outside.py` asks about
-  a place outside the sandbox. Accepted: the change is applied at once. Declined: the proposal is rejected and the model is not asked again in this session.
+  (one round trip of its own with the 2026 protocol, a request in the middle of the call before), the tool body only receives the answer. Accepted: the change is applied at once. Declined: the proposal is rejected and the model is not asked again in this session.
 - A client that cannot show a form gets no question: the proposal stays pending and the user decides with `fachwerk-mcp config approve <id>` on the command line.
 """
 
@@ -37,8 +36,6 @@ from fachwerk_mcp.projectconfig.service import (
     ConfigError,
     ConfigService,
 )
-from fachwerk_mcp.sandbox import bwrap
-from fachwerk_mcp.sandbox import config as sandbox_config
 from fachwerk_mcp.toolsets.code.runtime import REFUSED, CallFailedError
 
 if TYPE_CHECKING:
@@ -233,21 +230,15 @@ class ConfigTools:
             "Propose with config_propose(changes, reason); keys: "
             + ", ".join(keys.NAMES)
             + ". "
-            "The user confirms. Never proposable: the access level, allowed roots, the sandbox, the gate profile and its per-tool switches (only the user sets them).",
+            "The user confirms. Never proposable: the access level, allowed roots, the gate profile and its per-tool switches (only the user sets them).",
         )
         return "\n".join(lines)
 
     def missing(self, caller: Caller) -> list[str]:
-        """Return what cannot work as it should: no sandbox, no project interpreter, a language server that is missing, gate settings that do not exist (any more), proposals that wait."""
+        """Return what cannot work as it should: no project interpreter, a language server that is missing, gate settings that do not exist (any more), proposals that wait."""
         runtime = self.runtime
         dirs = runtime.state.dirs
         out: list[str] = []
-        paths, _problems = sandbox_config.load(dirs.config_file)
-        state = bwrap.probe(enabled=paths.enabled)
-        if not state.available:
-            out.append(
-                f"sandbox: {state.reason or bwrap.NOT_USABLE}; run_tests refuses to run",
-            )
         report = effective.compute(caller.project.root, dirs)
         python = report.value_of("python")
         if python is not None and python.source == "default":

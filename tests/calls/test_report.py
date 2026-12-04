@@ -69,11 +69,11 @@ def test_a_call_without_a_digest_has_no_key_field(tmp_path: Path) -> None:
 
 def test_slow_calls_are_listed_slowest_first() -> None:
     text = log.slow_calls(
-        [row("code_grep", 0.2), row("code_run_tests", 9.0), row("code_check", 6.5)]
+        [row("code_grep", 0.2), row("code_check_changed", 9.0), row("code_check", 6.5)]
     )
     lines = text.splitlines()
     assert lines[0].startswith("Slow calls (at least 5 s")
-    assert "code_run_tests" in lines[1]
+    assert "code_check_changed" in lines[1]
     assert "code_check" in lines[2]
     assert "code_grep" not in text
 
@@ -96,7 +96,7 @@ def test_the_same_read_three_times_is_a_repeat() -> None:
 
 def test_repeats_are_counted_per_project_and_only_for_reads() -> None:
     rows = [row("code_read_file", key="k", root=f"r{i}") for i in range(3)]
-    rows += [row("code_run_tests", key="t")] * 5
+    rows += [row("code_check_changed", key="t")] * 5
     rows += [row("code_read_file", key="")] * 4
     assert not log.repeated_calls(rows)
 

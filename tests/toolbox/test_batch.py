@@ -362,8 +362,8 @@ def test_a_malformed_input_is_a_clear_message(box: EditBox) -> None:
 
 
 def test_the_batch_tools_are_offered_only_with_the_right_to_write(box: EditBox) -> None:
-    assert "apply_changes" in box.tool_names(write=True, run=False)
-    assert "apply_changes" not in box.tool_names(write=False, run=True)
+    assert "apply_changes" in box.tool_names(write=True)
+    assert "apply_changes" not in box.tool_names(write=False)
 
 
 def test_an_unchanged_result_writes_nothing(box: EditBox) -> None:

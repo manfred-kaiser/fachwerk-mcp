@@ -49,9 +49,6 @@ async def test_read_then_edit_then_check(dirs: Dirs, shop: Path) -> None:
         assert "universal lint: 0 new findings" in text
         # nothing of the server's own (caches, state) lies in the project
         assert files_of(shop) == before
-        failed, text = await call(client, "code_run_tests")
-        assert not failed
-        assert "2 passed" in text
     assert "(gross * 100) // (100 + rate)" in (shop / "shop" / "pricing.py").read_text()
 
 
@@ -155,7 +152,7 @@ async def test_secrets_are_never_returned(dirs: Dirs, shop: Path) -> None:
                 client, "code_edit_file", path=".env", old_string="1", new_string="2"
             ),
             await call(client, "code_write_file", path=".env", content="x"),
-            await call(client, "code_run_tests"),
+            await call(client, "code_check_changed"),
             await call(client, "server_info"),
             await call(client, "fachwerk_info", topic="start"),
         ]

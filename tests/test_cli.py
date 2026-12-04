@@ -23,7 +23,7 @@ if TYPE_CHECKING:
 
 
 @pytest.fixture(autouse=True)
-def _sandbox(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+def _xdg_folders(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     for name in ("CONFIG", "STATE", "CACHE"):
         monkeypatch.setenv(f"XDG_{name}_HOME", str(tmp_path / name.lower()))
 
@@ -50,6 +50,48 @@ def test_token_lifecycle(capsys: pytest.CaptureFixture[str]) -> None:
     assert main(["token", "revoke", "laptop"]) == 1
 
 
+def test_the_deprecated_level_run_creates_a_write_token_and_says_so(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert main(["token", "create", "old", "--level", "run"]) == 0
+    assert "'run'" in capsys.readouterr().err
+    assert main(["token", "list"]) == 0
+    assert capsys.readouterr().out.strip() == "old\twrite"
+
+
+def test_the_deprecated_level_run_serves_as_write_with_one_warning_line(
+    dirs: Dirs, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    settings, store, _created = prepare_serve(
+        dirs, _serve_args("--root", str(tmp_path), "--level", "run")
+    )
+    assert settings.level == "write"
+    assert store.names() == [("default", "write")]
+    warning = capsys.readouterr().err.strip().splitlines()
+    assert len(warning) == 1
+    assert "'run'" in warning[0]
+    assert "'write'" in warning[0]
+
+
+def test_print_config_treats_the_deprecated_level_run_as_the_default(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(shutil, "which", lambda name: f"/usr/bin/{name}")
+    assert main(["print-config", "claude-code", "--level", "run"]) == 0
+    captured = capsys.readouterr()
+    assert "--level" not in captured.out
+    assert "'write'" in captured.err
+
+
+def test_an_unknown_level_is_refused_by_the_command_line(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    with pytest.raises(SystemExit) as stop:
+        main(["token", "create", "x", "--level", "root"])
+    assert stop.value.code == 2
+    assert "invalid choice" in capsys.readouterr().err
+
+
 def _serve_args(*extra: str) -> argparse.Namespace:
     return build_parser().parse_args(["serve", *extra])
 
@@ -62,7 +104,8 @@ def test_serve_creates_the_first_token_and_serves_the_current_directory(
     assert settings.roots == (tmp_path.resolve(),)
     assert created is not None
     assert store.lookup(created) is not None
-    assert store.names() == [("default", "run")]
+    assert store.names() == [("default", "write")]
+    assert settings.level == "write"
     # A second start keeps the token and does not print another one.
     assert prepare_serve(dirs, _serve_args())[2] is None
 
@@ -75,7 +118,7 @@ def test_serve_refuses_a_public_bind_without_allowed_hosts(
 
 
 @pytest.mark.parametrize("client", ["claude-code", "codex", "cursor", "vscode", "zed"])
-@pytest.mark.parametrize("level", ["run", "read"])
+@pytest.mark.parametrize("level", ["write", "read"])
 def test_print_config_for_every_client(
     client: str,
     level: str,
@@ -93,7 +136,7 @@ def test_print_config_for_every_client(
         assert tomllib.loads(out)["mcp_servers"]["fachwerk"]["command"] == "uvx"
     elif client != "claude-code":
         json.loads(out)
-    assert ("--level" in out) == (level != "run")
+    assert ("--level" in out) == (level != "write")
 
 
 def test_broken_configuration_is_reported_not_raised(
@@ -115,7 +158,7 @@ def _write_calls(tmp_path: Path) -> Path:
         ("code_read_file", "ok", 0.1, {"path": "a.py"}),
         ("code_read_file", "ok", 0.2, {"path": "a.py"}),
         ("code_read_file", "ok", 0.1, {"path": "a.py"}),
-        ("code_run_tests", "ok", 9.5, {}),
+        ("code_check_changed", "ok", 9.5, {}),
         ("code_replace_symbol", "refused", 0.0, {"name": "x"}),
     ]:
         call_log.record(
@@ -143,7 +186,7 @@ def test_calls_reports_counts_refusals_slow_calls_and_repeated_reads(
     assert "code_read_file" in out
     assert "refused" in out
     assert "Slow calls" in out
-    assert "code_run_tests" in out
+    assert "code_check_changed" in out
     assert "Repeated reads" in out
     assert "3x" in out
     assert "a.py" not in out  # the arguments are never in the log
@@ -154,7 +197,7 @@ def test_calls_can_narrow_by_tool_and_threshold(
 ) -> None:
     monkeypatch.delenv(call_log.ENV, raising=False)
     _write_calls(tmp_path)
-    assert main(["calls", "--tool", "code_run_tests", "--slow", "20"]) == 0
+    assert main(["calls", "--tool", "code_check_changed", "--slow", "20"]) == 0
     out = capsys.readouterr().out
     assert "1 calls, 1 without error" in out
     assert "Slow calls" not in out

@@ -4,7 +4,7 @@
 A tool is a public method of `Toolbox`: the name is the method name with the prefix `code_`, the parameters (names, types, defaults) are those of the method, the
 descriptions of the parameters come from the `Args:` section of its docstring, and the description is the first paragraph of the docstring. A method whose
 docstring has no `Args:` section explains its parameters in the later paragraphs; then the description is the whole text, so that no parameter is left without a word. Nothing is written by hand a second
-time. The level of a tool comes from the name tables of the toolbox (`READ_ONLY_TOOLS`, `WRITE_TOOLS`); the tool that runs the tests needs `run`.
+time. The level of a tool comes from the name tables of the toolbox (`READ_ONLY_TOOLS`, `WRITE_TOOLS`).
 
 A public method that is not a tool is listed in `EXCLUDED` with the reason. A test fails when a public method is neither a tool nor excluded, or when a tool
 has no level, so a new method cannot be forgotten or exposed by accident.
@@ -30,7 +30,6 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
 PREFIX: Final = "code_"
-RUN_TOOLS: Final = ("run_tests",)
 #: public methods of the toolbox that are not tools, each with the reason
 EXCLUDED: Final[dict[str, str]] = {
     "file_outline": "helper of `outline`",
@@ -82,8 +81,6 @@ def public_methods() -> list[str]:
 
 def level_of(short: str) -> str | None:
     """Return the access level of a tool from the tables of the toolbox, or `None` when the tables do not know it."""
-    if short in RUN_TOOLS:
-        return "run"
     if short in WRITE_TOOLS:
         return "write"
     if short in READ_ONLY_TOOLS:
@@ -143,5 +140,5 @@ def derive(*, line_tools: bool = False) -> list[ToolSpec]:
         if docs:
             description = description.split("\n\n")[0]
         specs.append(ToolSpec(short, level, description, _parameters(method, docs)))
-    order = [*READ_ONLY_TOOLS, *WRITE_TOOLS, *RUN_TOOLS]
+    order = [*READ_ONLY_TOOLS, *WRITE_TOOLS]
     return sorted(specs, key=lambda spec: order.index(spec.short))

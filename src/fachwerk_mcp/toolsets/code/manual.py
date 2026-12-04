@@ -13,8 +13,8 @@ from fachwerk_mcp.code.ty_guide import GENERIC_GUIDE
 
 LIMITS: Final = (
     "Answers are cut at {max_chars} characters (`FACHWERK_MCP_MAX_CHARS` changes it) and a call runs for at most {seconds} seconds. Calls of one project run one after the "
-    "other. No links, no secret files (`.env`, keys, tokens), no paths outside the project, nothing inside `.git`. Tests run only in the sandbox (no network, "
-    "only the project folder writable). The server runs no shell commands and gives no git information: for those use the client itself or a separate MCP server."
+    "other. No links, no secret files (`.env`, keys, tokens), no paths outside the project, nothing inside `.git`. "
+    "The server runs no tests and no other shell commands: for those use the tools of the client."
 )
 
 #: topic -> (what it is about, the text)
@@ -26,7 +26,7 @@ TOPICS: Final[dict[str, tuple[str, str]]] = {
             "code_grep and code_find_references instead of whole files. 3. Change through symbols: code_replace_symbol (a whole definition), code_replace_in_symbol "
             "(one place inside it), code_add_code (a new definition), code_apply_changes (several changes, all or nothing), code_rename_symbol, code_delete_symbol, "
             "code_move_file. 4. Read the report after every change: it names the checks that ran and what they found; fix open findings at once and do not format "
-            "by hand. 5. code_run_tests (level run), code_check_changed at the end. Names inside the texts of tools and messages are written without the prefix `code_`."
+            "by hand. 5. code_check_changed at the end, then run the tests with the tools of your client (the server runs none). Names inside the texts of tools and messages are written without the prefix `code_`."
         ),
     ),
     "python": (
@@ -34,7 +34,7 @@ TOPICS: Final[dict[str, tuple[str, str]]] = {
         (
             "The style comes from the project (code_project_overview summarizes pyproject.toml: line length, rule set, type checking). New definitions get type hints and "
             "a docstring like their neighbours; imports stay at the top and follow the project's way; change existing Python files through symbols, do not rewrite them "
-            "whole; move files only with code_move_file (it adjusts the imports); run the tests of the module after a change. "
+            "whole; move files only with code_move_file (it adjusts the imports); run the tests of the module after a change, with the tools of your client. "
             "The write tools take only Python files (.py, .pyi); other files (pyproject.toml, documentation, scripts) are changed with the tools of the client, "
             "read_file and code_grep read them."
         ),
@@ -57,8 +57,8 @@ TOPICS: Final[dict[str, tuple[str, str]]] = {
     "profiles": (
         "profiles and levels",
         (
-            "The level of the token (read, write, run) is the upper limit; a profile only restricts: read (read only), plan (read only, may propose settings), edit (change code, "
-            "no tests), auto (everything, the tools do not report themselves as destructive). The profile comes from the user configuration of the project "
+            "The level of the token (read, write) is the upper limit; a profile only restricts: read (read only), plan (read only, may propose settings), edit (change code), "
+            "auto (change code, the tools do not report themselves as destructive). The profile comes from the user configuration of the project "
             '(`[projects."<folder>"] profile`, `read_only`, `exclude_tools`). server_info names the effective profile.'
         ),
     ),

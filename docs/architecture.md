@@ -1,6 +1,6 @@
 # Architecture and transports
 
-![OpenCode, Claude Code and other MCP clients connect over stdio or HTTP to one fachwerk-mcp server. The server holds a registry of allowed projects, a symbol index, ruff, ty as language server and a sandbox, and works on several Python projects.](_static/architecture.svg)
+![OpenCode, Claude Code and other MCP clients connect over stdio or HTTP to one fachwerk-mcp server. The server holds a registry of allowed projects, a symbol index, ruff and ty as language server, and works on several Python projects.](_static/architecture.svg)
 
 ## Transports
 

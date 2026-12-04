@@ -14,7 +14,6 @@ Fields (a dataclass; the constructor takes the first ones, the rest have default
 * `index: Index`: the syntax index (`index.files`, `index.refresh`, `index.symbols`, `index.generation`, ...).
 * `gate: CodeGate`: the write gate. Required: pass one, or build the toolbox with `ToolboxBase.create`, which makes the default gate of the project.
 * `python: str`: the interpreter of the project (`""` becomes the detected one).
-* `runner: Callable[[str], str] | None`: an injected command runner (tests); `None` when commands are not run through the toolbox object itself (not a `create` argument: set it after).
 * `lsp: LspHub | None`: the language-server hub, `None` when there is none.
 * `notes: list[str]`, `reads: dict[str, list[int]]`: the model's notes and the sizes of what each file returned (`count_read`).
 * `changes: list[Change]`: what the tools changed in this session, for the report; `history: list[list[HistoryEntry]]`: the groups `undo_changes` can take back
@@ -25,7 +24,7 @@ Fields (a dataclass; the constructor takes the first ones, the rest have default
 
 The methods:
 
-* `tool_names(*, write, run) -> list[str]`: the tools offered for the level.
+* `tool_names(*, write) -> list[str]`: the tools offered for the level.
 * `locate(symbol) -> tuple[str, Record]`: one definition or variable by `path.py:Qual.name`, `Qual.name`, `Class/name`, `name`, `name#2`, `path.py:line`; `ToolError` with candidates.
 * `owner_of(rel, line) -> str`: the qualified name of the innermost definition around a line (`"(module level)"` outside).
 * `class_map() -> tuple[ClassTable, ClassTable]`: (class name to definitions, base class name to direct subclasses), cached by `index.generation`.
@@ -62,7 +61,7 @@ from fachwerk_mcp.code.toolbox.helpers import ToolError, is_test_path
 from fachwerk_mcp.lsp.hub import ROLE_TYPES
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping
+    from collections.abc import Mapping
     from pathlib import Path
     from typing import Any
 
@@ -89,7 +88,6 @@ class ToolboxBase:
     index: Index
     gate: CodeGate
     python: str = ""
-    runner: Callable[[str], str] | None = None
     lsp: LspHub | None = None
     notes: list[str] = field(default_factory=list)
     reads: dict[str, list[int]] = field(default_factory=dict)
@@ -97,7 +95,7 @@ class ToolboxBase:
     can_write: bool = True
     #: offer the tools that work by line number (off by default)
     line_tools: bool = False
-    #: the test command the user set for the project (empty: the detected one)
+    #: the command of the test runner the user chose for the project, which the hints name (empty: the detected one)
     test_override: str = ""
     version: int = 0
     #: what `undo_changes` can take back: groups of entries, the newest last
@@ -137,7 +135,7 @@ class ToolboxBase:
         """Build the toolbox with the default gate of the project.
 
         The gate follows `[code_gate]` in `config_file`, with `overrides` (the project's own table) on top; `python` is the
-        interpreter; when empty, the one named in `config_file` for the project or the detected one. `can_write`, `line_tools` and `runner` are plain attributes: set them
+        interpreter; when empty, the one named in `config_file` for the project or the detected one. `can_write` and `line_tools` are plain attributes: set them
         on the result.
         """
         interpreter = python or find_project_python(
@@ -148,7 +146,7 @@ class ToolboxBase:
         return cls(files, index, gate, python=interpreter, lsp=lsp)
 
     # -- the tools on offer
-    def tool_names(self, *, write: bool, run: bool) -> list[str]:
+    def tool_names(self, *, write: bool) -> list[str]:
         """Return the names of the tools for the permissions of the caller (the language-server tools only when a server is set up); the MCP server and any other front end get the same ones."""
         names = [*CODE_READ_TOOLS, "note"]
         names += ["check", "check_changed"]
@@ -160,8 +158,6 @@ class ToolboxBase:
                 for name in WRITE_TOOLS
                 if self.line_tools or name not in LINE_TOOLS
             ]
-        if run:
-            names += ["run_tests"]
         return names
 
     # -- shared helpers

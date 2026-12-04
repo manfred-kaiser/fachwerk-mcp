@@ -28,10 +28,9 @@ if TYPE_CHECKING:
 
 
 #: tools a token of level read must neither see nor be able to call
-WRITE_OR_RUN = {
+WRITE_TOOLS = {
     "code_write_file",
     "code_edit_file",
-    "code_run_tests",
 }
 
 
@@ -140,7 +139,7 @@ async def test_http_needs_a_valid_token_and_honours_its_level(
             )
         assert "code_project_overview" in names
         assert "code_read_file" in names
-        assert not [n for n in names if n in WRITE_OR_RUN]
+        assert not [n for n in names if n in WRITE_TOOLS]
         assert "def test_it" in text_of(result)
         assert refused.is_error
         assert not (project / "new.py").exists()

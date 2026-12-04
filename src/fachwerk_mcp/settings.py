@@ -6,6 +6,8 @@ Read from the configuration file; the command line overrides single values.
 
 from __future__ import annotations
 
+import functools
+import sys
 import tomllib
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -14,14 +16,39 @@ from typing import TYPE_CHECKING, Any, Final
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-LEVELS: Final = ("read", "write", "run")
+LEVELS: Final = ("read", "write")
 """Access levels in ascending order: each level includes the ones before it."""
+
+DEFAULT_LEVEL: Final = "write"
+
+# Version 0.1.x also had the level `run` (write, plus tests in a sandbox). The server runs no command for the agent any more, so what is left of `run` is `write`.
+# A command line, a configuration file or a stored token that still says `run` must keep working: it is read as `write` (never as more rights) and one warning
+# line on stderr names the new level. The alias is resolved only by `canonical_level`; everything else sees the two levels of `LEVELS`.
+DEPRECATED_LEVELS: Final = {"run": "write"}
 
 DEFAULT_PORT: Final = 8808
 
 
 class SettingsError(ValueError):
     """The configuration is invalid."""
+
+
+@functools.cache
+def warn_deprecated(level: str, current: str) -> None:
+    """Print the warning about a deprecated level name to stderr, once per process and name."""
+    sys.stderr.write(
+        f"fachwerk-mcp: warning: the access level {level!r} no longer exists "
+        f"(the server runs no commands); it is treated as {current!r}. Use {current!r}.\n"
+    )
+
+
+def canonical_level(level: str) -> str:
+    """Return the level a name stands for: a deprecated name gives its replacement (with a warning on stderr), any other text is returned as it is."""
+    current = DEPRECATED_LEVELS.get(level)
+    if current is None:
+        return level
+    warn_deprecated(level, current)
+    return current
 
 
 def level_rank(level: str) -> int:
@@ -35,10 +62,10 @@ def level_rank(level: str) -> int:
 
 @dataclass(frozen=True)
 class Settings:
-    """Everything configurable. The defaults need no setup: edits go through the write gate, tests run in a sandbox."""
+    """Everything configurable. The defaults need no setup: edits go through the write gate."""
 
     roots: tuple[Path, ...] = ()
-    level: str = "run"
+    level: str = DEFAULT_LEVEL
     host: str = "127.0.0.1"
     port: int = DEFAULT_PORT
     allowed_hosts: tuple[str, ...] = ()
@@ -69,9 +96,11 @@ class Settings:
         return replace(self, **{k: v for k, v in values.items() if v is not None})
 
 
+#: tables that 0.1.x knew and that are gone, with the hint the error message adds (the server refuses to start with a message, never with a stack trace)
+REMOVED_TABLES: Final = {"sandbox": "the sandbox was removed; delete this table"}
 _STRING_LISTS: Final = ("allowed_hosts", "allowed_origins", "protected_names")
-OTHER_TABLES: Final = ("projects", "sandbox", "lsp", "code_gate")
-"""Tables of the configuration file that other modules read (project settings, sandbox, language servers, write gate)."""
+OTHER_TABLES: Final = ("projects", "lsp", "code_gate")
+"""Tables of the configuration file that other modules read (project settings, language servers, write gate). A leftover `[sandbox]` table of 0.1.x is an unknown setting."""
 
 
 def _expand(value: str, base: Path) -> Path:
@@ -94,7 +123,11 @@ def from_mapping(data: Mapping[str, Any], base: Path) -> Settings:
     }
     unknown = sorted(set(data) - known)
     if unknown:
-        msg = f"unknown setting(s): {', '.join(unknown)}"
+        named = (
+            f"{key} ({REMOVED_TABLES[key]})" if key in REMOVED_TABLES else key
+            for key in unknown
+        )
+        msg = f"unknown setting(s): {', '.join(named)}"
         raise SettingsError(msg)
     values: dict[str, Any] = {}
     roots = data.get("roots", [])
@@ -118,6 +151,8 @@ def from_mapping(data: Mapping[str, Any], base: Path) -> Settings:
     ):
         if key in data:
             values[key] = data[key]
+    if isinstance(values.get("level"), str):
+        values["level"] = canonical_level(values["level"])
     return Settings(**values)
 
 

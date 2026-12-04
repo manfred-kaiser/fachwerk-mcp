@@ -491,10 +491,10 @@ def test_a_python_line_edit_must_stay_in_its_definition(box: EditBox) -> None:
 
 def test_the_line_tools_are_in_the_tool_table_only_when_asked_for(box: EditBox) -> None:
     box.line_tools = False
-    assert "replace_lines" not in box.tool_names(write=True, run=False)
+    assert "replace_lines" not in box.tool_names(write=True)
     box.line_tools = True
-    assert "replace_lines" in box.tool_names(write=True, run=False)
-    assert "replace_lines" not in box.tool_names(write=False, run=False)
+    assert "replace_lines" in box.tool_names(write=True)
+    assert "replace_lines" not in box.tool_names(write=False)
 
 
 # -- apply_patch

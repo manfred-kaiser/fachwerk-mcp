@@ -239,14 +239,14 @@ def test_the_question_shows_old_and_new_value_the_reason_and_warnings(
 ) -> None:
     checked = config.check(
         project,
-        {"ignore": ["build/"], "test_command": "pytest -x", "language_server": False},
+        {"ignore": ["build/"], "test_runner": "unittest", "language_server": False},
     )
     text = config.question(project, checked, "the tests are slow")
     assert 'settings of "demo"' in text
     assert "ignore: " in text
     assert "build/" in text
     assert "Reason: the tests are slow" in text
-    assert "`pytest -x`" in text
+    assert "test_runner: " in text
     assert "language server" in text
     assert "outside the project" in text
 

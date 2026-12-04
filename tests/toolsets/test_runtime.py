@@ -1,5 +1,5 @@
 # Copyright 2026 The Fachwerk authors. Released under the MIT license.
-"""How a call runs: the settings of the project, time limits, a busy project, failures nobody planned for, the question about a path outside the sandbox, the call log."""
+"""How a call runs: the settings of the project, time limits, a busy project, failures nobody planned for, the call log."""
 
 from __future__ import annotations
 
@@ -16,7 +16,6 @@ from mcp.client import Client
 from fachwerk_mcp.calls.monitor import Monitor
 from fachwerk_mcp.code import abort
 from fachwerk_mcp.code.toolbox import Toolbox
-from fachwerk_mcp.sandbox import bwrap
 from fachwerk_mcp.toolsets.code import runtime as runtime_module
 from tests.toolsets.support import (
     NEW_NET,
@@ -55,13 +54,16 @@ async def test_a_read_only_project_refuses_every_write(dirs: Dirs, shop: Path) -
     configure(dirs, shop, read_only=True)
     async with Client(make_server(dirs, shop)) as client:
         failed, text = await replace_net(client, NEW_NET)
-        run_failed, run_text = await call(client, "code_run_tests")
+        new_failed, new_text = await call(
+            client, "code_write_file", path="shop/new.py", content="X = 1\n"
+        )
         read_failed, _ = await call(client, "code_read_file", path="shop/pricing.py")
         info_failed, info = await call(client, "server_info")
     assert failed
     assert "read only" in text
-    assert run_failed
-    assert "do not allow running tests" in run_text
+    assert new_failed
+    assert "do not allow changing code" in new_text
+    assert not (shop / "shop" / "new.py").exists()
     assert not read_failed
     assert not info_failed
     assert "read only" in info
@@ -72,14 +74,17 @@ async def test_a_read_only_project_refuses_every_write(dirs: Dirs, shop: Path) -
 async def test_an_excluded_tool_is_refused_and_named_by_the_server_info(
     dirs: Dirs, shop: Path
 ) -> None:
-    configure(dirs, shop, exclude_tools=["run_tests", "delete_file"])
+    configure(dirs, shop, exclude_tools=["write_file", "delete_file"])
     async with Client(make_server(dirs, shop)) as client:
-        failed, text = await call(client, "code_run_tests")
+        failed, text = await call(
+            client, "code_write_file", path="shop/new.py", content="X = 1\n"
+        )
         _, info = await call(client, "server_info")
     assert failed
     assert "switched off for this project" in text
-    assert "code_run_tests" not in info.split("Tools (")[1].split("\n")[0]
-    assert "excluded tools: delete_file, run_tests" in info
+    assert not (shop / "shop" / "new.py").exists()
+    assert "code_write_file" not in info.split("Tools (")[1].split("\n")[0]
+    assert "excluded tools: delete_file, write_file" in info
 
 
 @pytest.mark.anyio
@@ -276,32 +281,6 @@ async def test_the_monitor_counts_calls_and_errors(
         "code_read_symbol",
         "code_project_overview",
     ]
-
-
-# -- a path outside the sandbox ------------------------------------------------------------------------------------------
-
-needs_bwrap = pytest.mark.skipif(
-    not bwrap.probe().available, reason="bubblewrap is not usable here"
-)
-
-
-def outside_folder(tmp_path: Path) -> Path:
-    folder = tmp_path / "outside"
-    folder.mkdir()
-    (folder / "data.txt").write_text("outside data\n")
-    return folder
-
-
-@needs_bwrap
-@pytest.mark.anyio
-async def test_a_test_target_outside_the_sandbox_is_refused(
-    dirs: Dirs, shop: Path, tmp_path: Path
-) -> None:
-    folder = outside_folder(tmp_path)
-    async with Client(make_server(dirs, shop)) as client:
-        _, text = await call(client, "code_run_tests", target=f"{folder}/data.txt")
-    assert "outside data" not in text
-    assert "outside the sandbox" in text
 
 
 def test_the_arguments_of_apply_changes_lose_the_prefix_of_the_tool_names() -> None:

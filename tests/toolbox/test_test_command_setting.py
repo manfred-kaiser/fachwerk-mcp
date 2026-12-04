@@ -1,5 +1,5 @@
 # Copyright 2026 The Fachwerk authors. Released under the MIT license.
-"""The test command the user set for a project wins over the detected one, and its targets follow the runner."""
+"""The command of the runner the user chose wins over the detected one in the hints, and the targets of the hints follow the runner."""
 
 from __future__ import annotations
 
@@ -8,7 +8,6 @@ from typing import TYPE_CHECKING
 import pytest
 
 from fachwerk_mcp.code.toolbox import helpers
-from tests.toolbox.support_repo_tools import build
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -40,20 +39,7 @@ def test_the_command_of_the_user_wins_over_the_detected_one(tmp_path: Path) -> N
     assert helpers.command_for_tests(tmp_path, "") == "pytest"
 
 
-def test_run_tests_starts_the_command_the_user_set_with_targets_of_that_runner(
-    tmp_path: Path,
-) -> None:
-    box = build(tmp_path / "proj")
-    seen: list[str] = []
-
-    def run(command: str) -> str:
-        seen.append(command)
-        return "Ran 1 test in 0s\n\nOK\n"
-
-    box.runner = run
-    box.test_override = "python -m unittest"
-    box.run_tests("tests.test_x")
-    assert seen == ["python -m unittest tests.test_x"]
+def test_the_targets_of_the_hints_follow_the_runner() -> None:
     target = helpers.runner_target
     assert target("python -m unittest", "tests/test_x.py") == "tests.test_x"
     assert target("pytest -q", "tests/test_x.py") == "tests/test_x.py"

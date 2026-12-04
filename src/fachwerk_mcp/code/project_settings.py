@@ -9,9 +9,9 @@ can ask for a lot), so the settings come from two files the user controls and th
       [projects."/home/me/work/app"]
       python = "/home/me/.cache/venvs/app/bin/python"   # interpreter of the project (checkers and language server)
       ignore = ["build/", "*.generated.py"]              # paths the index leaves out
-      read_only = true                                   # no tool that changes or runs anything
+      read_only = true                                   # no tool that changes anything
       profile = "plan"                                   # named tool profile (`profiles.py`)
-      exclude_tools = ["run_tests", "delete_file"]     # tools that are not offered at all
+      exclude_tools = ["delete_file", "move_file"]     # tools that are not offered at all
       [projects."/home/me/work/app".code_gate]           # replaces the same keys of `[code_gate]` (see `GateSettings`)
       missing_tool = "warn"
 
@@ -52,7 +52,6 @@ KEYS = {
     # read by the layer of confirmed settings (`fachwerk_mcp.projectconfig`), listed here so that the file is not reported as unknown
     "source_roots",
     "test_runner",
-    "test_command",
     "protected",
     "language_server",
 }

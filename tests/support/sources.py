@@ -1,12 +1,7 @@
 # Copyright 2026 The Fachwerk authors. Released under the MIT license.
-"""Source texts and tool outputs that more than one test module works on, so that each exists once."""
+"""Source texts that more than one test module works on, so that each exists once."""
 
 from __future__ import annotations
-
-from typing import TYPE_CHECKING
-
-if TYPE_CHECKING:
-    from pathlib import Path
 
 #: the first part of a module with variables, classes, overloads and a property: the modules that use it add the body of `helper` (the line numbers the tests name are those of this text)
 SAMPLE_MODULE_HEAD = '''\
@@ -235,53 +230,3 @@ class Printer:
         return self.report()
 ''',
 }
-
-
-def unittest_output(root: Path | str, *, outside_frame: bool = False) -> str:
-    """Return the output of a `unittest` run with one failure and one error (`outside_frame` adds a frame in a file outside the project to the error)."""
-    outside = (
-        '  File "/usr/lib/python3/somewhere.py", line 1, in outside\n    pass\n'
-        if outside_frame
-        else ""
-    )
-    return f"""\
-======================================================================
-FAIL: test_area (tests.test_shapes.ShapeTests.test_area)
-----------------------------------------------------------------------
-Traceback (most recent call last):
-  File "{root}/tests/test_shapes.py", line 8, in test_area
-    self.assertEqual(3, area_of_circle(1))
-AssertionError: 3 != 3.14
-
-======================================================================
-ERROR: test_boom (tests.test_shapes.ShapeTests.test_boom)
-----------------------------------------------------------------------
-Traceback (most recent call last):
-  File "{root}/tests/test_shapes.py", line 11, in test_boom
-    area_of_circle(-1)
-  File "{root}/pkg/shapes.py", line 6, in area_of_circle
-    raise ValueError("negative")
-{outside}ValueError: negative
-
-----------------------------------------------------------------------
-Ran 3 tests in 0.001s
-
-FAILED (failures=1, errors=1)
-"""
-
-
-#: the failure part of a `pytest` run (the result line comes after it)
-PYTEST_FAILURES = """\
-=================================== FAILURES ===================================
-______________________________ ShapeTests.test_area ____________________________
-
-self = <tests.test_shapes.ShapeTests testMethod=test_area>
-
-    def test_area(self):
->       self.assertEqual(3, area_of_circle(1))
-E       AssertionError: 3 != 3.14
-
-tests/test_shapes.py:8: AssertionError
-=========================== short test summary info ============================
-FAILED tests/test_shapes.py::ShapeTests::test_area - AssertionError: 3 != 3.14
-"""

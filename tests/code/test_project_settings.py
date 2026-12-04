@@ -36,7 +36,7 @@ def test_no_file_and_no_entry_mean_the_defaults(root: Path, config: Path) -> Non
 def test_the_entry_of_the_project_is_read(root: Path, config: Path) -> None:
     config.write_text(
         f'[projects."{root}"]\npython = "/p/bin/python"\nignore = ["build/", "*.gen.py"]\n'
-        'read_only = true\nprofile = "plan"\nexclude_tools = ["run_tests"]\n'
+        'read_only = true\nprofile = "plan"\nexclude_tools = ["delete_file"]\n'
         f'[projects."{root}".code_gate]\nmissing_tool = "warn"\n',
         encoding="utf-8",
     )
@@ -45,7 +45,7 @@ def test_the_entry_of_the_project_is_read(root: Path, config: Path) -> None:
     assert found.ignore == ("build/", "*.gen.py")
     assert found.read_only
     assert found.profile == "plan"
-    assert found.exclude_tools == frozenset({"run_tests"})
+    assert found.exclude_tools == frozenset({"delete_file"})
     assert found.code_gate == {"missing_tool": "warn"}
     assert not found.problems
 
@@ -60,6 +60,19 @@ def test_wrong_entries_are_left_out_and_named(root: Path, config: Path) -> None:
     assert not found.ignore
     assert len(found.problems) == 3
     assert any("what: unknown setting" in problem for problem in found.problems)
+
+
+def test_the_removed_test_command_is_named_as_unknown_not_applied(
+    root: Path, config: Path
+) -> None:
+    config.write_text(
+        f'[projects."{root}"]\ntest_command = "make test"\nprotect_git = false\n',
+        encoding="utf-8",
+    )
+    found = project_settings.load(root, config)
+    assert found == ProjectSettings(problems=found.problems)
+    assert any("test_command: unknown setting" in p for p in found.problems)
+    assert any("protect_git: unknown setting" in p for p in found.problems)
 
 
 def test_wrong_types_of_every_key_are_named() -> None:

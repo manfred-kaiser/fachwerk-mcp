@@ -200,13 +200,13 @@ def _test_settings(
     root: Path,
     layers: store.Layers,
 ) -> tuple[list[Setting], OpenQuestion | None]:
-    """Return the test runner and test command settings and the question when the files name several runners."""
+    """Return the test runner and the command the hints name (the server runs no tests) and the question when the files name several runners.
+
+    A `test_command` entry in an old settings file is not read any more; it is ignored like any other unknown key.
+    """
     runner = str(layers.user.get("test_runner", ""))
-    command = str(layers.user.get("test_command", ""))
     detected = test_command(root)
-    if command:
-        shown_command = Setting("test_command", command, store.USER)
-    elif runner:
+    if runner:
         shown_command = Setting(
             "test_command",
             RUNNER_COMMANDS[runner],
@@ -227,7 +227,7 @@ def _test_settings(
     else:
         shown_runner = Setting("test_runner", "(none)", store.DEFAULT)
     runners = test_runners(root)
-    if len(runners) < SEVERAL or runner or command:
+    if len(runners) < SEVERAL or runner:
         return [shown_runner, shown_command], None
     assumed = f"{shown_runner.value} ({shown_command.value})"
     evidence = tuple(item for items in runners.values() for item in items)
@@ -320,7 +320,7 @@ class Applied:
 
     ignore: tuple[str, ...] = ()
     protected: tuple[str, ...] = ()
-    #: the test command the user set (or the command of the runner the user chose); empty: detected
+    #: the command of the test runner the user chose, which the hints name; empty: detected
     test_command: str = ""
     language_server: bool = True
 
@@ -340,10 +340,7 @@ def applied(layers: store.Layers, user: project_settings.ProjectSettings) -> App
     )
     protected = layers.user.get("protected", layers.pyproject.get("protected", []))
     runner = str(layers.user.get("test_runner", ""))
-    command = str(layers.user.get("test_command", "")) or RUNNER_COMMANDS.get(
-        runner,
-        "",
-    )
+    command = RUNNER_COMMANDS.get(runner, "")
     return Applied(
         tuple(ignore),
         tuple(protected) if isinstance(protected, list) else (),

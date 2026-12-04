@@ -1,14 +1,14 @@
 # Copyright 2026 The Fachwerk authors. Released under the MIT license.
 """Named tool profiles for external clients: what a conversation may do, in one word.
 
-| Profile | code tools | settings proposals | tests | questions of the client |
-|---|---|---|---|---|
-| `read` | read | no | no | n/a |
-| `plan` | read | yes | no | n/a |
-| `edit` | read and change | yes | no | as the client decides |
-| `auto` | read, change and run | yes | yes (sandbox) | the tools do not claim to be destructive, so a client does not ask |
+| Profile | code tools | settings proposals | questions of the client |
+|---|---|---|---|
+| `read` | read | no | n/a |
+| `plan` | read | yes | n/a |
+| `edit` | read and change | yes | as the client decides |
+| `auto` | read and change | yes | the tools do not claim to be destructive, so a client does not ask |
 
-A profile can only **restrict** what the level of the token allows (`read` < `write` < `run`); it never widens it. The profile comes from the token, else from the
+A profile can only **restrict** what the level of the token allows (`read` < `write`); it never widens it. The profile comes from the token, else from the
 setting `profile` of the project (`project_settings.py`); with neither the level alone decides. A project can also set `read_only = true` and
 a list `exclude_tools` (tools that are not offered at all).
 """
@@ -20,12 +20,11 @@ from dataclasses import dataclass
 
 @dataclass(frozen=True)
 class Profile:
-    """What a profile allows: changing code, running tests, proposing settings, and whether the tools carry a destructive hint."""
+    """What a profile allows: changing code, proposing settings, and whether the tools carry a destructive hint."""
 
     name: str
     summary: str
     write: bool
-    run: bool
     propose: bool
     quiet: bool = False
 
@@ -37,28 +36,24 @@ PROFILES = {
             "read",
             "read only",
             write=False,
-            run=False,
             propose=False,
         ),
         Profile(
             "plan",
             "read and propose settings, do not change the code",
             write=False,
-            run=False,
             propose=True,
         ),
         Profile(
             "edit",
-            "read, change code and propose settings, no tests",
+            "read, change code and propose settings",
             write=True,
-            run=False,
             propose=True,
         ),
         Profile(
             "auto",
-            "everything including tests in the sandbox; the tools do not report themselves as destructive, so the client does not ask",
+            "read, change code and propose settings; the tools do not report themselves as destructive, so the client does not ask",
             write=True,
-            run=True,
             propose=True,
             quiet=True,
         ),
@@ -70,10 +65,8 @@ ALIASES = {
 }
 #: what the level of a token allows when no profile restricts it
 LEVEL_RIGHTS = {
-    "read": (False, False),
-    "write": (True, False),
-    "run": (True, True),
-    "run-unsandboxed": (True, True),
+    "read": False,
+    "write": True,
 }
 
 
@@ -83,7 +76,6 @@ class Rights:
 
     name: str
     write: bool
-    run: bool
     propose: bool
     quiet: bool
     #: tools that are not offered (names without the prefix `code_`)
@@ -112,38 +104,30 @@ def effective(
     exclude: frozenset[str] = frozenset(),
 ) -> Rights:
     """Return the rights for a token level, a requested profile (token or project setting), `read_only` of the project and the excluded tools."""
-    can_write, can_run = LEVEL_RIGHTS.get(level, (False, False))
+    can_write = LEVEL_RIGHTS.get(level, False)
     notes: list[str] = []
     chosen = find(profile) if profile else None
     if profile and chosen is None:
         notes.append(f"Profile {profile!r} is unknown and ignored.")
     if chosen is None:
-        name = {"read": "read", "write": "edit", "run": "edit + tests"}.get(
-            level,
-            level,
-        )
-        write, run, propose, quiet = can_write, can_run, can_write, False
+        name = {"read": "read", "write": "edit"}.get(level, level)
+        write, propose, quiet = can_write, can_write, False
     else:
         name = chosen.name
-        write, run = chosen.write and can_write, chosen.run and can_run
-        propose, quiet = chosen.propose, chosen.quiet and run
+        write = chosen.write and can_write
+        propose, quiet = chosen.propose, chosen.quiet and write
         if chosen.write and not can_write:
             notes.append(
                 f"Profile {chosen.name!r} wanted to change code; the level {level!r} of the token does not allow it.",
             )
-        if chosen.run and not can_run:
-            notes.append(
-                f"Profile {chosen.name!r} wanted to run tests; the level {level!r} of the token does not allow it.",
-            )
     if read_only:
-        if write or run:
+        if write:
             notes.append("The project is set to read only.")
-        write = run = quiet = False
+        write = quiet = False
         name = f"{name} (read only)"
     return Rights(
         name,
         write,
-        run,
         propose,
         quiet,
         normalize(exclude),

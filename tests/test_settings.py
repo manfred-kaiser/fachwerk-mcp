@@ -15,9 +15,10 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 
-def test_defaults_need_no_setup_edits_and_commands_included() -> None:
+def test_defaults_need_no_setup_edits_included() -> None:
     default = Settings()
-    assert default.level == "run"  # edits via the write gate, commands in a sandbox
+    assert default.level == "write"  # edits via the write gate
+    assert settings.LEVELS == ("read", "write")
     assert default.host == "127.0.0.1"
     assert not default.roots
 
@@ -25,6 +26,35 @@ def test_defaults_need_no_setup_edits_and_commands_included() -> None:
 def test_unknown_level_is_refused() -> None:
     with pytest.raises(SettingsError, match="unknown access level"):
         Settings(level="root")
+
+
+def test_the_deprecated_level_run_in_the_file_is_read_as_write(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    config = tmp_path / "config.toml"
+    config.write_text('level = "run"\n')
+    assert settings.load(config).level == "write"
+    warning = capsys.readouterr().err.strip().splitlines()
+    assert len(warning) == 1
+    assert "'run'" in warning[0]
+    assert "'write'" in warning[0]
+    settings.load(config)
+    assert not capsys.readouterr().err  # once per process
+
+
+def test_the_level_run_is_not_a_level_of_the_settings_object() -> None:
+    # only the entry points (command line, file, stored token) read the alias
+    with pytest.raises(SettingsError, match="use one of read, write"):
+        Settings(level="run")
+    assert settings.canonical_level("write") == "write"
+    assert settings.canonical_level("root") == "root"
+
+
+def test_a_leftover_sandbox_table_is_named_as_removed(tmp_path: Path) -> None:
+    config = tmp_path / "config.toml"
+    config.write_text("[sandbox]\nprotect_git = false\n")
+    with pytest.raises(SettingsError, match=r"sandbox \(the sandbox was removed"):
+        settings.load(config)
 
 
 def test_bad_port_is_refused() -> None:
@@ -113,7 +143,7 @@ def test_line_tools_must_be_true_or_false(tmp_path: Path) -> None:
         settings.load(config)
 
 
-@pytest.mark.parametrize("table", ["projects", "sandbox", "lsp", "code_gate"])
+@pytest.mark.parametrize("table", ["projects", "lsp", "code_gate"])
 def test_the_tables_other_modules_read_are_not_unknown_settings(
     tmp_path: Path, table: str
 ) -> None:

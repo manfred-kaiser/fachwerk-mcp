@@ -105,7 +105,7 @@ async def test_a_tool_above_the_level_is_neither_listed_nor_callable(
 
 @pytest.mark.anyio
 async def test_an_undeclared_tool_is_refused(dirs: Dirs, project: Path) -> None:
-    server = build_server(Settings(roots=(project,), level="run"), dirs)
+    server = build_server(Settings(roots=(project,), level="write"), dirs)
 
     @server.tool()
     def forgotten() -> str:

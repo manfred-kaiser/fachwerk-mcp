@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 490" width="960" height="490" role="img" aria-labelledby="title desc">
-  <title id="title">OpenCode, Claude Code and other MCP clients connect over stdio or HTTP to one fachwerk-mcp server. The server holds a registry of allowed projects, a symbol index, ruff, ty as language server and a sandbox, and works on several Python projects.</title>
-  <desc id="desc">Left: three boxes, OpenCode, Claude Code and other MCP clients, with two-way arrows to the server. Below them: stdio serves one client, HTTP serves several clients and needs a bearer token. Middle: the box fachwerk-mcp, built on the official MCP SDK, with five parts: project registry (allowlist of roots, one lock per project), symbol index (cached outside your project), ruff (fixed rules and security rules on every write), ty as language server (your ty: write advice, navigation) and sandbox (tests and commands, bubblewrap, no network). Right: three project folders with two-way arrows to the server. Index, state and tokens live in the XDG folders, not in your projects.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 426" width="960" height="426" role="img" aria-labelledby="title desc">
+  <title id="title">OpenCode, Claude Code and other MCP clients connect over stdio or HTTP to one fachwerk-mcp server. The server holds a registry of allowed projects, a symbol index, ruff and ty as language server, and works on several Python projects.</title>
+  <desc id="desc">Left: three boxes, OpenCode, Claude Code and other MCP clients, with two-way arrows to the server. Below them: stdio serves one client, HTTP serves several clients and needs a bearer token. Middle: the box fachwerk-mcp, built on the official MCP SDK, with four parts: project registry (allowlist of roots, one lock per project), symbol index (cached outside your project), ruff (fixed rules and security rules on every write) and ty as language server (your ty: write advice, navigation). Right: three project folders with two-way arrows to the server. Index, state and tokens live in the XDG folders, not in your projects.</desc>
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2C5282"/><stop offset="1" stop-color="#12284A"/></linearGradient>
     <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#FFFFFF"/></marker>
@@ -8,7 +8,7 @@
     <marker id="arrg" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#68D391"/></marker>
     <marker id="arrr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#FC8181"/></marker>
   </defs>
-  <rect width="960" height="490" rx="20" fill="url(#bg)"/>
+  <rect width="960" height="426" rx="20" fill="url(#bg)"/>
   <text x="480.0" y="38" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="22" font-weight="700" fill="#FFFFFF" text-anchor="middle" opacity="1">One server for several clients and projects</text>
   <text x="119" y="84" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="14" font-weight="700" fill="#F6B91D" text-anchor="middle" opacity="1">MCP clients</text>
   <rect x="24" y="98" width="190" height="52" rx="10" fill="#FFFFFF" fill-opacity="0.10" stroke="#FFFFFF" stroke-opacity="0.4" stroke-width="1.5"/>
@@ -23,7 +23,7 @@
   <text x="24" y="350" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="14" font-weight="400" fill="#FFFFFF" text-anchor="start" opacity="0.92">stdio: one client</text>
   <text x="24" y="370" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="14" font-weight="400" fill="#FFFFFF" text-anchor="start" opacity="0.92">HTTP: several clients,</text>
   <text x="24" y="390" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="14" font-weight="400" fill="#FFFFFF" text-anchor="start" opacity="0.92">bearer token</text>
-  <rect x="266" y="62" width="428" height="402" rx="18" fill="#FFFFFF" fill-opacity="0.07" stroke="#F6B91D" stroke-width="2"/>
+  <rect x="266" y="62" width="428" height="338" rx="18" fill="#FFFFFF" fill-opacity="0.07" stroke="#F6B91D" stroke-width="2"/>
   <text x="480.0" y="92" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="19" font-weight="700" fill="#FFFFFF" text-anchor="middle" opacity="1">fachwerk-mcp</text>
   <text x="480.0" y="114" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="14" font-weight="400" fill="#FFFFFF" text-anchor="middle" opacity="0.92">built on the official MCP SDK</text>
   <rect x="290" y="134" width="380" height="56" rx="10" fill="#FFFFFF" fill-opacity="0.10" stroke="#FFFFFF" stroke-opacity="0.4" stroke-width="1.5"/>
@@ -38,9 +38,6 @@
   <rect x="290" y="326" width="380" height="56" rx="10" fill="#FFFFFF" fill-opacity="0.10" stroke="#F6B91D" stroke-opacity="1" stroke-width="1.5"/>
   <text x="480.0" y="350.0" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="600" fill="#FFFFFF" text-anchor="middle" opacity="1">ty, as language server</text>
   <text x="480.0" y="371.0" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="14" font-weight="400" fill="#FFFFFF" text-anchor="middle" opacity="0.92">your ty: write advice, navigation</text>
-  <rect x="290" y="390" width="380" height="56" rx="10" fill="#FFFFFF" fill-opacity="0.10" stroke="#FFFFFF" stroke-opacity="0.4" stroke-width="1.5"/>
-  <text x="480.0" y="414.0" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="600" fill="#FFFFFF" text-anchor="middle" opacity="1">Sandbox</text>
-  <text x="480.0" y="435.0" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="14" font-weight="400" fill="#FFFFFF" text-anchor="middle" opacity="0.92">tests and commands, bubblewrap, no network</text>
   <text x="842" y="84" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="14" font-weight="700" fill="#F6B91D" text-anchor="middle" opacity="1">Your projects</text>
   <path d="M740 108 h22 l8 9 h38 a6 6 0 0 1 6 6 v36 a6 6 0 0 1 -6 6 h-68 a6 6 0 0 1 -6 -6 z" fill="#FFFFFF" fill-opacity="0.92"/>
   <text x="836" y="135" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace" font-size="14" font-weight="600" fill="#FFFFFF" text-anchor="start" opacity="1">~/shop</text>

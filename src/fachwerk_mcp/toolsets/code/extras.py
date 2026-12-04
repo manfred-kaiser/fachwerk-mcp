@@ -41,7 +41,7 @@ class ExtraTools:
         *,
         self_test: Annotated[bool, SELF_TEST] = False,
     ) -> str:
-        """Show the state of the server: profile, tools, interpreter, checking tools, language servers (missing or degraded ones are named), sandbox, index, settings, limits."""
+        """Show the state of the server: profile, tools, interpreter, checking tools, language servers (missing or degraded ones are named), index, settings, limits."""
         runtime = self._runtime
         return await runtime.dispatch(
             "server_info",

@@ -22,7 +22,7 @@ pytestmark = pytest.mark.skipif(
 )
 
 BLOCKED = "fachwerk-mcp is not usable: ty is not set up for this project."
-#: a call of every kind of tool (read, search, navigate, write, run, notes)
+#: a call of every kind of tool (read, search, navigate, write, notes)
 REFUSED_CALLS = [
     ("code_project_overview", {}),
     ("code_project_overview", {}),
@@ -40,7 +40,6 @@ REFUSED_CALLS = [
         {"path": "shop/pricing.py", "symbol": "net", "new_source": NEW_NET},
     ),
     ("code_write_file", {"path": "shop/new.py", "content": "X = 1\n"}),
-    ("code_run_tests", {}),
     ("fachwerk_info", {"topic": "start"}),
 ]
 #: what keeps working: the tools that say what is missing, the manual, the settings

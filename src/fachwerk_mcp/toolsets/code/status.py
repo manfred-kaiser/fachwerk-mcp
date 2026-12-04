@@ -1,7 +1,7 @@
 # Copyright 2026 The Fachwerk authors. Released under the MIT license.
 """`server_info`: what this conversation can do and what is degraded, in plain words.
 
-Profile and tools, interpreter, checking tool, language servers (missing or degraded ones are named with their effect), the sandbox, the index, the settings of the
+Profile and tools, interpreter, checking tool, language servers (missing or degraded ones are named with their effect), the index, the settings of the
 project and the limits. Nothing here changes anything; the self test (`self_test`) works on a temporary copy.
 """
 
@@ -22,8 +22,6 @@ from fachwerk_mcp.projectconfig import (
     store,
     tool_versions,
 )
-from fachwerk_mcp.sandbox import bwrap
-from fachwerk_mcp.sandbox import config as sandbox_config
 from fachwerk_mcp.toolsets.code import health, manual
 
 if TYPE_CHECKING:
@@ -95,21 +93,6 @@ def _ty_line(runtime: CodeRuntime, caller: Caller) -> str:
         if setup.ready
         else "ty: NOT SET UP, the server refuses its tools (see setup_status): "
         + "; ".join(setup.missing())
-    )
-
-
-def _sandbox_line(runtime: CodeRuntime) -> str:
-    """Return whether tests can run: the state of the sandbox and the shared places of the configuration."""
-    paths, problems = sandbox_config.load(runtime.state.dirs.config_file)
-    state = bwrap.probe(enabled=paths.enabled)
-    if not state.available:
-        return f"Sandbox: NOT AVAILABLE, so code_run_tests refuses to run. {state.reason or bwrap.NOT_USABLE}"
-    shared = len(paths.paths_ro) + len(paths.paths_rw) + len(paths.programs)
-    note = f", {shared} shared place(s) from the configuration" if shared else ""
-    return (
-        "Sandbox: ready (no network, only the project folder writable)"
-        + note
-        + "".join(f". Configuration problem: {p}" for p in problems)
     )
 
 
@@ -191,7 +174,6 @@ def server_info(
         _checker_line(),
         _ty_line(runtime, caller),
         *_server_lines(runtime, caller),
-        _sandbox_line(runtime),
     ]
     box = runtime.boxes.get((root, caller.principal.name))
     if box is None:

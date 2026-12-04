@@ -96,14 +96,14 @@ def test_the_layers_separate_user_pyproject_and_requests(
 ) -> None:
     (project / "pyproject.toml").write_text(
         '[project]\nname = "demo"\n[tool.fachwerk-mcp]\nignore = ["gen/"]\n'
-        'test_command = "make test"\nprotected = ["*.pem"]\n',
+        'test_runner = "unittest"\nprotected = ["*.pem"]\n',
     )
     store.SettingsFile(dirs.project_config(project)).apply({("ignore",): ["mine/"]})
     layers = store.layers(project, dirs)
     assert layers.user == {"ignore": ["mine/"]}
     assert layers.pyproject == {"ignore": ["gen/"], "protected": ["*.pem"]}
     # what could start a program or check less is only a request
-    assert layers.requests == {"test_command": "make test"}
+    assert layers.requests == {"test_runner": "unittest"}
 
 
 def test_a_wrong_value_in_pyproject_is_named_and_left_out(

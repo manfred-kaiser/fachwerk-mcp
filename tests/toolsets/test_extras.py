@@ -31,13 +31,13 @@ async def test_server_info_names_the_profile_the_tools_and_the_limits(
         failed, text = await call(client, "server_info")
     assert not failed
     assert "project shop" in text
-    assert "Level run" in text
-    assert "code_run_tests" in text
+    assert "Level write" in text
+    assert "Tools (37)" in text
+    assert "code_replace_symbol" in text
     assert "Checking tool: ruff " in text
     assert "Gate profile: light (the only profile)" in text
     assert "target version" in text
     assert "Language server for types (ty): ready" in text
-    assert "Sandbox:" in text
     assert "Answers are cut at" in text
     assert SECRET not in text
 
@@ -50,7 +50,7 @@ async def test_server_info_at_level_read_lists_only_what_can_be_called(
         _, text = await call(client, "server_info")
     assert "code_read_file" in text
     assert "code_write_file" not in text
-    assert "code_run_tests" not in text
+    assert "Tools (23)" in text
 
 
 @pytest.mark.anyio

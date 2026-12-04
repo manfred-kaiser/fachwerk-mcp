@@ -11,48 +11,50 @@ from fachwerk_mcp.code import profiles
 def test_the_level_alone() -> None:
     read = profiles.effective("read")
     write = profiles.effective("write")
-    run = profiles.effective("run")
-    assert (read.write, read.run, read.propose) == (False, False, False)
-    assert (write.write, write.run, write.propose) == (True, False, True)
-    assert (run.write, run.run, run.propose) == (True, True, True)
-    assert not run.quiet
+    assert (read.write, read.propose) == (False, False)
+    assert (write.write, write.propose) == (True, True)
+    assert not write.quiet
     assert read.name == "read"
     assert write.name == "edit"
-    assert run.name == "edit + tests"
     assert not read.notes
 
 
-def test_the_unsandboxed_level_allows_what_run_allows() -> None:
-    rights = profiles.effective("run-unsandboxed")
-    assert (rights.write, rights.run) == (True, True)
+def test_the_deprecated_level_run_is_not_a_level_of_the_profiles() -> None:
+    # the alias `run` -> `write` is resolved where a level enters the server (`settings.canonical_level`)
+    rights = profiles.effective("run")
+    assert (rights.write, rights.propose) == (False, False)
 
 
 def test_an_unknown_level_allows_nothing() -> None:
     rights = profiles.effective("bogus")
-    assert (rights.write, rights.run, rights.propose) == (False, False, False)
+    assert (rights.write, rights.propose) == (False, False)
     assert rights.name == "bogus"
 
 
 def test_a_profile_only_narrows() -> None:
     wide = profiles.effective("read", profile="auto")
-    assert (wide.write, wide.run) == (False, False)
+    assert not wide.write
     assert not wide.quiet
-    assert len(wide.notes) == 2
-    narrow = profiles.effective("run", profile="edit")
-    assert (narrow.write, narrow.run) == (True, False)
-    assert narrow.name == "edit"
+    assert len(wide.notes) == 1
+    assert "change code" in wide.notes[0]
+    narrow = profiles.effective("write", profile="read")
+    assert not narrow.write
+    assert narrow.name == "read"
+    same = profiles.effective("write", profile="edit")
+    assert same.write
+    assert same.name == "edit"
 
 
-def test_the_auto_profile_is_quiet_only_when_it_may_run() -> None:
-    allowed = profiles.effective("run", profile="auto")
-    assert (allowed.write, allowed.run, allowed.quiet) == (True, True, True)
-    assert not profiles.effective("write", profile="auto").quiet
+def test_the_auto_profile_is_quiet_only_when_it_may_write() -> None:
+    allowed = profiles.effective("write", profile="auto")
+    assert (allowed.write, allowed.quiet) == (True, True)
+    assert not profiles.effective("read", profile="auto").quiet
 
 
 def test_plan_proposes_settings_but_changes_no_code() -> None:
-    rights = profiles.effective("run", profile="plan")
-    assert (rights.write, rights.run, rights.propose) == (False, False, True)
-    assert not profiles.effective("run", profile="read").propose
+    rights = profiles.effective("write", profile="plan")
+    assert (rights.write, rights.propose) == (False, True)
+    assert not profiles.effective("write", profile="read").propose
 
 
 def test_an_unknown_profile_is_named_and_ignored() -> None:
@@ -63,8 +65,8 @@ def test_an_unknown_profile_is_named_and_ignored() -> None:
 
 
 def test_read_only_of_the_project_wins() -> None:
-    rights = profiles.effective("run", read_only=True)
-    assert (rights.write, rights.run, rights.quiet) == (False, False, False)
+    rights = profiles.effective("write", read_only=True)
+    assert (rights.write, rights.quiet) == (False, False)
     assert "read only" in rights.name
     assert "read only" in rights.notes[0]
 
@@ -97,6 +99,6 @@ def test_names_and_aliases() -> None:
 
 
 @pytest.mark.parametrize("name", sorted(profiles.PROFILES))
-def test_a_profile_never_runs_without_writing(name: str) -> None:
+def test_a_quiet_profile_always_writes(name: str) -> None:
     profile = profiles.PROFILES[name]
-    assert profile.write or not profile.run
+    assert profile.write or not profile.quiet

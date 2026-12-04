@@ -1,12 +1,12 @@
 # Copyright 2026 The Fachwerk authors. Released under the MIT license.
 """The keys a proposal may name, what each may be set to, and the keys that only the user sets.
 
-A proposal of the model can change a setting only when the server can act on it and check its value: the interpreter, the source folders, the test runner and the test
-command, the folders and file patterns left out of the index, the file patterns kept from the model, and the language server (on or off).
+A proposal of the model can change a setting only when the server can act on it and check its value: the interpreter, the source folders, the test runner (it only
+shapes the hints that name the tests, the server runs none), the folders and file patterns left out of the index, the file patterns kept from the model, and the language server (on or off).
 
 Three kinds of keys can never be proposed, not even for the user to confirm:
 
-- keys that **widen** what the model may do: the access level, allowed roots, the places outside the sandbox, the switches of the sandbox (`protect_git`, shared places);
+- keys that **widen** what the model may do: the access level, allowed roots, read-only projects, the offered tools, the profile;
 - the recorded versions of the checking tools (`tool_versions`): accepting new ones is the user's decision (`fachwerk-mcp gate accept-versions`);
 - keys that **weaken the checks**: `code_gate.profile` and `code_gate.missing_tool`. Their single list is `fachwerk_mcp.code.project_settings.USER_ONLY_GATE_KEYS`.
 
@@ -16,7 +16,6 @@ The user sets them in the configuration file.
 from __future__ import annotations
 
 import os
-import re
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any, Final
@@ -29,9 +28,6 @@ if TYPE_CHECKING:
 Value = str | bool | list[str]
 
 TEST_RUNNERS: Final = ("pytest", "unittest", "django")
-#: what a test command may contain: a program and plain options (no shell syntax, no quotes)
-TEST_COMMAND: Final = re.compile(r"[\w][\w./:=,@+\- ]*")
-MAX_TEST_COMMAND: Final = 200
 MAX_PATTERN: Final = 200
 MAX_SOURCE_ROOTS: Final = 20
 
@@ -44,12 +40,6 @@ WIDENING: Final = {
     "read_only": "whether a project is read only is set in the user configuration",
     "exclude_tools": "the tools that are offered are set in the user configuration",
     "profile": "the tool profile is set in the user configuration or in the token",
-    "sandbox": "the sandbox is set in the [sandbox] table of the configuration file",
-    "protect_git": "the sandbox is set in the [sandbox] table of the configuration file",
-    "paths_ro": "places shown to the sandbox are set in the [sandbox] table of the configuration file",
-    "paths_rw": "places shown to the sandbox are set in the [sandbox] table of the configuration file",
-    "programs": "programs shown to the sandbox are set in the [sandbox] table of the configuration file",
-    "commands": "places outside the sandbox are set in the [sandbox] table of the configuration file",
 }
 #: names a proposal could use for the recorded versions of the checking tools; only the user accepts new versions (`fachwerk-mcp gate accept-versions`)
 VERSION_KEYS: Final = frozenset(
@@ -136,15 +126,6 @@ def _choice(allowed: tuple[str, ...]) -> Callable[[object, Path], str]:
     return verify
 
 
-def _test_command(value: object, _root: Path) -> str:
-    """Return the test command: a program and plain options, run in the sandbox with the targets appended."""
-    text = " ".join(_text_of(value).split())
-    if not text or len(text) > MAX_TEST_COMMAND or not TEST_COMMAND.fullmatch(text):
-        msg = "a program and plain options are expected (letters, digits and . / : = , @ + - only; no shell syntax, no quotes)"
-        raise InvalidValueError(msg)
-    return text
-
-
 def _flag(value: object, _root: Path) -> bool:
     """Return a boolean (`true` or `false`, not a text)."""
     if not isinstance(value, bool):
@@ -178,7 +159,7 @@ SPECS: Final = {
     for spec in (
         KeySpec(
             "python",
-            "interpreter of the project (checkers, language server, tests)",
+            "interpreter of the project (checkers, language server)",
             _python,
             ("python",),
         ),
@@ -192,15 +173,9 @@ SPECS: Final = {
         ),
         KeySpec(
             "test_runner",
-            "pytest, unittest or django",
+            "pytest, unittest or django (the tests the hints name; the server runs none)",
             _choice(TEST_RUNNERS),
             ("test_runner",),
-        ),
-        KeySpec(
-            "test_command",
-            "the command run_tests starts (targets are appended)",
-            _test_command,
-            ("test_command",),
         ),
         KeySpec(
             "ignore",

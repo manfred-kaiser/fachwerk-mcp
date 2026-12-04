@@ -24,7 +24,6 @@ def test_every_documented_key_is_known() -> None:
         "python",
         "source_roots",
         "test_runner",
-        "test_command",
         "ignore",
         "protected",
         "language_server",
@@ -38,7 +37,6 @@ def test_valid_values_are_accepted_and_normalised(project: Path) -> None:
             "python": sys.executable,
             "source_roots": ["src", "lib/"],
             "test_runner": "unittest",
-            "test_command": "  python  -m unittest ",
             "ignore": ["build/", "*.generated.py"],
             "protected": ["*.pem"],
             "language_server": False,
@@ -47,7 +45,7 @@ def test_valid_values_are_accepted_and_normalised(project: Path) -> None:
     )
     assert not checked.problems
     assert checked.values["source_roots"] == ["src", "lib"]
-    assert checked.values["test_command"] == "python -m unittest"
+    assert checked.values["test_runner"] == "unittest"
     assert checked.values["language_server"] is False
 
 
@@ -78,12 +76,6 @@ def test_the_keys_that_weaken_the_checks_are_never_proposed(
         "read_only",
         "exclude_tools",
         "profile",
-        "sandbox",
-        "protect_git",
-        "paths_ro",
-        "paths_rw",
-        "programs",
-        "commands",
     ],
 )
 def test_the_keys_that_widen_what_the_model_may_do_are_never_proposed(
@@ -99,6 +91,16 @@ def test_an_unknown_key_names_the_known_ones(project: Path) -> None:
     (message,) = problems(project, colour="red")
     assert "not a setting" in message
     assert "language_server" in message
+
+
+@pytest.mark.parametrize(
+    "key", ["test_command", "sandbox", "protect_git", "paths_ro", "paths_rw"]
+)
+def test_the_keys_of_the_removed_sandbox_and_test_command_are_unknown(
+    project: Path, key: str
+) -> None:
+    (message,) = problems(project, **{key: "x"})
+    assert message.startswith(f"{key} is not a setting a proposal can change")
 
 
 def test_one_wrong_key_refuses_nothing_else_is_taken_quietly(project: Path) -> None:
@@ -121,10 +123,6 @@ def test_an_empty_proposal_is_a_problem(project: Path) -> None:
         ("source_roots", ["../outside"]),
         ("source_roots", "src"),
         ("test_runner", "nose"),
-        ("test_command", "pytest; rm -rf /"),
-        ("test_command", "pytest $(id)"),
-        ("test_command", "-m pytest"),
-        ("test_command", ""),
         ("ignore", ["/etc"]),
         ("ignore", ["~/x"]),
         ("ignore", ["a/../../b"]),

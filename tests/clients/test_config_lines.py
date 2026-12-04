@@ -55,13 +55,13 @@ def test_the_six_clients_are_known() -> None:
 
 
 @pytest.mark.parametrize("client", cl.CLIENTS)
-@pytest.mark.parametrize("level", ["run", "write", "read"])
+@pytest.mark.parametrize("level", ["write", "read"])
 def test_every_stdio_line_is_valid_and_runs_the_command(
     client: str, level: str
 ) -> None:
     text = cl.stdio_config(client, level)
     expected = ["uvx", "fachwerk-mcp", "stdio"] + (
-        [] if level == "run" else ["--level", level]
+        [] if level == "write" else ["--level", level]
     )
     if client == "claude-code":
         assert shlex.split(text) == [

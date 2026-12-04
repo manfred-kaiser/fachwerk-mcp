@@ -37,25 +37,25 @@ def expected(level: str) -> set[str]:
 
 
 @pytest.mark.anyio
-async def test_level_run_lists_every_tool(dirs: Dirs, shop: Path) -> None:
-    async with Client(make_server(dirs, shop, level="run")) as client:
+async def test_level_write_lists_every_tool(dirs: Dirs, shop: Path) -> None:
+    async with Client(make_server(dirs, shop, level="write")) as client:
         listed = await names(client)
-    assert set(listed) == expected("run")
-    assert {"code_run_tests", "code_replace_symbol"} <= set(listed)
+    assert set(listed) == expected("write")
+    assert {"code_check_changed", "code_replace_symbol"} <= set(listed)
 
 
 @pytest.mark.anyio
-async def test_level_write_has_no_run_tools_and_refuses_a_direct_call(
+async def test_the_server_offers_37_tools_23_read_and_14_write(
     dirs: Dirs,
     shop: Path,
 ) -> None:
     async with Client(make_server(dirs, shop, level="write")) as client:
         listed = await names(client)
-        failed, text = await call(client, "code_run_tests")
-    assert set(listed) == expected("write")
-    assert "code_run_tests" not in listed
-    assert failed
-    assert "needs level run" in text
+    async with Client(make_server(dirs, shop, level="read")) as client:
+        readable = await names(client)
+    assert len(listed) == len(set(listed)) == 37
+    assert len(readable) == 23
+    assert len(set(listed) - set(readable)) == 14
 
 
 @pytest.mark.anyio
@@ -82,7 +82,13 @@ async def test_level_read_lists_only_read_tools_and_refuses_writes(
 @pytest.mark.anyio
 async def test_refused_calls_are_in_the_call_log(dirs: Dirs, shop: Path) -> None:
     async with Client(make_server(dirs, shop, level="read")) as client:
-        await call(client, "code_run_tests")
+        await call(
+            client,
+            "code_replace_symbol",
+            path="shop/pricing.py",
+            symbol="net",
+            new_source="def net() -> int:\n    return 1\n",
+        )
     log = (dirs.state / "mcp-calls.jsonl").read_text()
-    assert '"tool":"code_run_tests"' in log
+    assert '"tool":"code_replace_symbol"' in log
     assert '"kind":"refused"' in log

@@ -44,6 +44,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The profiles `recommended`, `project` and `custom`, black, isort, flake8, pylint, bandit, mypy, the baseline, the check of dependent files and the first-use question.
 - The commands `gate set` and `baseline clear`, the setting `gate_mode` and the keys `mode`, `steps`, `tools`, `chosen`, `chain` and `pylint` of `[code_gate]`.
 - The tools `code_run_command`, `code_git_status`, `code_git_diff`, `code_git_history`, `code_list_files` and `memory_*` (existing notes stay on disk); the question about a path outside the sandbox.
+- The tool `code_run_tests`, the access level `run` and the bubblewrap sandbox: the server runs no command for the agent, the client runs the tests. The default level is `write` (37 tools). A level `run` on a command line, in a configuration file or in a stored token is still accepted, read as `write`, with one warning on stderr.
+- The `[sandbox]` table and the settings `test_command`, `protect_git`, `paths_ro`, `paths_rw` and `programs`; a leftover `[sandbox]` table is named in the error. The test runner (`test_runner`) only shapes the hints that name the tests.
 
 ### Fixed
 

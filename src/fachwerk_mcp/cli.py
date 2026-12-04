@@ -19,7 +19,12 @@ from fachwerk_mcp.calls import log as call_log
 from fachwerk_mcp.clients import config_lines
 from fachwerk_mcp.projectconfig import commands as settings_commands
 from fachwerk_mcp.server import build_server
-from fachwerk_mcp.settings import LEVELS, SettingsError
+from fachwerk_mcp.settings import (
+    DEFAULT_LEVEL,
+    LEVELS,
+    SettingsError,
+    canonical_level,
+)
 from fachwerk_mcp.storage.dirs import Dirs
 
 if TYPE_CHECKING:
@@ -40,8 +45,9 @@ def _add_common(parser: argparse.ArgumentParser) -> None:
     )
     parser.add_argument(
         "--level",
+        type=canonical_level,
         choices=LEVELS,
-        help="access level: run (default; edits through the write gate, tests in a sandbox), write (no tests) or read (no edits)",
+        help="access level: write (default; edits through the write gate) or read (no edits)",
     )
 
 
@@ -79,16 +85,19 @@ def build_parser() -> argparse.ArgumentParser:
     show.add_argument("client", choices=CLIENTS)
     show.add_argument(
         "--level",
+        type=canonical_level,
         choices=LEVELS,
-        default="run",
-        help="access level written into the entry (default: run)",
+        default=DEFAULT_LEVEL,
+        help=f"access level written into the entry (default: {DEFAULT_LEVEL})",
     )
 
     token = commands.add_parser("token", help="manage access tokens for `serve`")
     actions = token.add_subparsers(dest="action", required=True)
     create = actions.add_parser("create", help="create a token (printed once)")
     create.add_argument("name")
-    create.add_argument("--level", choices=LEVELS, default="run")
+    create.add_argument(
+        "--level", type=canonical_level, choices=LEVELS, default=DEFAULT_LEVEL
+    )
     create.add_argument(
         "--root",
         action="append",

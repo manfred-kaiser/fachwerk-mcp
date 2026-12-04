@@ -61,7 +61,7 @@ def test_a_new_public_method_nobody_classified_fails_loudly(
 
 def test_levels_follow_the_tables_of_the_toolbox() -> None:
     levels = {spec.short: spec.level for spec in catalog.derive(line_tools=True)}
-    assert {n for n, level in levels.items() if level == "run"} == {"run_tests"}
+    assert set(levels.values()) == {"read", "write"}
     assert {n for n, level in levels.items() if level == "read"} == set(READ_ONLY_TOOLS)
     assert {n for n, level in levels.items() if level == "write"} == set(WRITE_TOOLS)
 
@@ -74,7 +74,7 @@ def test_the_tools_agree_with_the_toolbox_list_of_tools(shop: Path) -> None:
         lsp=LspHub({"ty": fake_config()}),
         line_tools=True,
     )
-    offered = set(box.tool_names(write=True, run=True))
+    offered = set(box.tool_names(write=True))
     tools = {spec.short for spec in catalog.derive(line_tools=True)}
     assert tools == offered - {"note"}
 

@@ -81,7 +81,7 @@ def make_server(
     dirs: Dirs,
     *roots: Path,
     hub: LspHub | None = None,
-    level: str = "run",
+    level: str = "write",
     line_tools: bool = False,
 ) -> MCPServer[AppState]:
     """Return a server over the projects; without a hub, no language server is available."""

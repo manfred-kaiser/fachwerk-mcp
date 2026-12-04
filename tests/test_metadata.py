@@ -21,7 +21,6 @@ MODULES = (
     "toolsets",
     "toolsets.code",
     "lsp",
-    "sandbox",
     "resources",
     "clients",
 )

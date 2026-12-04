@@ -4,7 +4,7 @@
 Two ways to connect:
 
 * **stdio**: the client starts `uvx fachwerk-mcp stdio` itself (`stdio_config`); without `uvx` on the PATH the entry uses the absolute path of the
-  `fachwerk-mcp` script of this installation instead (`launcher`). The default level `run` needs no flag; `--level <x>` is added only when it differs.
+  `fachwerk-mcp` script of this installation instead (`launcher`). The default level `write` needs no flag; `--level <x>` is added only when it differs.
 * **HTTP**: a running `fachwerk-mcp serve` (`http_config`); the client sends a bearer token. The functions take the token as an argument and write a
   placeholder when none is given, so a token never ends up in a file by accident.
 
@@ -20,10 +20,11 @@ import sys
 from pathlib import Path
 from typing import Final
 
+from fachwerk_mcp.settings import DEFAULT_LEVEL
+
 SERVER_KEY: Final = "fachwerk"
 PROGRAM: Final = "uvx"
 PACKAGE: Final = "fachwerk-mcp"
-DEFAULT_LEVEL: Final = "run"
 DEFAULT_URL: Final = "http://127.0.0.1:8808/mcp"
 OPENCODE_SCHEMA: Final = "https://opencode.ai/config.json"
 TOKEN_PLACEHOLDER: Final = "<token>"  # noqa: S105 - a placeholder, not a credential

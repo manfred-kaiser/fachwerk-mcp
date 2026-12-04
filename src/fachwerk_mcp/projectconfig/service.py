@@ -238,7 +238,7 @@ class ConfigService:
 
 
 def warnings_for(root: Path, values: Mapping[str, keys.Value | None]) -> list[str]:
-    """Return what the user should look at before accepting: an interpreter inside the project, a gate that checks less, a command that is started."""
+    """Return what the user should look at before accepting: an interpreter inside the project, a gate that checks less."""
     out: list[str] = []
     interpreter = values.get("python")
     if isinstance(interpreter, str) and env.PythonEnv(interpreter, "setting").inside(
@@ -250,11 +250,6 @@ def warnings_for(root: Path, values: Mapping[str, keys.Value | None]) -> list[st
     if values.get("language_server") is False:
         out.append(
             "Note: without the language server the code_lsp_* tools are not available.",
-        )
-    command = values.get("test_command")
-    if isinstance(command, str):
-        out.append(
-            f"Note: run_tests will start `{command}` (with the targets appended) in the sandbox.",
         )
     return out
 

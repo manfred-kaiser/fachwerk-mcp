@@ -250,7 +250,7 @@ def runner_target(command: str, rel: str) -> str:
 
 
 def command_for_tests(root: Path, override: str = "") -> str:
-    """Return the command that runs the tests: the one the user set for the project (`override`), else the detected one."""
+    """Return the command a hint names for running the tests: the one of the runner the user chose for the project (`override`), else the detected one. The server runs none."""
     return override or test_command(root)
 
 

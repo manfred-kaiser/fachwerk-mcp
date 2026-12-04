@@ -97,14 +97,14 @@ def test_a_request_of_the_project_for_a_sensitive_key_is_a_question_not_a_settin
     project: Path,
 ) -> None:
     (project / "pyproject.toml").write_text(
-        '[tool.fachwerk-mcp]\ntest_command = "make test"\n',
+        '[tool.fachwerk-mcp]\ntest_runner = "unittest"\n',
     )
     report = effective.compute(project, dirs)
     asked = {q.key: q for q in report.questions}
-    assert asked["test_command"].candidates == ("make test",)
-    assert "only the user can confirm" in asked["test_command"].evidence[0]
+    assert asked["test_runner"].candidates == ("unittest",)
+    assert "only the user can confirm" in asked["test_runner"].evidence[0]
     # such a question names no assumption in other tools
-    assert effective.assumptions(report, ["test_command"]) == []
+    assert effective.assumptions(report, ["test_runner"]) == []
 
 
 def test_two_environments_are_an_open_question_with_the_assumption(

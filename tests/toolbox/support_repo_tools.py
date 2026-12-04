@@ -1,5 +1,5 @@
 # Copyright 2026 The Fachwerk authors. Released under the MIT license.
-"""Set-up of the tests of `git_tools`, `deleting`, `moving` and `running`: a small project, a git repository and a toolbox built from these mixins.
+"""Set-up of the tests of `git_tools`, `deleting` and `moving`: a small project, a git repository and a toolbox built from these mixins.
 
 The mixins call methods of other topic modules (`write`, `_commit`, `check`, `_batch_*`, `_target_places`, `_tell_servers`). `Harness` stands in for them with small
 test doubles that follow the real ones (they write through the gate of the project, keep the undo history and the list of changes) so the tools can be tested alone.
@@ -27,7 +27,6 @@ from fachwerk_mcp.code.toolbox.git_tools import GitTools
 from fachwerk_mcp.code.toolbox.helpers import ToolError
 from fachwerk_mcp.code.toolbox.moving import Moving
 from fachwerk_mcp.code.toolbox.plans import Change
-from fachwerk_mcp.code.toolbox.running import Running
 from tests.code.miniproject import add_subclasses
 from tests.support.projects import target_places, write_files
 
@@ -96,8 +95,8 @@ GIT_ENVIRONMENT = {
 }
 
 
-class Harness(GitTools, Deleting, Moving, Running):
-    """The four mixins with test doubles for what they call in the other topic modules."""
+class Harness(GitTools, Deleting, Moving):
+    """The three mixins with test doubles for what they call in the other topic modules."""
 
     def __post_init__(self) -> None:
         """Start the list of what the language servers were told."""

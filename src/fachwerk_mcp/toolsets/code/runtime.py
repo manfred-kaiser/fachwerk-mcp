@@ -34,7 +34,6 @@ from fachwerk_mcp.code.toolbox import FileAccess, Toolbox
 from fachwerk_mcp.code.toolbox import ToolError as ToolboxError
 from fachwerk_mcp.code.toolbox.constants import LSP_TOOLS, WRITE_TOOLS
 from fachwerk_mcp.code.toolbox.helpers import clip
-from fachwerk_mcp.code.toolbox.running import SandboxSetup
 from fachwerk_mcp.code.ty_advice import TyAdvice
 from fachwerk_mcp.code.ty_guide import (
     blocked_state,
@@ -48,7 +47,6 @@ from fachwerk_mcp.lsp.hub import ROLE_TYPES, LspHub
 from fachwerk_mcp.projectconfig import effective, store, tool_versions
 from fachwerk_mcp.projects.paths import DEFAULT_PROTECTED
 from fachwerk_mcp.projects.registry import ProjectError
-from fachwerk_mcp.sandbox import config as sandbox_config
 
 if TYPE_CHECKING:
     import threading
@@ -64,7 +62,7 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-#: seconds a single call may run before it is abandoned (a command has its own, shorter limit in the sandbox runner)
+#: seconds a single call may run before it is abandoned
 CALL_SECONDS: Final = 150.0
 #: seconds a call waits for the project while another call runs there
 LOCK_SECONDS: Final = 150.0
@@ -80,7 +78,6 @@ ASSUMING: Final = {
     "project_overview": ("python", "source_roots", "test_runner"),
     "check": ("python", "source_roots"),
     "check_changed": ("python", "source_roots"),
-    "run_tests": ("python", "test_runner"),
 }
 #: the tools that show the state of the tool versions themselves: they do not carry the once-per-session warning
 SHOWS_VERSIONS: Final = frozenset({"server_info"})
@@ -131,14 +128,9 @@ class Caller:
         allowed = {
             "read": True,
             "write": rights.propose if proposal else rights.write,
-            "run": rights.run,
         }[level]
         if not allowed:
-            what = (
-                "proposing settings"
-                if proposal
-                else "changing code" if level == "write" else "running tests"
-            )
+            what = "proposing settings" if proposal else "changing code"
             notes = " ".join(rights.notes)
             msg = f"The tool {short} is not available: the profile and settings of this project ({rights.name}) do not allow {what}. {notes}".rstrip()
             raise CallFailedError(REFUSED, msg)
@@ -281,7 +273,7 @@ class CodeRuntime:
         return found
 
     def _build(self, caller: Caller) -> Toolbox:
-        """Build the toolbox of a project: the files with the protected names, the index, the write gate, the language servers and the sandbox."""
+        """Build the toolbox of a project: the files with the protected names, the index, the write gate and the language servers."""
         dirs = self.state.dirs
         root = caller.project.root
         config_file = dirs.config_file
@@ -313,12 +305,7 @@ class CodeRuntime:
         gate = CodeGate.from_config(
             root, config_file, overrides=caller.settings.code_gate, ty=ty
         )
-        box = Toolbox(files, index, gate, python=python, lsp=hub)
-        box.sandbox = SandboxSetup(
-            paths=lambda: sandbox_config.load(config_file)[0],
-            protected=(dirs.config, dirs.state, dirs.cache),
-        )
-        return box
+        return Toolbox(files, index, gate, python=python, lsp=hub)
 
     # -- running a call ---------------------------------------------------------------
 

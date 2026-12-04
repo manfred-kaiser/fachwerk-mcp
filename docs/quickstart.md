@@ -69,14 +69,12 @@ One process shares the index and the language servers between all clients. Every
 | Level | Allows |
 |---|---|
 | `read` | everything that only reads |
-| `write` | plus the write tools, every change through the write gate |
-| `run` (default) | plus tests, only inside a sandbox (bubblewrap, no network) |
+| `write` (default) | plus the write tools, every change through the write gate |
 
-Writing and running tests are the default because that is what most people expect from a
-coding agent. If the server offered no controlled way to run the tests, the agent would use a
-shell of its own, with no checks at all. The write gate refuses every edit that does not pass its
-checks, and tests only run inside the sandbox. If the sandbox cannot start (for example
-`bwrap` is missing), tests are refused with a message that says so; they never run without it.
+Writing is the default because that is what most people expect from a coding agent. The write
+gate refuses every edit that does not pass its checks. The server runs no tests and no other
+command: the client runs them. A level `run` from version 0.1 is still accepted as `write`, with
+a warning.
 
 ## Check that it works
 

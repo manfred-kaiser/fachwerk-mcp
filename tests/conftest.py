@@ -1,5 +1,5 @@
 # Copyright 2026 The Fachwerk authors. Released under the MIT license.
-"""Shared fixtures: every test runs in its own XDG sandbox and never touches the real home."""
+"""Shared fixtures: every test runs in its own XDG folders and never touches the real home."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from fachwerk_mcp.settings import warn_deprecated
 from fachwerk_mcp.storage.dirs import Dirs
 
 if TYPE_CHECKING:
@@ -17,6 +18,12 @@ if TYPE_CHECKING:
 @pytest.fixture
 def anyio_backend() -> str:
     return "asyncio"
+
+
+@pytest.fixture(autouse=True)
+def _fresh_level_warnings() -> None:
+    """Let every test see the warning about a deprecated level name again (it is printed once per process)."""
+    warn_deprecated.cache_clear()
 
 
 @pytest.fixture

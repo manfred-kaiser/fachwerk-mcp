@@ -115,7 +115,6 @@ def test_create_builds_the_gate_and_takes_the_given_interpreter(box: Toolbox) ->
     assert box.version == 0
     assert (box.notes, box.reads, box.changes, box.history) == ([], {}, [], [])
     assert box.lsp is None
-    assert box.runner is None
 
 
 def test_an_interpreter_is_detected_when_none_is_given(
@@ -158,7 +157,7 @@ def test_two_toolboxes_do_not_share_their_state(box: Toolbox) -> None:
 
 # -- the tools on offer
 def test_a_read_only_toolbox_offers_the_reading_tools(box: Toolbox) -> None:
-    names = box.tool_names(write=False, run=False)
+    names = box.tool_names(write=False)
     assert names[0] == "project_overview"
     assert {
         "find_symbol",
@@ -170,26 +169,25 @@ def test_a_read_only_toolbox_offers_the_reading_tools(box: Toolbox) -> None:
     } <= set(names)
     assert not set(names) & set(WRITE_TOOLS)
     assert not set(names) & set(LSP_TOOLS)
-    assert "run_tests" not in names
     assert not any("django" in name for name in names)
 
 
-def test_write_and_run_add_their_tools(box: Toolbox) -> None:
-    names = box.tool_names(write=True, run=True)
+def test_write_adds_the_write_tools(box: Toolbox) -> None:
+    names = box.tool_names(write=True)
     assert set(WRITE_TOOLS) - set(LINE_TOOLS) <= set(names)
     assert not set(LINE_TOOLS) & set(names)
-    assert names[-1:] == ["run_tests"]
+    assert names[-1] in WRITE_TOOLS
     box.line_tools = True
-    assert set(LINE_TOOLS) <= set(box.tool_names(write=True, run=False))
-    assert not set(LINE_TOOLS) & set(box.tool_names(write=False, run=False))
+    assert set(LINE_TOOLS) <= set(box.tool_names(write=True))
+    assert not set(LINE_TOOLS) & set(box.tool_names(write=False))
 
 
 def test_the_language_server_tools_need_a_usable_server(box: Toolbox) -> None:
     with LspHub(configs={}) as hub:
         box.lsp = hub
-        assert not set(LSP_TOOLS) & set(box.tool_names(write=False, run=False))
+        assert not set(LSP_TOOLS) & set(box.tool_names(write=False))
         with mock.patch.object(LspHub, "problem", return_value=""):
-            names = box.tool_names(write=False, run=False)
+            names = box.tool_names(write=False)
         assert set(LSP_TOOLS) <= set(names)
 
 
