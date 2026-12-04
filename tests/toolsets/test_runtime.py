@@ -12,7 +12,6 @@ from typing import TYPE_CHECKING, Any
 import anyio
 import pytest
 from mcp.client import Client
-from mcp_types import ElicitResult
 
 from fachwerk_mcp.calls.monitor import Monitor
 from fachwerk_mcp.code import abort
@@ -30,9 +29,6 @@ from tests.toolsets.support import (
 
 if TYPE_CHECKING:
     from pathlib import Path
-
-    from mcp.client.context import ClientRequestContext
-    from mcp_types import ElicitRequestParams
 
     from fachwerk_mcp.storage.dirs import Dirs
 
@@ -65,7 +61,7 @@ async def test_a_read_only_project_refuses_every_write(dirs: Dirs, shop: Path) -
     assert failed
     assert "read only" in text
     assert run_failed
-    assert "do not allow running commands" in run_text
+    assert "do not allow running tests" in run_text
     assert not read_failed
     assert not info_failed
     assert "read only" in info
@@ -76,28 +72,28 @@ async def test_a_read_only_project_refuses_every_write(dirs: Dirs, shop: Path) -
 async def test_an_excluded_tool_is_refused_and_named_by_the_server_info(
     dirs: Dirs, shop: Path
 ) -> None:
-    configure(dirs, shop, exclude_tools=["run_command", "delete_file"])
+    configure(dirs, shop, exclude_tools=["run_tests", "delete_file"])
     async with Client(make_server(dirs, shop)) as client:
-        failed, text = await call(client, "code_run_command", command="true")
+        failed, text = await call(client, "code_run_tests")
         _, info = await call(client, "server_info")
     assert failed
     assert "switched off for this project" in text
-    assert "code_run_command" not in info.split("Tools (")[1].split("\n")[0]
-    assert "excluded tools: delete_file, run_command" in info
+    assert "code_run_tests" not in info.split("Tools (")[1].split("\n")[0]
+    assert "excluded tools: delete_file, run_tests" in info
 
 
 @pytest.mark.anyio
-async def test_the_plan_profile_writes_notes_but_no_code(
+async def test_the_plan_profile_proposes_settings_but_changes_no_code(
     dirs: Dirs, shop: Path
 ) -> None:
     configure(dirs, shop, profile="plan")
     async with Client(make_server(dirs, shop)) as client:
         code_failed, _ = await replace_net(client, NEW_NET)
-        note_failed, note = await call(
-            client, "memory_write", name="plan", text="first the tests"
+        proposal_failed, proposal = await call(
+            client, "config_propose", changes={"ignore": ["gen/"]}, reason="x"
         )
     assert code_failed
-    assert not note_failed, note
+    assert not proposal_failed, proposal
 
 
 # -- failures ------------------------------------------------------------------------------------------------------------
@@ -114,10 +110,10 @@ async def test_an_unexpected_exception_is_a_short_text_and_logged(
         msg = f"broke at /home/someone/project with {SECRET}"
         raise RuntimeError(msg)
 
-    monkeypatch.setattr(Toolbox, "git_status", explode)
+    monkeypatch.setattr(Toolbox, "check_changed", explode)
     with caplog.at_level(logging.ERROR, logger=runtime_module.__name__):
         async with Client(make_server(dirs, shop)) as client:
-            failed, text = await call(client, "code_git_status")
+            failed, text = await call(client, "code_check_changed")
             again, _ = await call(client, "code_project_overview")
     assert failed
     assert "RuntimeError" in text
@@ -126,9 +122,9 @@ async def test_an_unexpected_exception_is_a_short_text_and_logged(
     assert "see the log" in text or "log of the server" in text
     assert not again  # the next call works
     assert any(
-        "code_git_status" in r.getMessage() and r.exc_info for r in caplog.records
+        "code_check_changed" in r.getMessage() and r.exc_info for r in caplog.records
     )
-    line = next(r for r in records(dirs) if r["tool"] == "code_git_status")
+    line = next(r for r in records(dirs) if r["tool"] == "code_check_changed")
     assert line["kind"] == "error"
     assert SECRET not in json.dumps(line)
 
@@ -144,10 +140,10 @@ async def test_a_call_that_runs_out_of_time_is_abandoned_and_writes_nothing(
         return "finished"
 
     monkeypatch.setattr(runtime_module, "CALL_SECONDS", 0.3)
-    monkeypatch.setattr(Toolbox, "git_status", slow)
+    monkeypatch.setattr(Toolbox, "check_changed", slow)
     async with Client(make_server(dirs, shop)) as client:
         started = time.monotonic()
-        failed, text = await call(client, "code_git_status")
+        failed, text = await call(client, "code_check_changed")
         waited = time.monotonic() - started
         again, _ = await call(client, "code_project_overview")
     assert failed
@@ -156,7 +152,7 @@ async def test_a_call_that_runs_out_of_time_is_abandoned_and_writes_nothing(
     assert waited < 3
     assert not again
     assert (
-        next(r for r in records(dirs) if r["tool"] == "code_git_status")["kind"]
+        next(r for r in records(dirs) if r["tool"] == "code_check_changed")["kind"]
         == "timeout"
     )
 
@@ -174,12 +170,12 @@ async def test_a_second_call_waits_for_the_project_and_gives_up_when_it_stays_bu
         return "held"
 
     monkeypatch.setattr(runtime_module, "LOCK_SECONDS", 0.3)
-    monkeypatch.setattr(Toolbox, "git_status", hold)
+    monkeypatch.setattr(Toolbox, "check_changed", hold)
     async with Client(make_server(dirs, shop)) as client:
         results: list[tuple[bool, str]] = []
 
         async def first() -> None:
-            results.append(await call(client, "code_git_status"))
+            results.append(await call(client, "code_check_changed"))
 
         async with anyio.create_task_group() as group:
             group.start_soon(first)
@@ -210,13 +206,13 @@ async def test_calls_of_one_project_run_one_at_a_time(
         running.pop()
         return "ok"
 
-    monkeypatch.setattr(Toolbox, "git_status", work)
+    monkeypatch.setattr(Toolbox, "check_changed", work)
     async with (
         Client(make_server(dirs, shop)) as client,
         anyio.create_task_group() as group,
     ):
         for _ in range(3):
-            group.start_soon(call, client, "code_git_status")
+            group.start_soon(call, client, "code_check_changed")
     assert not overlap
 
 
@@ -225,9 +221,9 @@ async def test_a_long_answer_is_clipped_with_a_note(
     dirs: Dirs, shop: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("FACHWERK_MCP_MAX_CHARS", "2000")
-    monkeypatch.setattr(Toolbox, "git_status", lambda _self: "line of text\n" * 1000)
+    monkeypatch.setattr(Toolbox, "check_changed", lambda _self: "line of text\n" * 1000)
     async with Client(make_server(dirs, shop)) as client:
-        failed, text = await call(client, "code_git_status")
+        failed, text = await call(client, "code_check_changed")
     assert not failed
     assert len(text) < 2200
     assert "Output shortened" in text
@@ -242,9 +238,7 @@ async def test_every_call_is_logged_without_contents(dirs: Dirs, shop: Path) -> 
         await call(client, "code_read_symbol", symbol="shop/pricing.py:net")
         await call(client, "code_read_file", path=".env")
         await replace_net(client, NEW_NET)
-        await call(
-            client, "memory_write", name="n", text="a note about hunter2 handling"
-        )
+        await call(client, "code_project_overview")
         await call(client, "fachwerk_info", topic="tools")
         await call(client, "server_info")
     raw = (dirs.state / "mcp-calls.jsonl").read_text()
@@ -253,7 +247,7 @@ async def test_every_call_is_logged_without_contents(dirs: Dirs, shop: Path) -> 
         "code_read_symbol",
         "code_read_file",
         "code_replace_symbol",
-        "memory_write",
+        "code_project_overview",
         "fachwerk_info",
         "server_info",
     ]
@@ -284,7 +278,7 @@ async def test_the_monitor_counts_calls_and_errors(
     ]
 
 
-# -- the question about a path outside the sandbox -----------------------------------------------------------------------
+# -- a path outside the sandbox ------------------------------------------------------------------------------------------
 
 needs_bwrap = pytest.mark.skipif(
     not bwrap.probe().available, reason="bubblewrap is not usable here"
@@ -300,70 +294,14 @@ def outside_folder(tmp_path: Path) -> Path:
 
 @needs_bwrap
 @pytest.mark.anyio
-async def test_a_path_outside_the_sandbox_is_refused_when_the_client_cannot_ask(
+async def test_a_test_target_outside_the_sandbox_is_refused(
     dirs: Dirs, shop: Path, tmp_path: Path
 ) -> None:
     folder = outside_folder(tmp_path)
     async with Client(make_server(dirs, shop)) as client:
-        failed, text = await call(
-            client, "code_run_command", command=f"cat {folder}/data.txt"
-        )
+        _, text = await call(client, "code_run_tests", target=f"{folder}/data.txt")
     assert "outside data" not in text
-    assert "did not allow access" in text or failed
-
-
-@needs_bwrap
-@pytest.mark.anyio
-@pytest.mark.parametrize(
-    ("choice", "shown"), [("once", True), ("session", True), ("no", False)]
-)
-async def test_the_user_is_asked_through_the_client_before_a_path_outside_is_shown(
-    dirs: Dirs, shop: Path, tmp_path: Path, *, choice: str, shown: bool
-) -> None:
-    folder = outside_folder(tmp_path)
-    asked: list[str] = []
-
-    async def answer(
-        context: ClientRequestContext, params: ElicitRequestParams
-    ) -> ElicitResult:
-        del context  # the protocol of the callback names it
-        asked.append(params.message)
-        return ElicitResult(action="accept", content={"choice": choice})
-
-    async with Client(make_server(dirs, shop), elicitation_callback=answer) as client:
-        _, text = await call(
-            client, "code_run_command", command=f"cat {folder}/data.txt"
-        )
-        _, again = await call(
-            client, "code_run_command", command=f"cat {folder}/data.txt"
-        )
-    assert len(asked) >= 1
-    assert "outside the sandbox" in asked[0]
-    assert ("outside data" in text) is shown
-    # "session" is asked once; "once" and "no" every time
-    assert len(asked) == (1 if choice == "session" else 2)
-    assert ("outside data" in again) is (shown)
-
-
-@needs_bwrap
-@pytest.mark.anyio
-async def test_declining_the_question_refuses_the_command(
-    dirs: Dirs, shop: Path, tmp_path: Path
-) -> None:
-    folder = outside_folder(tmp_path)
-
-    async def decline(
-        context: ClientRequestContext, params: ElicitRequestParams
-    ) -> ElicitResult:
-        del context, params  # the protocol of the callback names them
-        return ElicitResult(action="decline")
-
-    async with Client(make_server(dirs, shop), elicitation_callback=decline) as client:
-        _, text = await call(
-            client, "code_run_command", command=f"cat {folder}/data.txt"
-        )
-    assert "outside data" not in text
-    assert "did not allow" in text
+    assert "outside the sandbox" in text
 
 
 def test_the_arguments_of_apply_changes_lose_the_prefix_of_the_tool_names() -> None:

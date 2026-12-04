@@ -1,7 +1,7 @@
 # Copyright 2026 The Fachwerk authors. Released under the MIT license.
 """`server_info`: what this conversation can do and what is degraded, in plain words.
 
-Profile and tools, interpreter, checking tools, language servers (missing or degraded ones are named with their effect), the sandbox, the index, the settings of the
+Profile and tools, interpreter, checking tool, language servers (missing or degraded ones are named with their effect), the sandbox, the index, the settings of the
 project and the limits. Nothing here changes anything; the self test (`self_test`) works on a temporary copy.
 """
 
@@ -12,11 +12,16 @@ from typing import TYPE_CHECKING, Final
 
 from fachwerk_mcp import __version__
 from fachwerk_mcp.calls import toolbase
-from fachwerk_mcp.code import gate_profile, workers
+from fachwerk_mcp.code import light
 from fachwerk_mcp.code.env import project_environment
-from fachwerk_mcp.code.project_settings import GateSettings
+from fachwerk_mcp.code.project_settings import GATE_PROFILE, GateSettings
 from fachwerk_mcp.lsp import config as lsp_config
-from fachwerk_mcp.projectconfig import effective, first_use, proposals, store
+from fachwerk_mcp.projectconfig import (
+    effective,
+    proposals,
+    store,
+    tool_versions,
+)
 from fachwerk_mcp.sandbox import bwrap
 from fachwerk_mcp.sandbox import config as sandbox_config
 from fachwerk_mcp.toolsets.code import health, manual
@@ -26,8 +31,8 @@ if TYPE_CHECKING:
 
 #: what a language server that is missing or degraded costs, by role
 EFFECTS: Final = {
-    lsp_config.ROLE_TYPES: "the language-server tools (code_lsp_*) answer that no server is available, and the write gate checks types with mypy only",
-    lsp_config.ROLE_LINT: "lint findings and fixes of ruff are missing from the reports of the write gate",
+    lsp_config.ROLE_TYPES: "the language-server tools (code_lsp_*) answer that no server is available",
+    lsp_config.ROLE_LINT: "the language-server tools cannot use ruff",
 }
 
 
@@ -51,10 +56,10 @@ def _server_lines(runtime: CodeRuntime, caller: Caller) -> list[str]:
     hub = runtime.hub
     lines = []
     for role in (lsp_config.ROLE_TYPES, lsp_config.ROLE_LINT):
-        config = lsp_config.for_role(hub.configs, role)
+        config = hub.server(role, caller.project.root)
         named = " ".join(filter(None, (config.name, config.version))) if config else ""
         label = f"Language server for {role}" + (f" ({named})" if named else "")
-        problem = hub.problem(role)
+        problem = hub.problem(role, caller.project.root)
         if problem:
             lines.append(f"{label}: NOT AVAILABLE, {problem}. Effect: {EFFECTS[role]}.")
             continue
@@ -78,24 +83,27 @@ def _server_lines(runtime: CodeRuntime, caller: Caller) -> list[str]:
 
 
 def _checker_line() -> str:
-    """Return the versions of the checking tools (black, isort, mypy), or why they do not answer."""
-    versions = workers.shared_worker().call("versions", 30)
-    if "error" in versions:
-        return f"Checking tools: NOT ANSWERING ({versions.get('detail') or versions['error']}). The write gate cannot run its format and type steps."
+    """Return the checking tool of the write gate and what it is run with."""
+    return f"Checking tool: ruff {light.ruff_version()} (the ruff of the server, no configuration of the project is read)"
+
+
+def _ty_line(runtime: CodeRuntime, caller: Caller) -> str:
+    """Return the state of the requirement ty: found (version, where from), configuration, environment, rules, or what is missing."""
+    setup = runtime.ty_setup(caller.project.root)
     return (
-        "Checking tools in the library worker (the others of the chain run as programs, see the gate profile): "
-        + ", ".join(
-            f"{name} {version or 'MISSING'}" for name, version in versions.items()
-        )
+        f"ty: set up ({setup.origin_text}; configuration {setup.config}; environment found; rules active: {', '.join(setup.rules)})"
+        if setup.ready
+        else "ty: NOT SET UP, the server refuses its tools (see setup_status): "
+        + "; ".join(setup.missing())
     )
 
 
 def _sandbox_line(runtime: CodeRuntime) -> str:
-    """Return whether commands can run: the state of the sandbox and the shared places of the configuration."""
+    """Return whether tests can run: the state of the sandbox and the shared places of the configuration."""
     paths, problems = sandbox_config.load(runtime.state.dirs.config_file)
     state = bwrap.probe(enabled=paths.enabled)
     if not state.available:
-        return f"Sandbox: NOT AVAILABLE, so code_run_tests and code_run_command refuse to run. {state.reason or bwrap.NOT_USABLE}"
+        return f"Sandbox: NOT AVAILABLE, so code_run_tests refuses to run. {state.reason or bwrap.NOT_USABLE}"
     shared = len(paths.paths_ro) + len(paths.paths_rw) + len(paths.programs)
     note = f", {shared} shared place(s) from the configuration" if shared else ""
     return (
@@ -121,22 +129,14 @@ def _settings_line(caller: Caller) -> str:
 
 
 def _config_lines(runtime: CodeRuntime, caller: Caller) -> list[str]:
-    """Return what the user decided about the gate profile (and what is still the default), the open questions of the settings and the proposals that wait."""
+    """Return how the write gate checks (the profile `light`: rules, target version, what is not checked), the problems of its settings, the open questions of the settings and the proposals that wait."""
     dirs = runtime.state.dirs
     root = caller.project.root
     gate = GateSettings.from_table(store.gate_table(dirs, caller.settings.code_gate))
-    if gate.chosen:
-        state = "chosen by the user"
-    else:
-        state = "the default, NOT confirmed by the user (`fachwerk-mcp gate set recommended|project|custom`)"
-    notice = (
-        first_use.RECOMMENDED_NOTICE
-        if gate.profile == "recommended"
-        else first_use.PROJECT_NOTICE
-    )
-    lines = [f"Gate profile: {gate.profile}, {state}. {notice}"]
-    # the first line of the summary is the profile again; the rest says per tool what runs, and where the project's own settings differ
-    lines.extend(gate_profile.profile_summary(root, gate).lines()[1:])
+    lines = [f"Gate profile: {GATE_PROFILE} (the only profile)"]
+    lines.extend(light.describe(root))
+    lines.extend(f"ERROR gate setting {problem}" for problem in gate.problems)
+    lines.extend(_version_lines(runtime, caller))
     questions = effective.compute(root, dirs).questions
     if questions:
         names = ", ".join(q.key for q in questions)
@@ -153,6 +153,16 @@ def _config_lines(runtime: CodeRuntime, caller: Caller) -> list[str]:
             f"{len(pending)} proposal(s) of settings wait for the user (`fachwerk-mcp config list`)",
         )
     return lines
+
+
+def _version_lines(runtime: CodeRuntime, caller: Caller) -> list[str]:
+    """Return the state of the versions of the checking tools against the record of the project; differences shown here count as the warning of this session."""
+    root = caller.project.root
+    found = tool_versions.status(runtime.state.dirs, root)
+    if found.changed:
+        runtime.versions.shown(root, caller.principal.name)
+        return [*found.lines(root), tool_versions.MEANING]
+    return found.lines(root)
 
 
 def server_info(
@@ -173,12 +183,13 @@ def server_info(
         project_file=dirs.project_config(root),
     )
     lines = [
-        f"fachwerk-mcp {__version__}, project {caller.project.name}",
+        f"fachwerk-mcp {__version__}, project {caller.project.name} ({root}; below, paths in it are written <project>/...)",
         f"Level {caller.principal.level}, profile {rights.name}"
         + (f" ({' '.join(rights.notes)})" if rights.notes else ""),
         f"Tools ({len(offered)}), version {tool_digest(offered)}: {', '.join(offered)}",
         environment.describe(root),
         _checker_line(),
+        _ty_line(runtime, caller),
         *_server_lines(runtime, caller),
         _sandbox_line(runtime),
     ]
@@ -214,4 +225,5 @@ def server_info(
             "Self test (in a temporary copy, the project is not written):",
             *report.lines(),
         ]
-    return "\n".join(lines)
+    head, *rest = lines
+    return "\n".join([head, *(line.replace(f"{root}/", "<project>/") for line in rest)])

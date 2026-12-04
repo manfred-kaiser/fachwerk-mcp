@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 
 import pytest
 
+from fachwerk_mcp.code import clean_env
 from fachwerk_mcp.lsp import framing, process
 from fachwerk_mcp.lsp.process import LspError, LspErrorKind, LspProcess
 from tests.lsp.support import wait_for
@@ -205,6 +206,27 @@ def test_environment_is_filtered(monkeypatch: pytest.MonkeyPatch) -> None:
     assert env["PATH"] == os.environ["PATH"]
 
 
+def test_the_virtual_environment_of_the_server_is_not_passed_on(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("VIRTUAL_ENV", "/server/venv")
+    assert "VIRTUAL_ENV" not in LspProcess.filtered_env()
+    assert (
+        LspProcess.filtered_env({"VIRTUAL_ENV": "/project"})["VIRTUAL_ENV"]
+        == "/project"
+    )
+
+
+def test_the_paths_of_the_server_are_taken_out_of_pythonpath(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    server = Path(clean_env.__file__).resolve().parents[2]
+    monkeypatch.setenv("PYTHONPATH", os.pathsep.join([str(server), str(tmp_path)]))
+    assert LspProcess.filtered_env()["PYTHONPATH"] == str(tmp_path)
+    monkeypatch.setenv("PYTHONPATH", str(server))
+    assert "PYTHONPATH" not in LspProcess.filtered_env()
+
+
 def test_extra_environment_reaches_the_command(tmp_path: Path) -> None:
     proc = LspProcess(
         [
@@ -275,6 +297,8 @@ def test_a_crash_can_be_diagnosed(launch: Launch) -> None:
     with pytest.raises(LspError):
         proc.request("test/crash", {}, timeout=5)
     assert wait_for(lambda: "boom" in proc.stderr_text())
+    # stderr and the end of the process are separate events: the exit code is there only when the process has ended
+    assert wait_for(lambda: proc.exit_code is not None)
     text = proc.describe_failure()
     assert "exit code: 7" in text
     assert "boom" in text

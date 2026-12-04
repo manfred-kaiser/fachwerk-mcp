@@ -1,8 +1,8 @@
 # fachwerk-mcp
 
-MCP server for Python projects, written in Python. Coding agents can only write code that has
-been checked: every edit passes syntax, structure, black, isort, ruff and mypy in the same call,
-and a failed check writes nothing.
+MCP server for Python projects, written in Python. Every edit of a coding agent is checked
+before it is written: syntax, structure, ruff rules and insecure patterns can block it, ty adds
+advice, and a blocked edit writes nothing. ty is set up in the project by the user.
 
 ```console
 $ fachwerk-mcp print-config opencode     # or claude-code, codex, cursor, vscode, zed
@@ -17,6 +17,9 @@ Requires Python 3.12+. MIT licensed.
 quickstart
 write-gate
 gate
+security-checks
+ty-setup
+why-ruff-and-ty
 python
 tools
 projects

@@ -18,7 +18,7 @@ import contextlib
 from typing import TYPE_CHECKING, Any
 
 from fachwerk_mcp.lsp import policy
-from fachwerk_mcp.lsp.client import LspUnavailableError
+from fachwerk_mcp.lsp.client import Cause, LspUnavailableError
 from fachwerk_mcp.lsp.models import (
     Answer,
     CallTree,
@@ -79,10 +79,12 @@ class Operations:
                     continue
                 break
         self.client.settle()
+        degraded = error.degraded or self.client.degraded
         return Answer(
             empty,
             error.text(),
-            degraded=error.degraded or self.client.degraded,
+            degraded=degraded,
+            cause=str(Cause.SWITCHED_OFF if degraded else error.cause),
         )
 
     def _need(self, provider: str, what: str, method: str = "") -> None:
@@ -415,17 +417,22 @@ class Operations:
         text: str | None = None,
         *,
         overlay: Mapping[str, str] | None = None,
+        seconds: float | None = None,
     ) -> Answer[list[Diagnostic]]:
         """Return the diagnostics of a candidate text (default: the file on disk) as the server sees it.
 
         `overlay` are more candidate texts (a batch of changes over several files) that are open on the server for the time of the check.
+        `seconds` is a hard limit for the answer (without it the first answer after a start gets more time).
         """
 
         def action() -> list[Diagnostic]:
             body = self._body(rel, text)
             with self.client.document(rel, body, overlay) as uri:
                 conv = self.client.converter({**(overlay or {}), rel: body})
-                return conv.diagnostics(self.client.diagnostics_of(uri), rel)
+                return conv.diagnostics(
+                    self.client.diagnostics_of(uri, seconds, hard=seconds is not None),
+                    rel,
+                )
 
         return self._run(action, [])
 

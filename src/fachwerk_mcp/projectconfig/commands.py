@@ -1,8 +1,7 @@
 # Copyright 2026 The Fachwerk authors. Released under the MIT license.
-"""The command line side of the settings: `fachwerk-mcp config list|show|approve|reject` and `fachwerk-mcp gate show|set`.
+"""The command line side of the settings: `fachwerk-mcp config list|show|approve|reject` and `fachwerk-mcp gate show|versions|accept-versions`.
 
-This is where the user decides what the model only proposed, for a client that cannot show a question, and where the user chooses how the write gate checks (also the answer
-to the first-use question for such a client). The functions take the streams and the prompt as parameters so that they can be tested; `fachwerk_mcp.cli` passes the real ones.
+This is where the user decides what the model only proposed, for a client that cannot show a question, and where the user looks at how the write gate checks. The functions take the streams and the prompt as parameters so that they can be tested; `fachwerk_mcp.cli` passes the real ones.
 There is deliberately nothing here a model could reach through a tool: the proposals and the settings are in the state and configuration folders, which the sandbox hides.
 """
 
@@ -13,13 +12,19 @@ import sys
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, TextIO
 
-from fachwerk_mcp.code.chain import CHAIN_TOOLS
-from fachwerk_mcp.code.project_settings import GateSettings
-from fachwerk_mcp.projectconfig import first_use, keys, proposals, service, store
+from fachwerk_mcp.code import light
+from fachwerk_mcp.code.project_settings import GATE_PROFILE, GateSettings
+from fachwerk_mcp.projectconfig import (
+    keys,
+    proposals,
+    service,
+    store,
+    tool_versions,
+)
 
 if TYPE_CHECKING:
     import argparse
-    from collections.abc import Callable, Sequence
+    from collections.abc import Callable
 
     from fachwerk_mcp.storage.dirs import Dirs
 
@@ -132,7 +137,7 @@ def config_reject(config: service.ConfigService, ident: str, out: TextIO) -> int
 
 
 def gate_show(dirs: Dirs, root: Path, out: TextIO) -> int:
-    """Print how the write gate checks the project, where each setting comes from, and what the profile means."""
+    """Print how the write gate checks the project: the rules, the target version of the syntax check, what is not checked, and where the settings come from."""
     table = store.gate_table(
         dirs,
         store.project_gate_overrides(dirs, root),
@@ -140,77 +145,40 @@ def gate_show(dirs: Dirs, root: Path, out: TextIO) -> int:
     gate = GateSettings.from_table(table)
     sources = store.gate_sources(dirs, root)
     out.write(f"Project: {root}\n")
-    state = (
-        "chosen by the user"
-        if gate.chosen
-        else "the default, not confirmed by the user yet"
-    )
-    out.write(
-        f"Profile: {gate.profile} ({state}; {sources.get('profile', 'default')})\n",
-    )
-    out.write(f"Mode: {gate.mode} ({sources.get('mode', 'default')})\n")
+    out.write(f"Profile: {GATE_PROFILE} (the only profile)\n")
     out.write(
         f"A tool that cannot run: {gate.missing_tool} ({sources.get('missing_tool', 'default')})\n",
     )
-    if gate.profile == "custom":
-        out.writelines(
-            f"  {tool}: {gate.chain.get(tool, 'project (not named)')}\n"
-            for tool in CHAIN_TOOLS
-        )
-    facts = first_use.gather_facts(root, table)
-    out.writelines(f"Difference: {line}\n" for line in facts.differences)
-    out.writelines(
-        f"Named by the project, not run by the gate: {name} ({where})\n"
-        for name, where in facts.unsupported
-    )
-    out.write(
-        (
-            "With this profile: " + first_use.RECOMMENDED_NOTICE
-            if gate.profile == "recommended"
-            else "With this profile: " + first_use.PROJECT_NOTICE
-        )
-        + "\n",
-    )
-    out.write(first_use.TESTED_STATEMENT + "\n")
+    out.writelines(f"Problem: {problem}\n" for problem in gate.problems)
+    out.writelines(line + "\n" for line in light.describe(root))
+    return gate_versions(dirs, root, out, short=True)
+
+
+def gate_versions(dirs: Dirs, root: Path, out: TextIO, *, short: bool = False) -> int:
+    """Print the version of the checking tool recorded for the project, the one the gate runs with now, and the difference (with what it means unless `short`)."""
+    found = tool_versions.status(dirs, root)
+    out.writelines(line + "\n" for line in found.lines(root))
+    if found.changed and not short:
+        out.write(tool_versions.MEANING + "\n")
     return OK
 
 
-def parse_tool_choices(items: Sequence[str]) -> dict[str, str]:
-    """Return the `--tool NAME=choice` options as a table (`ValueError` for a malformed one)."""
-    chain: dict[str, str] = {}
-    for item in items:
-        name, separator, choice = item.partition("=")
-        if not separator or not name or not choice:
-            msg = f"--tool wants NAME=off|project|recommended, not {item!r}"
-            raise ValueError(msg)
-        chain[name.strip()] = choice.strip()
-    return chain
-
-
-def gate_set(
-    config: service.ConfigService,
-    root: Path,
-    profile: str,
-    tools: Sequence[str],
-    out: TextIO,
-) -> int:
-    """Store the user's choice of the gate profile (and the per-tool choices for `custom`) for the project."""
-    try:
-        done = first_use.choose(
-            config,
-            root,
-            profile,
-            parse_tool_choices(tools),
-            via=service.CLI,
-            by=whoami(),
-        )
-    except (first_use.GateChoiceError, ValueError, OSError) as error:
-        out.write(f"error: {error}\n")
-        return USAGE
-    out.writelines(f"set: {line}\n" for line in done)
-    out.write(
-        "Confirmed: the write gate reads this at the next call; no restart is needed.\n",
+def gate_accept_versions(dirs: Dirs, root: Path, out: TextIO) -> int:
+    """Record the versions the gate runs with now as accepted by the user (audited); the warning about them stops."""
+    before = tool_versions.read(dirs, root)
+    done, changed = tool_versions.record(
+        dirs, root, tool_versions.ACCEPTED, by=whoami(), via=service.CLI
     )
+    if changed:
+        out.writelines(f"accepted: {d.line().removeprefix('- ')}\n" for d in changed)
+    elif before is None:
+        out.write("Nothing was recorded for this project before.\n")
+    else:
+        out.write(
+            "The versions were already the recorded ones; the time of the record is renewed.\n"
+        )
+    out.write(f"Recorded: {tool_versions.describe(done.versions)}\n")
+    out.write("The warning stops at once, also in a running server.\n")
     return OK
 
 
@@ -240,23 +208,19 @@ def add_parsers(add_parser: Callable[..., argparse.ArgumentParser]) -> None:
             step.add_argument("--yes", action="store_true", help="apply without asking")
     gate = add_parser(
         "gate",
-        help="how the write gate checks a project: show what is active, set recommended, project or custom",
+        help="how the write gate checks a project: show what is active, show and accept the version of its checking tool",
     )
     gate_steps = gate.add_subparsers(dest="action", required=True)
     shown = gate_steps.add_parser("show", help="what is active and why")
-    chosen = gate_steps.add_parser(
-        "set",
-        help="choose the profile: recommended (our chain, our settings), project (the tools your project names), custom (per tool)",
+    versions = gate_steps.add_parser(
+        "versions",
+        help="the version of the checking tool recorded for the project and the one that runs now",
     )
-    chosen.add_argument("profile", choices=("recommended", "project", "custom"))
-    chosen.add_argument(
-        "--tool",
-        action="append",
-        default=[],
-        metavar="NAME=CHOICE",
-        help="with custom: off, project or recommended for one tool (repeatable), for example bandit=off",
+    accepted = gate_steps.add_parser(
+        "accept-versions",
+        help="accept the version of the checking tool that runs now (the warning about a changed version stops)",
     )
-    for step in (shown, chosen):
+    for step in (shown, versions, accepted):
         step.add_argument(
             "--project",
             type=Path,
@@ -286,7 +250,7 @@ def run_config(dirs: Dirs, args: argparse.Namespace) -> int:
 
 
 def run_gate(dirs: Dirs, args: argparse.Namespace) -> int:
-    """Run `gate show|set` for the project folder given with `--project` (default: the working directory)."""
+    """Run `gate show|versions|accept-versions` for the project folder given with `--project` (default: the working directory)."""
     try:
         root = project_root(args.project)
     except FileNotFoundError as error:
@@ -294,10 +258,6 @@ def run_gate(dirs: Dirs, args: argparse.Namespace) -> int:
         return USAGE
     if args.action == "show":
         return gate_show(dirs, root, sys.stdout)
-    return gate_set(
-        service.ConfigService(dirs),
-        root,
-        args.profile,
-        args.tool,
-        sys.stdout,
-    )
+    if args.action == "versions":
+        return gate_versions(dirs, root, sys.stdout)
+    return gate_accept_versions(dirs, root, sys.stdout)

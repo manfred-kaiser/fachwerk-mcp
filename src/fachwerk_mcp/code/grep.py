@@ -8,6 +8,7 @@ The module works on texts and index records; it needs nothing from the toolbox.
 from __future__ import annotations
 
 import fnmatch
+import functools
 import io
 import re
 import tokenize
@@ -55,10 +56,48 @@ def split_globs(text: str) -> list[str]:
     return [part for part in re.split(r"\s*,\s*", text.strip()) if part]
 
 
+@functools.lru_cache(maxsize=256)
+def _path_glob(pattern: str) -> re.Pattern[str]:
+    """Return the regular expression of a glob for a relative POSIX path: `*` and `?` stay within one folder, `**/` stands for any number of folders (also none), `[...]` is a character class."""
+    pattern = pattern.removeprefix("./")
+    out: list[str] = []
+    index = 0
+    while index < len(pattern):
+        char = pattern[index]
+        if pattern.startswith("**/", index):
+            out.append("(?:.*/)?")
+            index += 3
+        elif pattern.startswith("**", index):
+            out.append(".*")
+            index += 2
+        elif char == "*":
+            out.append("[^/]*")
+            index += 1
+        elif char == "?":
+            out.append("[^/]")
+            index += 1
+        elif char == "[" and (close := pattern.find("]", index + 2)) > 0:
+            body = pattern[index + 1 : close]
+            body = "^" + body[1:] if body.startswith("!") else body
+            out.append(f"[{body.replace(chr(92), chr(92) * 2)}]")
+            index = close + 1
+        else:
+            out.append(re.escape(char))
+            index += 1
+    return re.compile("".join(out), re.DOTALL)
+
+
 def glob_matches(rel: str, patterns: list[str]) -> bool:
-    """Tell whether a file matches one of the patterns by its name or by its path."""
+    """Tell whether a file matches one of the patterns: a pattern with a slash (`docs/*.md`, `**/test_*.py`) is matched against the whole relative path, one without (`*.py`) against the file name."""
     name = rel.rsplit("/", 1)[-1]
-    return any(fnmatch.fnmatch(name, p) or fnmatch.fnmatch(rel, p) for p in patterns)
+    return any(
+        (
+            _path_glob(p).fullmatch(rel) is not None
+            if "/" in p
+            else fnmatch.fnmatch(name, p)
+        )
+        for p in patterns
+    )
 
 
 def non_code_spans(text: str) -> dict[int, list[tuple[int, int]]]:

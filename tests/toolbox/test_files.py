@@ -61,7 +61,6 @@ def test_the_git_folder_is_closed_to_the_tools(files: FileAccess) -> None:
         files.rel(".git/config")
     with pytest.raises(ToolError, match="reserved"):
         files.rel("blog/.git/x")
-    assert ".git" not in [name for name, _ in files.list_dir(".")]
 
 
 def test_a_link_is_not_followed(files: FileAccess, tmp_path: Path) -> None:
@@ -73,10 +72,9 @@ def test_a_link_is_not_followed(files: FileAccess, tmp_path: Path) -> None:
         files.rel("link.txt")
     with pytest.raises(ToolError, match="links"):
         files.rel("dirlink/outside.txt")
-    names = [name for name, _ in files.list_dir(".")]
-    assert "link.txt" not in names
-    assert "dirlink" not in names
-    assert "link.txt" not in files.walk(".", "*")
+    walked = files.walk(".", "*")
+    assert "link.txt" not in walked
+    assert not any(name.startswith("dirlink") for name in walked)
 
 
 def test_listing_and_walking(files: FileAccess) -> None:
@@ -84,11 +82,6 @@ def test_listing_and_walking(files: FileAccess) -> None:
     (files.root / "blog" / "__pycache__" / "x.pyc").write_text("", encoding="utf-8")
     (files.root / ".hidden").mkdir()
     (files.root / ".hidden" / "a.py").write_text("", encoding="utf-8")
-    assert files.list_dir(".") == [
-        (".hidden", True),
-        ("blog", True),
-        ("notes.txt", False),
-    ]
     assert files.walk(".", "*.py") == ["blog/models.py"]
     assert files.walk(".", "*.txt") == ["notes.txt"]
     assert files.walk("blog/models.py", "*.txt") == ["blog/models.py"]

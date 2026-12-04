@@ -28,13 +28,16 @@ if TYPE_CHECKING:
     from fachwerk_mcp.storage.dirs import Dirs
 
 INSTRUCTIONS = (
-    "Tools for Python projects. Start with code_project_overview. "
-    "Search and read symbols (code_find_symbol, code_read_symbol, code_grep) instead of whole files. "
-    "Change code through the symbol tools and code_apply_changes (several changes, all or nothing); read the report after every change and fix what it names. "
-    "Run tests with code_run_tests. "
-    "Tool texts and messages name tools without the prefix code_. "
-    "Every tool takes an optional `project` (folder name or absolute path). "
-    "fachwerk_info is the manual, server_info shows what is degraded."
+    "For every change to a Python file in a project this server serves, you must use the code_* write tools "
+    "(code_edit_file, code_replace_symbol, code_apply_changes, code_rename_symbol, ...). "
+    "Do not change Python files with other tools: not with an editor or write tool of the client, not with shell redirects, sed, heredocs or scripts. "
+    "These tools check every change before it is written; a change made another way is not checked. "
+    "They change only .py and .pyi files; change other files with the tools of your client. "
+    "Read with code_project_overview, code_find_symbol, code_read_symbol and code_grep instead of whole files. "
+    "Fix findings first; ignore one only if it cannot be fixed or the line already has a `# type: ignore`. "
+    "If the server reports it is not usable (see setup_status), say so to the user and help with the setup (fachwerk_info, topic setup); do not silently fall back to other tools. "
+    "Exception: files that are not Python. "
+    "Every tool takes an optional `project`."
 )
 
 

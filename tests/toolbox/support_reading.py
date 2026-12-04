@@ -75,8 +75,10 @@ class ReadingBox(OverviewTools, ReferenceTools, SearchTools, ToolboxSurface):
     def _target_places(
         self,
         target: RefTarget,
+        seconds: float | None = None,
     ) -> tuple[list[Place], bool, dict[str, str]]:
         """Return the places of a definition the way the rename module does: its definitions in the class family and the uses the syntax assigns to it."""
+        del seconds  # the double always scans everything
         return target_places(self.files, self.index, target, self._family(target))
 
 

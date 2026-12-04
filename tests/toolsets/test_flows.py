@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 import pytest
 from mcp.client import Client
 
+from fachwerk_mcp.code import timing
 from tests.toolsets.support import (
     BAD_NET,
     NEW_NET,
@@ -42,10 +43,10 @@ async def test_read_then_edit_then_check(dirs: Dirs, shop: Path) -> None:
         failed, text = await replace_net(client, NEW_NET)
         assert not failed, text
         assert "shop/pricing.py written" in text
-        assert "formatted: yes" in text
+        assert "Checks: syntax ok" in text
         failed, text = await call(client, "code_check", path="shop/pricing.py")
         assert not failed
-        assert "lint: 0 open" in text
+        assert "universal lint: 0 new findings" in text
         # nothing of the server's own (caches, state) lies in the project
         assert files_of(shop) == before
         failed, text = await call(client, "code_run_tests")
@@ -95,7 +96,7 @@ async def test_a_tool_error_comes_back_as_an_error_result(
     async with Client(make_server(dirs, shop)) as client:
         failed, text = await call(client, "code_read_symbol", symbol="no_such_thing")
         also_failed, _ = await call(client, "code_read_symbol", symbol=5)
-        _, status = await call(client, "code_git_status")
+        _, status = await call(client, "code_check_changed")
     assert failed
     assert "No definition named no_such_thing" in text
     assert "Traceback" not in text
@@ -116,7 +117,7 @@ async def test_paths_outside_the_project_are_refused(
             await call(
                 client, "code_write_file", path="../escape.py", content="x = 1\n"
             ),
-            await call(client, "code_list_files", path="../.."),
+            await call(client, "code_outline", path="../.."),
             await call(client, "code_read_file", path=".git/config"),
             await call(client, "code_project_overview", project="/etc"),
         ]
@@ -148,13 +149,13 @@ async def test_secrets_are_never_returned(dirs: Dirs, shop: Path) -> None:
             await call(client, "code_grep", pattern="SECRET_TOKEN", glob="*"),
             await call(client, "code_grep", pattern="hunter2", glob="*"),
             await call(client, "code_find_strings", pattern="SECRET"),
-            await call(client, "code_list_files", path=".", depth=2),
+            await call(client, "code_outline", path="."),
             await call(client, "code_read_file", path="keys/deploy.pem"),
             await call(
                 client, "code_edit_file", path=".env", old_string="1", new_string="2"
             ),
             await call(client, "code_write_file", path=".env", content="x"),
-            await call(client, "code_run_command", command="cat .env"),
+            await call(client, "code_run_tests"),
             await call(client, "server_info"),
             await call(client, "fachwerk_info", topic="start"),
         ]
@@ -233,3 +234,60 @@ async def test_a_change_from_outside_is_seen_by_the_next_call(
         failed, text = await call(client, "code_find_symbol", name="refund")
         assert not failed
         assert "refund" in text
+
+
+@pytest.mark.anyio
+async def test_a_write_names_the_time_of_its_steps_and_the_log_keeps_them(
+    dirs: Dirs, shop: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(timing, "LINE_SECONDS", 0.0)
+    monkeypatch.setattr(timing, "SHOWN_SECONDS", 0.0)
+    async with Client(make_server(dirs, shop)) as client:
+        failed, text = await replace_net(client, NEW_NET)
+        assert not failed, text
+        changes = json.dumps(
+            [
+                {
+                    "tool": "replace_in_symbol",
+                    "path": "shop/pricing.py",
+                    "symbol": "vat",
+                    "old_string": "Return the VAT part.",
+                    "new_string": "Return the tax part.",
+                }
+            ]
+        )
+        failed_batch, batch = await call(client, "code_apply_changes", changes=changes)
+        assert not failed_batch, batch
+    lines = text.splitlines()
+    assert lines[0] == "shop/pricing.py written."
+    assert lines[1].startswith("Checks:")
+    assert lines[2].startswith("Time: ")
+    assert batch.splitlines()[-1].startswith("Time: ")
+    rows = [
+        json.loads(row)
+        for row in (dirs.state / "mcp-calls.jsonl")
+        .read_text(encoding="utf-8")
+        .splitlines()
+    ]
+    assert "rest" in rows[0]["steps"]
+
+
+@pytest.mark.anyio
+async def test_apply_changes_takes_a_list_and_explains_a_wrong_value(
+    dirs: Dirs, shop: Path
+) -> None:
+    change = {
+        "tool": "replace_symbol",
+        "path": "shop/pricing.py",
+        "symbol": "net",
+        "new_source": NEW_NET,
+    }
+    async with Client(make_server(dirs, shop)) as client:
+        failed, text = await call(client, "code_apply_changes", changes=[change])
+        assert not failed, text
+        wrong_values: list[object] = [5, {"tool": "x"}, "not json", []]
+        for wrong in wrong_values:
+            failed, text = await call(client, "code_apply_changes", changes=wrong)
+            assert failed
+            assert "validation error" not in text
+            assert '"tool": "replace_symbol"' in text

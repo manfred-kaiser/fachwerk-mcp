@@ -18,7 +18,7 @@ import pytest
 
 from fachwerk_mcp.lsp import config as lsp_config
 from fachwerk_mcp.lsp.freshness import DiskChanges
-from tests.lsp.support import git, real_hub, wait_for
+from tests.lsp.support import git, real_hub, ty_program, wait_for
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -26,7 +26,7 @@ if TYPE_CHECKING:
     from fachwerk_mcp.lsp.hub import LspHub
     from fachwerk_mcp.lsp.models import Diagnostic
 
-HAVE_TY = lsp_config.bundled("ty") is not None
+HAVE_TY = ty_program() is not None
 HAVE_RUFF = lsp_config.bundled("ruff") is not None
 needs_ty = pytest.mark.skipif(
     not HAVE_TY, reason="ty is not installed next to the interpreter or on PATH"

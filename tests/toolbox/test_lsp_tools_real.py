@@ -10,8 +10,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from fachwerk_mcp.lsp import config as lsp_config
-from tests.lsp.support import real_hub
+from tests.lsp.support import real_hub, ty_program
 from tests.toolbox.support_lsp import make_box
 
 if TYPE_CHECKING:
@@ -21,7 +20,7 @@ if TYPE_CHECKING:
     from tests.toolbox.support_lsp import LspBox
 
 needs_ty = pytest.mark.skipif(
-    lsp_config.bundled("ty") is None,
+    ty_program() is None,
     reason="ty is not installed next to the interpreter or on PATH",
 )
 # non-ASCII text before the names: the columns of the answers must still be columns of characters

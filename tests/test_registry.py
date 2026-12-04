@@ -71,6 +71,17 @@ def test_unknown_and_foreign_paths_are_refused(
         registry.resolve(str(tmp_path))
 
 
+def test_the_refusal_names_the_allowed_roots_and_the_way_to_add_one(
+    dirs: Dirs, project: Path, tmp_path: Path
+) -> None:
+    with pytest.raises(ProjectError) as caught:
+        _registry(dirs, project).resolve(str(tmp_path))
+    text = str(caught.value)
+    assert f"allowed projects: {project.resolve()}" in text
+    assert "--root <path> (repeatable)" in text
+    assert "start your client in the project folder" in text
+
+
 def test_a_token_narrows_the_allow_list(
     dirs: Dirs, project: Path, tmp_path: Path
 ) -> None:

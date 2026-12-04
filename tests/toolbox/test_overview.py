@@ -1,5 +1,5 @@
 # Copyright 2026 The Fachwerk authors. Released under the MIT license.
-"""The orientation tools: `project_overview`, `list_files`, `outline`, `find_symbol`, `read_symbol` and the follow-up text of the write tools."""
+"""The orientation tools: `project_overview`, `outline`, `find_symbol`, `read_symbol` and the follow-up text of the write tools."""
 
 # pylint: disable=protected-access  # the follow-up helpers are tested directly
 
@@ -98,6 +98,15 @@ def test_dynamic_dependencies_are_counted_from_their_files(sample: ReadingBox) -
         encoding="utf-8",
     )
     assert "p 1, 2 dependencies\n" in sample.project_overview()
+    (root / "pyproject.toml").write_text(
+        "[project]\nname = 'p'\ndynamic = ['version', 'dependencies']\n"
+        "[tool.hatch.metadata.hooks.requirements_txt]\nfiles = ['requirements.in']\n",
+        encoding="utf-8",
+    )
+    assert (
+        "pyproject: p (version dynamic), 3 dependencies (dynamic from requirements.in)"
+        in sample.project_overview()
+    )
 
 
 def test_test_files_are_counted_by_name_and_the_rest_is_named(
@@ -149,65 +158,6 @@ def test_style_summary_reads_the_tool_tables() -> None:
 def test_listing_marks_what_is_left_out() -> None:
     assert listing(["a", "b"], 3) == "a, b"
     assert listing(["a", "b", "c"], 2) == "a, b ..."
-
-
-# -- list_files
-def test_list_files_goes_deeper_and_finds_files_by_name(sample: ReadingBox) -> None:
-    write_files(
-        sample.root,
-        {"a/b/c.py": "X = 1\n", "a/d.py": "X = 1\n", "a/notes.txt": "X = 1\n"},
-    )
-    flat = sample.list_files(".")
-    assert "a/" in flat
-    assert "a/d.py" not in flat
-    everything = sample.list_files(".", depth=0)
-    for name in ("a/b/c.py", "a/d.py", "a/notes.txt", "sample.py"):
-        assert name in everything
-    shallow = sample.list_files(".", depth=2)
-    assert "a/d.py" in shallow
-    assert "a/b/ (+1 files)" in shallow
-    assert "a/b/c.py" not in shallow
-    by_name = sample.list_files(".", pattern="*.py")
-    assert "a/b/c.py" in by_name
-    assert "notes.txt" not in by_name
-    assert "No files in a matching *.md." in sample.list_files("a", pattern="*.md")
-    assert sample.list_files("a", pattern="nothing*").startswith("No files in a")
-
-
-def test_list_files_refuses_a_file_and_hides_hidden_and_secret_files(
-    sample: ReadingBox,
-) -> None:
-    write_files(sample.root, {".env": "KEY=1\n", ".hidden/x.py": "X = 1\n"})
-    assert sample.list_files("sample.py") == "sample.py is not a folder."
-    assert ".env" not in sample.list_files(".")
-    assert ".env" not in sample.list_files(".", depth=0)
-    with pytest.raises(ToolError):
-        sample.list_files("../")
-
-
-def test_list_files_leaves_out_what_git_ignores(sample: ReadingBox) -> None:
-    write_files(
-        sample.root,
-        {"build_out/x.py": "X = 1\n", "run.log": "x\n", "kept/y.py": "X = 1\n"},
-    )
-    sample.repository = True
-    sample.ignored = ("build_out", "*.log")
-    flat = sample.list_files(".")
-    assert "kept/" in flat
-    assert "build_out" not in flat
-    assert "run.log" not in flat
-    assert "build_out" not in sample.list_files(".", depth=0)
-    sample.repository = False
-    assert "build_out/" in sample.list_files(".")
-
-
-def test_a_long_listing_is_cut_and_says_how_to_go_on(sample: ReadingBox) -> None:
-    write_files(sample.root, {f"many/file_{n:03d}.txt": "x\n" for n in range(200)})
-    text = sample.list_files("many", depth=0, max_chars=1000)
-    assert len(text) <= 1100
-    assert "[152 more of 200; give a narrower path, pattern or max_chars]" in text
-    flat = sample.list_files("many", max_chars=1000)
-    assert "[Output shortened, " in flat
 
 
 # -- outline

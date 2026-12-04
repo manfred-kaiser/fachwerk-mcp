@@ -29,6 +29,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from fachwerk_mcp.code import clean_env
 from fachwerk_mcp.lsp import framing, policy
 
 if TYPE_CHECKING:
@@ -42,7 +43,6 @@ ENV_KEEP = (
     "LC_CTYPE",
     "TMPDIR",
     "XDG_CACHE_HOME",
-    "VIRTUAL_ENV",
     "PYTHONPATH",
     "SYSTEMROOT",
 )
@@ -165,6 +165,12 @@ class LspProcess:
     def filtered_env(extra: Mapping[str, str] | None = None) -> dict[str, str]:
         """Return a small environment: only whitelisted variables of this process plus `extra`."""
         env = {k: v for k, v in os.environ.items() if k in ENV_KEEP}
+        if "PYTHONPATH" in env:
+            rest = clean_env.strip_server_paths(env["PYTHONPATH"])
+            if rest:
+                env["PYTHONPATH"] = rest
+            else:
+                del env["PYTHONPATH"]
         env.update(extra or {})
         return env
 

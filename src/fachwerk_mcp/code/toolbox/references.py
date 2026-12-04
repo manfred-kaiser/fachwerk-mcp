@@ -143,7 +143,7 @@ class ReferenceTools(ToolboxSurface):
         return family
 
     def find_references(self, name: str, path: str = "", max_chars: int = 0) -> str:
-        """Find the uses of a definition (name, `Class.method`, `path.py:name`), assigned to it through imports, `self` and the class family; each hit shows the surrounding definition and the line. Uncertain hits (receiver unknown) are listed apart.
+        """Find the uses of a definition (name, `Class.method`, `path.py:name`), assigned to it through imports, `self` and the class family; each hit shows the surrounding definition and the line. Hits whose receiver is not proven (the index does not use declared types) are listed apart.
 
         `path` narrows the search to a file or folder.
         """

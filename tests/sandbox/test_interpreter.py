@@ -126,51 +126,43 @@ class EnvironmentTests(HomeCase):
 
 
 class GateTests(HomeCase):
-    """The question about paths outside knows the interpreter and the `PATH` of the command."""
+    """The check of paths outside knows the interpreter and the `PATH` of the command."""
 
     def gate(
         self, python: str, environ: dict[str, str] | None = None
     ) -> access.OutsideGate:
-        """Return a gate for the project that asks nothing (every question is refused)."""
-        return access.OutsideGate(self.spec(), None, python=python, environ=environ)
+        """Return a gate for the project."""
+        return access.OutsideGate(self.spec(), python=python, environ=environ)
 
     def test_the_gate_looks_on_the_path_of_the_command_not_on_the_one_of_the_server(
         self,
     ) -> None:
-        """`python` is found in the virtual environment of the project and needs no question."""
+        """`python` is found in the virtual environment of the project and is not refused."""
         python = uv_layout(self.home, self.work)
         gate = self.gate(python, {"PATH": "/usr/bin:/bin"})
         assert gate.search_path is not None
         assert gate.search_path.startswith(str(Path(python).parent))
-        assert gate.check("python --version") == ("", [])
+        assert gate.check("python --version") == ""
 
-    def test_a_program_that_only_the_command_path_names_is_asked_about(self) -> None:
-        """A program below the hidden home folder that is on the `PATH` of the command is found by its bare name."""
-        asked: list[str] = []
-
-        def ask(outside: access.Outside, _command: str) -> str:
-            asked.append(outside.shown)
-            return "once"
-
-        gate = access.OutsideGate(
-            self.spec(),
-            ask,
-            environ={"PATH": f"{self.tools / 'bin'}:/usr/bin"},
-        )
-        _, granted = gate.check("tool")
-        assert asked == ["tool"]
-        assert self.tools in granted
-
-    def test_an_interpreter_that_cannot_be_shown_is_refused_before_a_question(
+    def test_a_program_that_only_the_command_path_names_is_found_and_refused(
         self,
     ) -> None:
-        """An interpreter in a secret place is refused with the reason, nobody is asked."""
-        python = str(program(self.home / ".ssh" / "bin" / "python", "#!/bin/sh\n"))
-        text, granted = self.gate(python, {"PATH": "/usr/bin"}).check(
-            "python --version"
+        """A program below the hidden home folder that is on the `PATH` of the command is found by its bare name and refused as outside the sandbox."""
+        gate = access.OutsideGate(
+            self.spec(),
+            environ={"PATH": f"{self.tools / 'bin'}:/usr/bin"},
         )
+        text = gate.check("tool")
+        assert "tools/bin/tool" in text
+        assert "outside the sandbox" in text
+
+    def test_an_interpreter_that_cannot_be_shown_is_refused(
+        self,
+    ) -> None:
+        """An interpreter in a secret place is refused with the reason."""
+        python = str(program(self.home / ".ssh" / "bin" / "python", "#!/bin/sh\n"))
+        text = self.gate(python, {"PATH": "/usr/bin"}).check("python --version")
         assert "not possible" in text
-        assert not granted
 
 
 class RefusalTests(HomeCase):

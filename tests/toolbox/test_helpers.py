@@ -22,7 +22,6 @@ from fachwerk_mcp.code.toolbox.helpers import (
     content_hash,
     file_hash,
     file_signature,
-    format_changes,
     intended_heads,
     is_test_path,
     load_changes,
@@ -94,35 +93,6 @@ def test_a_text_that_differs_only_in_layout_is_named_as_such() -> None:
     assert "Similar lines" in missing_text_hint(
         "value = compute(1)\n", "value = compute(2)"
     )
-
-
-def test_only_the_lines_the_gate_changed_are_named() -> None:
-    submitted = "def f(a,b):\n    return a+b\n\nVALUE = 1\n"
-    final = "def f(a, b):\n    return a + b\n\nVALUE = 1\n"
-    assert (
-        format_changes(submitted, final)
-        == "Line 1: def f(a,b): -> def f(a, b):\nLine 2: return a+b -> return a + b"
-    )
-    assert format_changes(final, final) == ""
-
-
-def test_format_changes_counts_what_it_does_not_show() -> None:
-    many = format_changes(
-        "".join(f"a{i}=1\n" for i in range(12)),
-        "".join(f"a{i} = 1\n" for i in range(12)),
-    )
-    assert "(+4 more changes)" in many
-    assert len(many.splitlines()) == 9
-
-
-def test_indentation_is_no_change_and_removed_lines_say_so() -> None:
-    assert format_changes("x = [\n  start\n]\n", "x = [\n    start\n]\n") == ""
-    assert (
-        format_changes("a = 1\n\n\nb = 2\n", "a = 1\n\nb = 2\n")
-        == "Line 3: blank line removed"
-    )
-    assert "inserted: b = 2" in format_changes("a = 1\n", "a = 1\nb = 2\n")
-    assert "blank line inserted" in format_changes("a = 1\nb = 2\n", "a = 1\n\nb = 2\n")
 
 
 # -- tolerant matching
@@ -313,6 +283,44 @@ def test_a_broken_pyproject_is_ignored_by_the_test_command(tmp_path: Path) -> No
     assert helpers.test_command(tmp_path) == ""
     (tmp_path / "pytest.ini").write_text("[pytest]\n")
     assert helpers.test_command(tmp_path) == "pytest"
+
+
+@pytest.mark.parametrize(
+    ("name", "text"),
+    [
+        ("pytest.ini", "[pytest]\n"),
+        ("setup.cfg", "[tool:pytest]\naddopts = -q\n"),
+        ("tox.ini", "[tox]\n\n[pytest]\naddopts = -q\n"),
+        ("pyproject.toml", "[tool.pytest]\n"),
+        ("pyproject.toml", "[tool.pytest.ini_options]\n"),
+    ],
+)
+def test_pytest_is_detected_from_each_place_it_is_configured(
+    tmp_path: Path, name: str, text: str
+) -> None:
+    (tmp_path / name).write_text(text)
+    assert helpers.test_command(tmp_path) == "pytest"
+    assert not helpers.test_command_is_guessed(tmp_path)
+
+
+def test_other_sections_of_setup_cfg_and_tox_ini_do_not_name_pytest(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "setup.cfg").write_text("[metadata]\nname = x\n")
+    (tmp_path / "tox.ini").write_text("[tox]\nenvlist = py\n")
+    assert helpers.test_command(tmp_path) == ""
+
+
+@pytest.mark.parametrize("folder", ["tests", "test"])
+def test_a_test_folder_alone_gives_a_guessed_command(
+    tmp_path: Path, folder: str
+) -> None:
+    (tmp_path / folder).mkdir()
+    assert helpers.test_command(tmp_path) == "python -m pytest"
+    assert helpers.test_command_is_guessed(tmp_path)
+    (tmp_path / "manage.py").write_text("")
+    assert helpers.test_command(tmp_path) == "python manage.py test"
+    assert not helpers.test_command_is_guessed(tmp_path)
 
 
 # -- the list `changes`

@@ -14,7 +14,7 @@ import ast
 import re
 from typing import TYPE_CHECKING
 
-from fachwerk_mcp.code.adapter_base import PYTHON_SUFFIXES
+from fachwerk_mcp.code.findings import PYTHON_SUFFIXES
 from fachwerk_mcp.code.grep import (
     FileHits,
     find_hits,
@@ -30,7 +30,6 @@ from fachwerk_mcp.code.toolbox.constants import (
     MAX_NAMES,
     NOISY_FILE,
     NOISY_LINES,
-    READ_LINES,
 )
 from fachwerk_mcp.code.toolbox.git_tools import GIT_FAILED
 from fachwerk_mcp.code.toolbox.helpers import (
@@ -38,6 +37,7 @@ from fachwerk_mcp.code.toolbox.helpers import (
     clip,
     is_test_path,
     output_limit,
+    read_window,
 )
 from fachwerk_mcp.code.toolbox.surface import ToolboxSurface
 
@@ -103,14 +103,11 @@ class SearchTools(ToolboxSurface):
         found: list[str] = []
         seen: set[str] = set()
         for start in starts:
-            for rel in self.files.walk(
-                start,
-                patterns[0] if len(patterns) == 1 else "*",
-            ):
+            for rel in self.files.walk(start, "*"):
                 if rel in seen or self.files.is_secret(rel):
                     continue
                 seen.add(rel)
-                if len(patterns) > 1 and not glob_matches(rel, patterns):
+                if not glob_matches(rel, patterns):
                     continue
                 if excluded and glob_matches(rel, excluded):
                     continue
@@ -135,7 +132,7 @@ class SearchTools(ToolboxSurface):
     ) -> str:
         """Search with a regular expression; the hits are grouped by the definition they are in, files that git ignores are left out. Several paths with a comma.
 
-        `glob` is a file name pattern such as `*.html` (comma for several); `exclude_glob` leaves files out; `context` is the number of lines before and after a hit (`before` and `after` set them apart); `multiline` lets the pattern span line breaks (`.` matches them too); `only_code` searches only Python code, not comments and strings.
+        `glob` is a file name pattern such as `*.html`, or with a slash a path pattern from the project folder such as `docs/*.md` or `src/**/*.py` (comma for several); `exclude_glob` leaves files out; `context` is the number of lines before and after a hit (`before` and `after` set them apart); `multiline` lets the pattern span line breaks (`.` matches them too); `only_code` searches only Python code, not comments and strings.
         """
         flags = (re.IGNORECASE if ignore_case else 0) | (
             re.MULTILINE | re.DOTALL if multiline else 0
@@ -224,11 +221,7 @@ class SearchTools(ToolboxSurface):
         if offset > len(lines):
             msg = f"{rel} has only {len(lines)} lines; offset {offset} is past the end of the file. Read the last lines with offset=-50."
             raise ToolError(msg)
-        if offset < 0:
-            first = max(len(lines) + offset + 1, 1)
-            limit = limit or -offset
-        else:
-            first, limit = max(offset, 1), limit or READ_LINES
+        first, limit = read_window(len(lines), offset, limit)
         noisy = NOISY_FILE.search(rel) is not None and len(lines) > NOISY_LINES
         if noisy:
             limit = min(limit, NOISY_LINES)

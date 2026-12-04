@@ -1,54 +1,127 @@
 # How the gate checks
 
-This page says which tools check an edit, with whose settings, and who decides that. The steps of the gate and what it catches are described in [Only checked code gets written](write-gate.md).
+This page says which tools check an edit, with whose settings, and who decides that. There is one profile, `light`.
 
-## The chain
+## The checks of a write
 
-An edit passes syntax and structure first. Then the chain of tools runs on the changed file or files: black, isort, ruff, flake8, bandit, pylint and mypy. Only findings that the text
-did not have before block the write. Findings that were already there are counted, not listed.
+1. **Syntax and structure** (the built-in check). The syntax is checked against the lowest Python version of the project: the lower bound of `requires-python` in `pyproject.toml`
+   (`py39` for `>=3.9`), else the Python the server runs with. Syntax newer than that (`match` under 3.9) blocks, and the message names the version and where it comes from.
+2. **ruff** `check --isolated` with the ruff of the server (`python -m ruff`). No configuration file of the project is read, and the environment of the project is not needed.
+   Blocking: `E9,F524,F601,F631,F632,F701,F706,F901,PLE0101`. Advice: `F821,F822,F823,F401,F841,F811,B006,B015,E722`.
+3. **Security rules of ruff** (flake8-bandit) in the same run, in files that are not tests (`tests/`, `test_*.py`, `*_test.py`, `conftest.py`).
+   - Blocking: S102, S202, S301, S302, S306, S307, S313 to S319, S323, S501 to S504, S506 to S509, S602, S604, S605, S701. A `shell=True` call with a literal command is only advice.
+   - Advice: S103 to S108, S113, S308, S310, S311, S324, S608.
+   - `# noqa: S...` or `# nosec` on the line accepts a finding. The message of a blocking rule names the safe alternative and this way out. Details and known gaps: [Security checks of a write](security-checks.md).
+4. **Comparison with the text before.** Only findings the old text did not have block the write (same rule and message, position ignored; every old finding cancels one new one).
+5. **ty** as advice (see below). It never blocks.
 
-## Three profiles
+The text that is written is the text that was submitted. There is no formatter, no automatic fix and no check of the files that use a changed name. The report is one line:
+`Checks: syntax ok; universal lint: 0 new findings (ruff 0.17.6); ty 1.1.0, project: 0 new findings`.
 
-The profile says which settings the chain runs with.
+Not checked: format, import order, style and design rules, type checks beyond the four ty rules, the files that use a changed name.
 
-| Profile | What runs | What you should know |
-|---|---|---|
-| `recommended` (default) | The tools of the chain with the strict policy that ships with the server. Your own rule selections, ignores and skip lists are not used; only what a tool cannot work without (the Python version, the source folders, plugins, stubs) comes from the project. | Results can differ from your own checks: the chain can report things your checks accept, and the other way round. Keep running your own checks too. |
-| `project` | The tools the project names, with the options of its own check commands. | The server can no longer ensure that our strict rules are kept. Only the tools your project names run. |
-| `custom` | Per tool `off`, `project` or `recommended`. | The same as `project` for every tool you do not name. |
+A ruff that cannot run (missing, crashed, timeout) blocks the write and the answer names the reason. `missing_tool = "warn"` in `[code_gate]` turns that into a notice. A change
+over several files (`apply_changes`, `apply_patch`, `replace_in_files`, `rename_symbol`, `move_file`) is checked file by file and written only if every file passes.
 
-Only the recommended chain is tested and measured by us. Other combinations work, but we do not verify them.
+The rule lists are constants of `fachwerk_mcp.code.light`.
 
-A tool that the project names but the gate does not run (a linter outside the chain) is reported by name, not run. A tool of the chain that cannot run is reported and blocks the write;
-the setting `missing_tool = "warn"` turns that into a notice.
+## ty is a requirement
 
-## Who decides
+The server works for a project only when ty is set up there. The user sets it up, the server brings no ty and no default configuration. What is checked:
 
-The profile is the user's decision, not the model's. A model can never propose `code_gate.profile`, `code_gate.chain`, `code_gate.tools`, `missing_tool` or any other setting that makes
-the checks weaker. A model can propose the gate mode (`strict`, `normal`, `off`) like any other setting; the user confirms it (see [Tools](tools.md)).
+1. The ty program is in the environment of the project interpreter (its scripts folder), else on `PATH`.
+2. ty is configured: `ty.toml`, or `[tool.ty]` in `pyproject.toml`.
+3. ty finds the environment of the project: the interpreter is found (`server_info` names it) or the ty configuration names `environment.python`.
+4. The rules for a missing attribute, a missing argument, too many arguments and an import that cannot be resolved are not set to `ignore`. The rules for the attribute of an optional
+   value, a name that is not in a module and a keyword argument that does not exist are reported when they are on and may be off.
 
-### The first-use question
+Without them every tool except `server_info`, `fachwerk_info`, `setup_status` and the `config_*` tools answers `fachwerk-mcp is not usable: ty is not set up for this project.`, names
+what is missing and shows examples for `pyproject.toml` and `ty.toml`. Nothing is read or written. The check is cached per project and runs again when `pyproject.toml`, `ty.toml`,
+the interpreter or the ty program change.
 
-The first time a project is used, a client that can show a question (MCP elicitation) puts one to the user. It shows:
+`setup_status` lists each point (program, version, configuration, environment, rules) and tells what is still missing. The same instructions are in the manual topic `setup`
+(`fachwerk_info`), so a language model can do the setup together with the user: it looks at the project, asks the user which environment gets ty, whether it becomes a development
+dependency and which version is pinned, installs only after the answer, and never uses `pip install -e` or a system-wide install.
 
-- the profile that is active now, and that it is the default and not yet confirmed;
-- where the project's own settings differ from the recommended chain;
-- the linters the project names that the gate does not run;
-- the three choices with what each means, and that only the recommended chain is tested by us.
+A configuration that proved itself:
 
-The answer is stored as `code_gate.chosen = true` together with the profile, in the settings file of the project. If the user declines, the default applies and the question is not asked
-again in this session.
+```toml
+# pyproject.toml (an example, not a prescription)
+[tool.ty.rules]
+all = "ignore"
+missing-attribute = "error"
+missing-union-attribute = "error"
+missing-module-member = "error"
+missing-argument = "error"
+too-many-positional-arguments = "error"
+import-not-found = "error"
+```
 
-A client that cannot show a question is not asked. The default applies, `server_info` says that it is not confirmed, and the user answers on the command line:
+```toml
+# ty.toml
+[rules]
+all = "ignore"
+missing-attribute = "error"
+missing-union-attribute = "error"
+missing-module-member = "error"
+missing-argument = "error"
+too-many-positional-arguments = "error"
+import-not-found = "error"
+```
+
+For a Django project the manual topic `setup` has a measured recommendation (django treated as untyped, tests excluded from the attribute and argument rules) and says what it costs:
+a wrong `self` attribute in a class with a Django base is not reported. `src.root` does not exist in ty and must not be used.
+
+`environment.python` is not needed when the project has a `.venv` (ty finds it); the Python version comes from `requires-python`. With a wrong interpreter ty reports hundreds
+of findings instead of none, so check the interpreter first and install all development dependencies.
+
+### What ty adds to a write
+
+The ty of the project runs as language server with the configuration and the interpreter of the project. The candidate text is opened on it without being written. Its findings of the
+seven rules above (`missing-attribute`, `missing-union-attribute`, `missing-module-member`, `missing-argument`, `too-many-positional-arguments`, `unknown-argument`, `import-not-found`; names of the installed version, a name an older or newer version does not know is skipped) are compared with those of the text before. Only new ones are listed, as
+advice, whatever severity the configuration gives them.
+
+- ty missing, crashed or slower than 5 s: the write goes through and the answer says `ty not available`, `ty crashed`, `ty switched off` or `ty timeout`.
+- A request that gets no answer in time is cancelled and ty keeps running. Only when two requests in a row get no answer and ty does not answer a short probe either, it is replaced. That is not counted as a crash.
+- Only the end of the ty process counts as a crash. The second crash within 60 s switches ty off for the project; after 60 s the next write tries to start it again, or `restart_language_server` does at once.
+- The limit of one request (15 s) and of the first diagnostics after a start (80 s) lies below the limit of a call (150 s).
+- More than ten unresolved imports in one text: one notice, `ty: environment not found or incomplete, advice unreliable`, instead of every finding.
+- ty honours a bare `# type: ignore` but not `# type: ignore[code]` with a mypy code, so it can report old code that did not change. Only findings a change brought new are listed.
+
+Measured on a 740 line module, one write through the gate: 0.22 s without ty, 0.32 s with ty on the first call (the server starts) and 0.27 s after that.
+
+The `code_lsp_*` tools use the same ty of the project. Without ty they are refused like every other tool.
+
+## Settings of the gate
+
+```toml
+[code_gate]
+missing_tool = "block"   # block | warn: what a ruff that cannot run does to a write
+```
+
+`missing_tool` is the only setting. A model can never propose it. The former settings of the profiles `recommended`, `project` and `custom` (`profile`, `mode`, `steps`, `tools`,
+`chosen`, `chain`, `pylint`) do not exist any more: a value other than `light` for `profile`, and every removed key, is named in `server_info` and `gate show` and ignored.
 
 ```console
 $ fachwerk-mcp gate show --project ~/projects/app
-$ fachwerk-mcp gate set recommended --project ~/projects/app
-$ fachwerk-mcp gate set custom --tool bandit=off --tool pylint=project --project ~/projects/app
 ```
 
-`gate show` prints the profile, where each setting comes from, the differences and the notice that belongs to the profile. A change takes effect at the next call; the server needs no restart.
-Every choice is written to the audit log.
+prints the profile, the rules, the target version of the syntax check, what is not checked, the problems of the settings and the version of ruff.
+
+## Version of ruff
+
+The server does not pin ruff exactly (`ruff>=0.17,<0.18`), so an update can bring other rules. The server records the version per project in
+`$XDG_STATE_HOME/fachwerk-mcp/projects/<hash>/tool-versions.json`, outside the project. When it differs, the first answer of a session for the project starts with a warning, and
+`server_info` and `fachwerk-mcp gate versions` show it. The warning does not block anything.
+
+```console
+$ fachwerk-mcp gate versions --project ~/projects/app
+Tool versions recorded 2026-11-20T09:12:40+00:00 (first use of the project): DIFFERENT now, the gate can judge differently than before:
+- ruff: 0.17.1 -> 0.17.6
+$ fachwerk-mcp gate accept-versions --project ~/projects/app
+```
+
+Only you accept a new version. There is no tool for it, and `config_propose` refuses the key. Each record is written to the audit log.
 
 ## Where the settings live
 
@@ -58,5 +131,6 @@ Every choice is written to the audit log.
 | Settings of the project | `[tool.fachwerk-mcp]` in `pyproject.toml`, read only, below the user's settings |
 | Proposals of the model | `$XDG_STATE_HOME/fachwerk-mcp/proposals.jsonl` |
 | Audit log of changes | `$XDG_STATE_HOME/fachwerk-mcp/audit.jsonl` |
+| Recorded ruff version | `$XDG_STATE_HOME/fachwerk-mcp/projects/<hash>/tool-versions.json` |
 
 A setting in `pyproject.toml` that could start a program or switch a check off is not applied. It is shown as a request, and the user decides.

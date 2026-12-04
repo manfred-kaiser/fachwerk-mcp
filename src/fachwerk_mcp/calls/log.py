@@ -34,6 +34,8 @@ FILE_NAME = "mcp-calls.jsonl"
 KINDS = ("ok", "refused", "error", "timeout", "abandoned", "busy")
 _LOCK = threading.Lock()
 _TOOL_NAME = re.compile(r"[a-z][a-z0-9_]{0,63}")
+#: the shape of the name of a step (a tool and a few words, never free text)
+_STEP_NAME = re.compile(r"[a-z0-9][a-z0-9 _:.+()-]{0,39}")
 #: (reason code, pattern of the message): the first match wins; the message itself is never stored
 _REASONS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("abandoned", re.compile(r"abandoned|timed out|time limit", re.IGNORECASE)),
@@ -56,9 +58,11 @@ _REASONS: tuple[tuple[str, re.Pattern[str]], ...] = (
     (
         "structure",
         re.compile(
-            r"outside what was (?:meant|intended)|structure comparison", re.IGNORECASE
+            r"outside (?:of )?what was (?:meant|intended)|structure comparison",
+            re.IGNORECASE,
         ),
     ),
+    ("still_used", re.compile(r"still used in", re.IGNORECASE)),
     ("gate_lint", re.compile(r"ruff|\blint", re.IGNORECASE)),
     ("gate_types", re.compile(r"mypy|type check|type error", re.IGNORECASE)),
     (
@@ -122,6 +126,8 @@ class Outcome:
     args_chars: int = 0
     result_chars: int = 0
     args_key: str = ""
+    #: seconds per step of the call (names of steps only, see `fachwerk_mcp.code.timing`); None: not measured
+    steps: Mapping[str, float] | None = None
 
 
 def record(tool: str, outcome: Outcome, *, state_dir: Path, root: Path | str) -> None:
@@ -148,6 +154,12 @@ def record(tool: str, outcome: Outcome, *, state_dir: Path, root: Path | str) ->
         }
         if outcome.args_key:
             line["key"] = outcome.args_key
+        if outcome.steps:
+            line["steps"] = {
+                str(name): round(float(seconds), 2)
+                for name, seconds in outcome.steps.items()
+                if _STEP_NAME.fullmatch(str(name))
+            }
         data = (json.dumps(line, separators=(",", ":")) + "\n").encode()
         with _LOCK:
             path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -251,7 +263,6 @@ READ_TOOLS = frozenset(
         "code_grep",
         "code_find_symbol",
         "code_find_references",
-        "code_list_files",
     }
 )
 LISTED = 10
@@ -266,11 +277,26 @@ def slow_calls(rows: Iterable[dict[str, object]], seconds: float = SLOW_SECONDS)
     if not slow:
         return ""
     lines = [f"Slow calls (at least {seconds:g} s, the slowest {LISTED}):"]
-    lines += [
-        f"  {r.get('t', '?')}  {r.get('tool', '?')!s:<22}{_number(r, 'sec'):>8.1f} s run, {_number(r, 'wait'):.1f} s wait, {r.get('kind', '?')}"
-        for r in slow[:LISTED]
-    ]
+    for r in slow[:LISTED]:
+        lines.append(
+            f"  {r.get('t', '?')}  {r.get('tool', '?')!s:<22}{_number(r, 'sec'):>8.1f} s run, {_number(r, 'wait'):.1f} s wait, {r.get('kind', '?')}"
+        )
+        biggest = _biggest_steps(r)
+        if biggest:
+            lines.append(f"      mostly: {biggest}")
     return "\n".join(lines)
+
+
+def _biggest_steps(row: dict[str, object]) -> str:
+    """Return the three longest steps of a call (`pylint 6.8 s, mypy 1.0 s, rest 0.4 s`), or an empty string when the line has no steps."""
+    steps = row.get("steps")
+    if not isinstance(steps, dict):
+        return ""
+    ranked = sorted(
+        ((_number(steps, str(name)), str(name)) for name in steps),
+        reverse=True,
+    )
+    return ", ".join(f"{name} {seconds:.1f} s" for seconds, name in ranked[:3])
 
 
 def repeated_calls(rows: Iterable[dict[str, object]]) -> str:

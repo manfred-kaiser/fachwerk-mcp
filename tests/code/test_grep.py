@@ -235,6 +235,24 @@ def test_globs() -> None:
     assert not glob_matches("src/main.py", patterns)
 
 
+def test_a_glob_with_a_slash_is_matched_against_the_path() -> None:
+    assert glob_matches("docs/a.md", ["docs/*.md"])
+    assert not glob_matches("docs/deep/a.md", ["docs/*.md"])
+    assert not glob_matches("a/docs/a.md", ["docs/*.md"])
+    assert glob_matches("src/x/y/z.py", ["src/**/*.py"])
+    assert glob_matches("src/z.py", ["src/**/*.py"])
+    assert glob_matches("z.py", ["**/*.py"])
+    assert glob_matches("pkg/models.py", ["pkg/models.py"])
+    assert glob_matches("pkg/a1.py", ["pkg/a[0-9].py"])
+    assert not glob_matches("pkg/a1.py", ["pkg/a[!0-9].py"])
+
+
+def test_a_glob_without_a_slash_is_matched_against_the_name_only() -> None:
+    assert glob_matches("a/b/c.py", ["*.py"])
+    assert glob_matches("a/b/c.py", ["c.py"])
+    assert not glob_matches("a/b/c.py", ["b"])
+
+
 @pytest.mark.parametrize("rel", ["a.py", "pkg/b.py"])
 def test_the_file_name_is_shown_as_given(rel: str) -> None:
     assert f"== {rel} (1 hits)" in grep("needle = 1\n", "needle", rel=rel)

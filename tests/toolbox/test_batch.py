@@ -22,7 +22,6 @@ from tests.lsp.support import (
     fake_config,
     fake_configs,
     make_hub,
-    missing_server_hub,
     read_log,
     wait_for,
 )
@@ -42,7 +41,7 @@ from tests.toolbox.support_file_edits import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Mapping
 
     from fachwerk_mcp.code.gate_verdict import Verdict
     from fachwerk_mcp.lsp.hub import LspHub
@@ -249,12 +248,12 @@ def test_the_gate_blocks_a_file_as_a_whole_and_names_its_changes(box: EditBox) -
         replace_symbol(
             "pkg/services.py",
             "slugify_title",
-            'def slugify_title(title: str) -> str:\n    """Return a slug."""\n    return undefined_thing(title)\n',
+            'def slugify_title(title: str) -> str:\n    """Return a slug."""\n    return title is 1\n',
         ),
     )
     assert "Nothing was written (all or nothing), the check refuses" in message
     assert "pkg/services.py (changes 2)" in message
-    assert "undefined_thing" in message
+    assert "title is 1" in message
     assert "pkg/models.py" not in message.partition("pkg/services.py")[0]
 
 
@@ -288,10 +287,25 @@ def test_an_existing_python_file_is_not_overwritten_and_a_file_is_not_created_tw
 def test_a_text_file_must_be_read_before_it_is_overwritten_in_a_batch(
     box: EditBox,
 ) -> None:
-    assert "you have not read it" in refused(box, create("notes.txt", "x\n"))
-    box.files.mark_seen("notes.txt")
-    box.apply_changes(dump(create("notes.txt", "x\n")))
-    assert text(box, "notes.txt") == "x\n"
+    assert "you have not read it" in refused(box, create("stub.pyi", "x\n"))
+    box.files.mark_seen("stub.pyi")
+    box.apply_changes(dump(create("stub.pyi", "x\n")))
+    assert text(box, "stub.pyi") == "x\n"
+
+
+@pytest.mark.parametrize("rel", ["notes.txt", "docs/guide.md", "config.toml", "run.sh"])
+def test_a_batch_with_a_file_that_is_not_python_writes_no_file(
+    box: EditBox, rel: str
+) -> None:
+    (box.root / "config.toml").write_text("a = 1\n", encoding="utf-8")
+    (box.root / "run.sh").write_text("echo a\n", encoding="utf-8")
+    good = edit("pkg/models.py", "self.published = True", "self.published = False")
+    for bad in (edit(rel, "a", "b"), create(rel + ".new", "x\n")):
+        message = refused(box, good, bad)
+        assert "changes only Python files" in message
+        assert "Nothing was written, all files are unchanged" in message
+        assert "Change 2" in message
+    assert "self.published = True" in text(box, "pkg/models.py")
 
 
 def test_the_limits_are_20_changes_and_10_files(box: EditBox) -> None:
@@ -411,9 +425,10 @@ def test_the_gate_runs_once_per_file_at_the_end_not_after_each_change(
         after: str,
         expect: tuple[str, str] | None = None,
         intended: dict[str, str] | None = None,
+        overlay: Mapping[str, str] | None = None,
     ) -> Verdict:
         calls.append(rel)
-        return real(rel, before, after, expect, intended)
+        return real(rel, before, after, expect, intended, overlay)
 
     monkeypatch.setattr(box.gate, "check", counted)
     box.apply_changes(
@@ -432,40 +447,6 @@ def test_the_gate_runs_once_per_file_at_the_end_not_after_each_change(
         ),
     )
     assert calls == ["pkg/models.py", "pkg/services.py"]
-
-
-def test_a_plan_the_tools_formatted_marks_its_file_as_prepared(
-    box: EditBox,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    marked: list[str] = []
-    real_mark = box.gate.mark_prepared
-    real_plan = box._plan_edit_file
-
-    def mark(verdict: Verdict) -> None:
-        marked.append(verdict.rel)
-        real_mark(verdict)
-
-    def formatted(
-        rel: str,
-        before: str,
-        shown: str,
-        old: str,
-        new: str,
-        mode: str,
-        multiple: bool,  # noqa: FBT001 - the arguments of the planner
-    ) -> Plan | str:
-        plan = real_plan(rel, before, shown, old, new, mode, multiple)
-        if isinstance(plan, Plan):
-            plan.formatted = True
-        return plan
-
-    monkeypatch.setattr(box.gate, "mark_prepared", mark)
-    monkeypatch.setattr(box, "_plan_edit_file", formatted)
-    box.apply_changes(
-        dump(edit("pkg/models.py", "self.published = True", "self.published = False"))
-    )
-    assert marked == ["pkg/models.py"]
 
 
 def test_the_notes_of_the_plans_are_in_the_answer(box: EditBox) -> None:
@@ -555,50 +536,6 @@ def test_without_a_hub_nobody_is_told(box: EditBox) -> None:
     assert box.lsp is None
 
 
-def test_planned_texts_show_the_texts_and_announce_a_new_file_while_it_is_on_disk(
-    tmp_path: Path,
-) -> None:
-    hub = RecordingHub()
-    box = make_box(tmp_path / "proj", hub=hub)
-    texts = {"pkg/models.py": "X = 1\n", "pkg/new.py": "Y = 2\n", "notes.txt": "n\n"}
-    with box._planned_texts(texts):
-        assert box.gate.planned == {"pkg/models.py": "X = 1\n", "pkg/new.py": "Y = 2\n"}
-        assert (box.root / "pkg/new.py").read_text(encoding="utf-8") == "Y = 2\n"
-        assert hub.kinds() == [("pkg/new.py", FILE_CREATED)]
-    assert not (box.root / "pkg/new.py").exists()
-    assert box.gate.planned == {}
-    assert hub.kinds() == [("pkg/new.py", FILE_CREATED), ("pkg/new.py", FILE_DELETED)]
-    assert text(box, "pkg/models.py") != "X = 1\n", "an existing file stays as it is"
-
-
-def _break_inside(box: EditBox) -> None:
-    """Fail inside the planned texts of a new file in new folders."""
-    with box._planned_texts({"deep/er/new.py": "Y = 2\n"}):
-        msg = "the check broke"
-        raise RuntimeError(msg)
-
-
-def test_planned_texts_clean_up_when_the_check_fails(tmp_path: Path) -> None:
-    hub = RecordingHub()
-    box = make_box(tmp_path / "proj", hub=hub)
-    with pytest.raises(RuntimeError):
-        _break_inside(box)
-    assert not (box.root / "deep").exists()
-    assert box.gate.planned == {}
-    assert hub.kinds() == [
-        ("deep/er/new.py", FILE_CREATED),
-        ("deep/er/new.py", FILE_DELETED),
-    ]
-
-
-def test_planned_texts_tell_nobody_about_files_that_exist(tmp_path: Path) -> None:
-    hub = RecordingHub()
-    box = make_box(tmp_path / "proj", hub=hub)
-    with box._planned_texts({"pkg/models.py": "X = 1\n"}):
-        pass
-    assert not hub.told
-
-
 def test_a_write_announces_the_file_as_changed_and_a_new_file_as_created(
     tmp_path: Path,
 ) -> None:
@@ -667,10 +604,10 @@ def fake_hub(log: Path, **env: str) -> LspHub:
 
 @pytest.fixture
 def served(tmp_path: Path) -> Iterator[tuple[EditBox, Path]]:
-    """Return a toolbox whose gate asks the fake `ty` (strict mode) and whose server is already running."""
+    """Return a toolbox over a running fake `ty` server."""
     log = tmp_path / "server.log"
     hub = fake_hub(log)
-    box = make_box(tmp_path / "proj", hub=hub, steps=("ty_lsp", "ast_check"))
+    box = make_box(tmp_path / "proj", hub=hub)
     assert hub.operations(box.root).diagnostics("pkg/models.py", "x = 1\n").ok
     yield box, log
     hub.close()
@@ -684,134 +621,6 @@ def file_events(log: Path) -> list[tuple[str, int]]:
         if entry["method"] == "workspace/didChangeWatchedFiles"
         for change in entry["params"]["changes"]
     ]
-
-
-def opened(log: Path) -> list[tuple[str, str]]:
-    """Return the (file name, text) pairs of the documents the fake server saw opened, in order."""
-    return [
-        (
-            Path(str(entry["params"]["textDocument"]["uri"])).name,
-            str(entry["params"]["textDocument"]["text"]),
-        )
-        for entry in read_log(log)
-        if entry["method"] == "textDocument/didOpen"
-    ]
-
-
-def test_the_server_sees_the_planned_texts_and_then_the_written_files(
-    served: tuple[EditBox, Path],
-) -> None:
-    box, log = served
-    box.apply_changes(
-        dump(
-            create("pkg/extra.py", "VALUE = 1\n"),
-            edit(
-                "pkg/services.py",
-                "from pkg.models import Article\n",
-                "from pkg.extra import VALUE\nfrom pkg.models import Article\n",
-            ),
-        ),
-    )
-    assert wait_for(lambda: len(file_events(log)) >= 4)
-    events = file_events(log)
-    assert [kind for name, kind in events if name == "extra.py"] == [
-        FILE_CREATED,
-        FILE_DELETED,
-        FILE_CREATED,
-    ]
-    assert [kind for name, kind in events if name == "services.py"] == [FILE_CHANGED]
-    # the new file is told about before the check and removal comes after it: created, deleted, then written
-    assert events.index(("extra.py", FILE_DELETED)) < len(events) - 1
-    seen = opened(log)
-    extra = [t for n, t in seen if n == "extra.py"]
-    assert extra == [
-        "VALUE = 1\n",
-        "VALUE = 1\n",
-    ], "once as the checked file, once next to services.py"
-    services = [t for n, t in seen if n == "services.py"]
-    assert services
-    assert all(t.startswith("from pkg.extra import VALUE\n") for t in services)
-    assert text(box, "pkg/extra.py") == "VALUE = 1\n"
-
-
-def test_a_blocked_batch_leaves_no_new_file_and_the_server_is_told_it_is_gone(
-    served: tuple[EditBox, Path],
-) -> None:
-    box, log = served
-    before = snapshot(box.root)
-    with pytest.raises(ToolError) as caught:
-        box.apply_changes(
-            dump(
-                create("pkg/extra.py", "VALUE = 1\n"),
-                create("pkg/bad.py", 'x = "TYPE_ERROR"\n'),
-            ),
-        )
-    assert "Nothing was written (all or nothing), the check refuses" in str(
-        caught.value
-    )
-    assert "pkg/bad.py" in str(caught.value)
-    assert "pkg/extra.py" not in str(caught.value)
-    assert snapshot(box.root) == before
-    assert wait_for(lambda: len(file_events(log)) >= 4)
-    events = file_events(log)
-    assert [kind for name, kind in events if name == "extra.py"] == [
-        FILE_CREATED,
-        FILE_DELETED,
-    ]
-    assert [kind for name, kind in events if name == "bad.py"] == [
-        FILE_CREATED,
-        FILE_DELETED,
-    ]
-    assert box.changes == []
-
-
-def test_only_a_new_error_blocks_a_batch(tmp_path: Path) -> None:
-    log = tmp_path / "server.log"
-    hub = fake_hub(log)
-    old_error = 'x = "TYPE_ERROR"\ny = 2\n'
-    box = make_box(
-        tmp_path / "proj",
-        hub=hub,
-        steps=("ty_lsp", "ast_check"),
-        extra={"old.py": old_error},
-    )
-    try:
-        answer = box.apply_changes(dump(edit("old.py", "y = 2", "y = 3")))
-        assert "old.py written." in answer
-        with pytest.raises(ToolError) as caught:
-            box.apply_changes(dump(edit("old.py", "y = 3", 'y = "TYPE_ERROR"')))
-        assert "Nothing was written (all or nothing)" in str(caught.value)
-        assert "old.py:2" in str(caught.value)
-    finally:
-        hub.close()
-
-
-def test_a_missing_language_server_is_said_and_the_batch_goes_on(
-    tmp_path: Path,
-) -> None:
-    hub = missing_server_hub()
-    box = make_box(tmp_path / "proj", hub=hub, steps=("ty_lsp", "ast_check"))
-    try:
-        files = ["pkg/models.py"]
-        original = {"pkg/models.py": text(box, "pkg/models.py")}
-        changed = {"pkg/models.py": original["pkg/models.py"].replace("True", "False")}
-        verdicts = box._batch_verdicts(files, original, changed, {"pkg/models.py": {}})
-        verdict = verdicts["pkg/models.py"]
-        assert verdict.blocked == ""
-        assert "language-server checks unavailable" in verdict.report()
-        undefined = "def quiet() -> int:\n    return undefined_name_here\n"
-        message = refused(box, create("pkg/quiet.py", undefined))
-        assert (
-            "Nothing was written (all or nothing)" in message
-        ), "the other checks still hold the line"
-        box.apply_changes(
-            dump(
-                edit("pkg/models.py", "self.published = True", "self.published = False")
-            )
-        )
-        assert "self.published = False" in text(box, "pkg/models.py")
-    finally:
-        hub.close()
 
 
 def test_sync_with_disk_tells_a_running_server(served: tuple[EditBox, Path]) -> None:

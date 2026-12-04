@@ -9,9 +9,12 @@ What the client guarantees:
   to the server with `workspace/didChangeWatchedFiles`. A changed configuration file or virtual environment restarts the server.
 - **Candidate checking.** A candidate text is opened as a document (`didOpen`), its diagnostics are pulled (`textDocument/diagnostic`, registered dynamically by
   ty; a server that does not offer pull is asked by push), and the document is closed again, also when something fails.
-- **Crashes.** A crashed server is started again once. A second crash within a time window (60 s) puts the project into the *degraded* state: every further call
-  says "language-server checks unavailable" with the reason and the end of the server's stderr, until `restart` or a change of the configuration. One failed
-  request never switches anything off for good, and the failure of an old process never touches a newer one (`LspError.process`).
+- **Crashes.** Only the end of the process counts as a crash. A crashed server is started again once; a second crash within a time window (60 s) puts the
+  project into the *degraded* state: every further call says "language-server checks unavailable" until `restart`, a change of the configuration or the
+  end of the cool-down (`Limits.cooldown`, then the next call tries to start the server again). The failure of an old process never touches a newer one
+  (`LspError.process`).
+- **Timeouts.** A request without an answer in time is cancelled (`$/cancelRequest`) and forgotten; the server is neither stopped nor counted as crashed. Only when
+  several requests in a row get no answer and a short probe request gets none either, the server counts as hung and is replaced, without a crash being counted.
 - **Positions** are converted between characters and the encoding the server negotiated.
 - **Policy.** The server may not apply edits or open documents, places outside the project are dropped from every answer (`fachwerk_mcp.lsp.policy`).
 
@@ -28,8 +31,10 @@ import threading
 import time
 from collections import deque
 from dataclasses import dataclass
+from enum import StrEnum
 from typing import TYPE_CHECKING, Any
 
+from fachwerk_mcp.code import timing
 from fachwerk_mcp.code.abort import (
     ABANDONED,
     CallCancelledError,
@@ -37,12 +42,14 @@ from fachwerk_mcp.code.abort import (
     checkpoint,
 )
 from fachwerk_mcp.lsp import policy
+from fachwerk_mcp.lsp.config import ROLE_TYPES
 from fachwerk_mcp.lsp.convert import Converter
 from fachwerk_mcp.lsp.freshness import (
     FILE_CHANGED,
     FILE_CREATED,
     FILE_DELETED,
     DiskWatcher,
+    active_environment,
     venv_of,
 )
 from fachwerk_mcp.lsp.positions import OFFERED_ENCODINGS, PositionCodec
@@ -67,6 +74,8 @@ CODE_SERVER_CANCELLED = -32802
 WATCH_BATCH = 500
 #: the pull-diagnostics method and the key under which a server announces it statically
 PULL_METHOD = "textDocument/diagnostic"
+#: a method no server knows: a live one answers it with "method not found" at once, which is all the probe asks for
+PROBE_METHOD = "fachwerk/probe"
 UNAVAILABLE = "language-server checks unavailable: {}"
 CLIENT_CAPABILITIES: dict[str, Any] = {
     "general": {"positionEncodings": list(OFFERED_ENCODINGS)},
@@ -117,11 +126,24 @@ CLIENT_CAPABILITIES: dict[str, Any] = {
 }
 
 
+class Cause(StrEnum):
+    """The state a language server was in when it could not answer; the value is the word the notices use."""
+
+    #: the answer did not come in time (the process may be alive)
+    TIMEOUT = "timeout"
+    #: the process is dead
+    CRASHED = "crashed"
+    #: it crashed repeatedly and is not started for the time being
+    SWITCHED_OFF = "switched off"
+    #: not installed, did not start, does not offer the feature
+    UNAVAILABLE = "not available"
+
+
 class LspUnavailableError(Exception):
     """The language server cannot answer: not installed, did not start, crashed, switched off after crashing, or a request failed.
 
     `retry` says that the server was lost during the request and a second try on a restarted server may work; `degraded` that the project's language-server
-    checks are switched off; `code` is the JSON-RPC error code of an error answer of the server.
+    checks are switched off; `code` is the JSON-RPC error code of an error answer of the server; `cause` the state of the server (see `Cause`).
     """
 
     def __init__(
@@ -131,6 +153,7 @@ class LspUnavailableError(Exception):
         retry: bool = False,
         degraded: bool = False,
         code: int | None = None,
+        cause: Cause = Cause.UNAVAILABLE,
     ) -> None:
         """Remember the reason (a sentence for the caller) and the flags."""
         super().__init__(reason)
@@ -138,6 +161,7 @@ class LspUnavailableError(Exception):
         self.retry = retry
         self.degraded = degraded
         self.code = code
+        self.cause = Cause.SWITCHED_OFF if degraded else cause
 
     def text(self) -> str:
         """Return the sentence that goes to the caller."""
@@ -165,10 +189,14 @@ class Limits:
     cold_factor: int = 4
     #: two crashes within this time switch the language-server checks off
     crash_window: float = 60.0
-    #: this many requests in a row without an answer make the server count as hung
+    #: this many requests in a row without an answer make the server count as hung, when it does not answer the probe either
     hung_after: int = 2
+    #: how long the probe request of a possibly hung server may take
+    probe: float = 2.0
     #: this many crashes within the window switch the checks off
     degrade_after: int = 2
+    #: the checks that were switched off after crashes are tried again after this time
+    cooldown: float = 60.0
 
 
 def selector_matches(options: object, uri: str, language: str = "python") -> bool:
@@ -192,6 +220,15 @@ def selector_matches(options: object, uri: str, language: str = "python") -> boo
             continue
         return True
     return False
+
+
+def cause_of(kind: LspErrorKind) -> Cause:
+    """Return the state a failed request says about the server: no answer in time, process gone, or something else."""
+    if kind is LspErrorKind.TIMEOUT:
+        return Cause.TIMEOUT
+    if kind in (LspErrorKind.EXITED, LspErrorKind.NOT_RUNNING):
+        return Cause.CRASHED
+    return Cause.UNAVAILABLE
 
 
 class LspClient:  # pylint: disable=too-many-public-methods
@@ -225,8 +262,11 @@ class LspClient:  # pylint: disable=too-many-public-methods
         self.capabilities: dict[str, Any] = {}
         self.codec = PositionCodec()
         self.watcher = DiskWatcher(self.root, python)
-        self.degraded = False
+        self._degraded = False
+        self._degraded_at = 0.0
         self.degraded_reason = ""
+        #: the short form of `degraded_reason` for the messages of the tools (no paths, no log lines)
+        self.degraded_brief = ""
         self.last_failure = ""
         self.last_restart_reason = ""
         self.last_stop_reason = ""
@@ -257,6 +297,30 @@ class LspClient:  # pylint: disable=too-many-public-methods
     def name(self) -> str:
         """Return the name of the server (`ty`, `ruff`)."""
         return self.config.name
+
+    @property
+    def degraded(self) -> bool:
+        """Tell whether the checks of this project are switched off after crashes; the state ends by itself after `Limits.cooldown`."""
+        with self._state:
+            if (
+                self._degraded
+                and self.clock() - self._degraded_at >= self.limits.cooldown
+            ):
+                self._degraded = False
+                self.degraded_reason = ""
+                self.degraded_brief = ""
+                self._crashes.clear()
+            return self._degraded
+
+    @degraded.setter
+    def degraded(self, value: bool) -> None:
+        """Switch the checks off (from now on, the cool-down runs) or on."""
+        with self._state:
+            self._degraded = value
+            self._degraded_at = self.clock()
+            if not value:
+                self.degraded_reason = ""
+                self.degraded_brief = ""
 
     @property
     def live(self) -> bool:
@@ -293,8 +357,9 @@ class LspClient:  # pylint: disable=too-many-public-methods
 
     def _acquire(self) -> None:
         """Take the lock of the client; give up when the call is cancelled while waiting."""
-        while not self._lock.acquire(timeout=CANCEL_POLL_SECONDS):
-            checkpoint()
+        with timing.step("lsp lock wait"):
+            while not self._lock.acquire(timeout=CANCEL_POLL_SECONDS):
+                checkpoint()
 
     @contextlib.contextmanager
     def session(self) -> Iterator[LspClient]:
@@ -330,7 +395,9 @@ class LspClient:  # pylint: disable=too-many-public-methods
     def _require_not_degraded(self) -> None:
         """Raise when the checks of this project are switched off."""
         if self.degraded:
-            raise LspUnavailableError(self.degraded_reason, degraded=True)
+            raise LspUnavailableError(
+                self.degraded_brief or self.degraded_reason, degraded=True
+            )
 
     # -- starting and stopping -------------------------------------------------------------
 
@@ -352,10 +419,14 @@ class LspClient:  # pylint: disable=too-many-public-methods
             "rootUri": self.root_uri,
             "clientInfo": {"name": "fachwerk-mcp"},
         }
-        if self.config.init_options:
-            params["initializationOptions"] = self.config.init_options
+        options = dict(self.config.init_options or {})
+        if self.role == ROLE_TYPES:
+            options.update(active_environment(self.python) or {})
+        if options:
+            params["initializationOptions"] = options
         return params
 
+    @timing.timed("lsp start")
     def _start(self) -> None:
         """Start the process and initialize it; `LspUnavailableError` says why that did not work."""
         if not self.config.available():
@@ -412,7 +483,9 @@ class LspClient:  # pylint: disable=too-many-public-methods
                 raise CallCancelledError(ABANDONED) from None
             self._lost(process, f"initialize failed: {exc}")
             msg = f"{self.name} did not start ({exc})"
-            raise LspUnavailableError(msg, degraded=self.degraded) from None
+            raise LspUnavailableError(
+                msg, degraded=self.degraded, cause=cause_of(exc.kind)
+            ) from None
         capabilities = result.get("capabilities") if isinstance(result, dict) else None
         self.capabilities = capabilities if isinstance(capabilities, dict) else {}
         self.codec = PositionCodec(str(self.capabilities.get("positionEncoding") or ""))
@@ -447,7 +520,6 @@ class LspClient:  # pylint: disable=too-many-public-methods
         with self._state:
             self.last_restart_reason = reason
             self.degraded = False
-            self.degraded_reason = ""
             self._crashes.clear()
         self._start()
 
@@ -549,7 +621,11 @@ class LspClient:  # pylint: disable=too-many-public-methods
                     self.degraded = True
                     self.degraded_reason = (
                         f"{self.name} crashed {len(self._crashes)} times within {self.limits.crash_window:g} s, so its checks are switched off for this "
-                        f"project until it is restarted; the other checks go on. {failure}"
+                        f"project for {self.limits.cooldown:g} s or until it is restarted; the other checks go on. {failure}"
+                    )
+                    self.degraded_brief = (
+                        f"{self.name} crashed {len(self._crashes)} times within {self.limits.crash_window:g} s and is switched off for "
+                        f"{self.limits.cooldown:g} s (see server_info)"
                     )
         finally:
             with self._settled:
@@ -574,7 +650,7 @@ class LspClient:  # pylint: disable=too-many-public-methods
                 self.process = None
 
     def _note_failure(self, error: LspError) -> None:
-        """Judge a failed request: a lost process counts as a crash, a few timeouts in a row make a hung server; a failure of an old process is ignored."""
+        """Judge a failed request: a lost process counts as a crash; a timeout counts for nothing but a hung server (see `_probe`); a failure of an old process is ignored."""
         process = error.process
         with self._state:
             current = process is not None and process is self.process
@@ -585,7 +661,44 @@ class LspClient:  # pylint: disable=too-many-public-methods
         elif error.kind is LspErrorKind.TIMEOUT:
             self._timeouts += 1
             if self._timeouts >= self.limits.hung_after:
-                self._lost(process, f"no answer to {self._timeouts} requests in a row")
+                self._probe(process)
+
+    def _probe(self, process: LspProcess) -> None:
+        """Ask a server that did not answer several requests in a row a question it answers at once (an error answer is an answer); replace it when even that gets none.
+
+        A server that answers is only slow: the count starts again. A hung one is stopped and replaced, and that is no crash: nothing is counted towards the
+        switching off.
+        """
+        try:
+            process.request(
+                PROBE_METHOD, None, self.limits.probe, cancel=cancel_event()
+            )
+        except LspError as exc:
+            if exc.kind is LspErrorKind.SERVER_ERROR:
+                self._timeouts = 0
+            elif exc.kind is LspErrorKind.TIMEOUT:
+                self._hung(
+                    process, f"no answer to {self._timeouts} requests and a probe"
+                )
+            elif exc.kind in (LspErrorKind.EXITED, LspErrorKind.NOT_RUNNING):
+                self._lost(process)
+        else:
+            self._timeouts = 0
+
+    def _hung(self, process: LspProcess, reason: str) -> None:
+        """Stop a hung process and forget it without counting a crash; the next call starts a new one."""
+        self._retire(process)
+        process.abort(reason)
+        with contextlib.suppress(Exception):
+            if process.proc is not None:
+                process.proc.wait(timeout=1.0)
+        with self._state:
+            self._counted.add(process.serial)
+            self.last_restart_reason = reason
+            if self.process is process:
+                self.process = None
+                self._registered = None
+                self.open_documents.clear()
 
     def _on_push(self, params: object) -> None:
         """Keep the diagnostics a server pushes, with the document version they belong to (the fallback for servers without pull)."""
@@ -605,6 +718,7 @@ class LspClient:  # pylint: disable=too-many-public-methods
 
     # -- the disk --------------------------------------------------------------------------
 
+    @timing.timed("lsp sync")
     def _sync(self) -> None:
         """Tell the running server what changed on the disk since it looked; restart it when its configuration or environment changed."""
         changes = self.watcher.scan()
@@ -619,6 +733,7 @@ class LspClient:  # pylint: disable=too-many-public-methods
             with contextlib.suppress(LspError):
                 process.notify_watched_files(pairs[start : start + WATCH_BATCH])
 
+    @timing.timed("lsp announce")
     def announce(self, changes: Sequence[tuple[str, int]]) -> None:
         """Tell the server about writes the tool made itself: `(relative path, kind)` with kind 1 created, 2 changed, 3 deleted.
 
@@ -640,7 +755,7 @@ class LspClient:  # pylint: disable=too-many-public-methods
         process = self.process
         if process is None or not process.running:
             msg = f"{self.name} stopped while it was in use"
-            raise LspUnavailableError(msg, retry=not self.degraded)
+            raise LspUnavailableError(msg, retry=not self.degraded, cause=Cause.CRASHED)
         return process
 
     def request(
@@ -676,6 +791,7 @@ class LspClient:  # pylint: disable=too-many-public-methods
                     retry=lost and not self.degraded,
                     degraded=self.degraded,
                     code=exc.code,
+                    cause=cause_of(exc.kind),
                 ) from None
             self._timeouts = 0
             return (
@@ -733,7 +849,10 @@ class LspClient:  # pylint: disable=too-many-public-methods
                 msg = f"the document could not be opened ({exc})"
                 lost = exc.kind in (LspErrorKind.EXITED, LspErrorKind.NOT_RUNNING)
                 raise LspUnavailableError(
-                    msg, retry=lost and not self.degraded, degraded=self.degraded
+                    msg,
+                    retry=lost and not self.degraded,
+                    degraded=self.degraded,
+                    cause=cause_of(exc.kind),
                 ) from None
             finally:
                 for address in reversed(opened):
@@ -761,15 +880,16 @@ class LspClient:  # pylint: disable=too-many-public-methods
             for options in process.registration_options(PULL_METHOD)
         )
 
+    @timing.timed("lsp diagnostics")
     def diagnostics_of(
-        self, uri: str, timeout: float | None = None
+        self, uri: str, timeout: float | None = None, *, hard: bool = False
     ) -> list[dict[str, Any]]:
         """Return the raw diagnostics of an open document: pulled when the server offers that, else waited for (push, only the one for the open version).
 
         The first answer after a start may take longer (the server reads the project), so it gets more time.
         """
         seconds = self.limits.diagnostic if timeout is None else timeout
-        if not self._warm:
+        if not self._warm and not hard:
             seconds *= self.limits.cold_factor
         with self.session():
             if self._pull_applies(uri):
@@ -820,12 +940,14 @@ class LspClient:  # pylint: disable=too-many-public-methods
                 left = deadline - time.monotonic()
                 if left <= 0:
                     msg = f"{self.name} sent no diagnostics in time"
-                    raise LspUnavailableError(msg)
+                    raise LspUnavailableError(msg, cause=Cause.TIMEOUT)
                 self._arrived.wait(min(left, CANCEL_POLL_SECONDS))
                 checkpoint()
                 if not self.live:
                     msg = f"{self.name} stopped while its diagnostics were awaited"
-                    raise LspUnavailableError(msg, retry=not self.degraded)
+                    raise LspUnavailableError(
+                        msg, retry=not self.degraded, cause=Cause.CRASHED
+                    )
             return list(self._pushed[uri][1])
 
     # -- status ---------------------------------------------------------------------------------------------
@@ -856,6 +978,7 @@ __all__ = [
     "FILE_CHANGED",
     "FILE_CREATED",
     "FILE_DELETED",
+    "Cause",
     "Hooks",
     "Limits",
     "LspClient",

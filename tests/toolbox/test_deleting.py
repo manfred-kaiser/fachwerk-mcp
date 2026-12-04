@@ -281,9 +281,33 @@ def test_delete_file_shortens_long_lists(
 
 
 def test_a_file_nobody_imports_is_just_deleted(box: Harness) -> None:
-    write_files(box.root, {"notes.txt": "text\n"})
-    assert box.delete_file("notes.txt") == "notes.txt deleted."
-    assert box.history == [[("notes.txt", "text\n", None)]]
+    write_files(box.root, {"scratch.py": "text = 1\n"})
+    assert box.delete_file("scratch.py") == "scratch.py deleted."
+    assert box.history == [[("scratch.py", "text = 1\n", None)]]
+
+
+@pytest.mark.parametrize("rel", ["notes.txt", "docs/guide.md", "config.toml", "run.sh"])
+def test_delete_file_deletes_only_python_files(box: Harness, rel: str) -> None:
+    write_files(box.root, {rel: "text\n"})
+    with pytest.raises(ToolError, match="delete_file changes only Python files"):
+        box.delete_file(rel)
+    assert (box.root / rel).read_text(encoding="utf-8") == "text\n"
+    assert box.history == []
+    assert box.version == 0
+    assert not box.changes
+
+
+def test_delete_file_checks_the_place_and_secrets_before_the_ending(
+    box: Harness,
+) -> None:
+    write_files(box.root, {".env": "KEY=1\n"})
+    with pytest.raises(ToolError, match="looks like a secret"):
+        box.delete_file(".env")
+    with pytest.raises(ToolError, match="outside the project"):
+        box.delete_file("../x.sh")
+    with pytest.raises(ToolError, match="reserved"):
+        box.delete_file(".git/config")
+    assert (box.root / ".env").is_file()
 
 
 def test_delete_file_refuses_folders_and_missing_files(box: Harness) -> None:
@@ -291,7 +315,7 @@ def test_delete_file_refuses_folders_and_missing_files(box: Harness) -> None:
         "shop is a folder; folders are not deleted."
     )
     assert box.delete_file("shop/nope.py") == (
-        "shop/nope.py does not exist. Nothing was changed. list_files shows the existing paths."
+        "shop/nope.py does not exist. Nothing was changed. outline of a folder shows the existing paths."
     )
     assert (box.root / "shop").is_dir()
     assert not box.history
@@ -307,3 +331,63 @@ def test_delete_file_never_touches_a_secret(tmp_path: Path) -> None:
 def test_delete_file_stays_inside_the_project(box: Harness) -> None:
     with pytest.raises(ToolError):
         box.delete_file("../outside.py")
+
+
+# -- delete_symbol keeps the usual blank lines
+GAPS = (
+    '"""Gaps."""\n\nLIMIT = 3\n\n\n'
+    "def one() -> int:\n    return 1\n\n\n"
+    "# the second\n@staticmethod\ndef two() -> int:\n    return 2\n\n\n"
+    "def three() -> int:\n    return 3\n\n\n"
+    "class Box:\n    def a(self) -> int:\n        return 1\n\n"
+    "    def b(self) -> int:\n        return 2\n\n"
+    "    def c(self) -> int:\n        return 3\n\n\n"
+    "def last() -> int:\n    return 9\n"
+)
+
+
+def after_deleting(box: Harness, symbol: str) -> str:
+    """Write the gap sample, delete `symbol` and return the file."""
+    write_files(box.root, {"shop/gaps.py": GAPS})
+    box.index.refresh("shop/gaps.py")
+    box.delete_symbol("shop/gaps.py", symbol, force=True)
+    return text_of(box, "shop/gaps.py")
+
+
+@pytest.mark.parametrize(
+    ("symbol", "gone", "kept"),
+    [
+        ("one", "def one", "LIMIT = 3\n\n\n# the second\n@staticmethod\ndef two"),
+        ("two", "the second", "return 1\n\n\ndef three"),
+        ("three", "def three", "return 2\n\n\nclass Box"),
+        ("Box.a", "def a(", "class Box:\n    def b(self) -> int:"),
+        ("Box.b", "def b(", "return 1\n\n    def c(self)"),
+        ("Box.c", "def c(", "return 2\n\n\ndef last"),
+        ("Box", "class Box", "return 3\n\n\ndef last"),
+    ],
+)
+def test_delete_symbol_leaves_the_usual_blank_lines(
+    box: Harness, symbol: str, gone: str, kept: str
+) -> None:
+    written = after_deleting(box, symbol)
+    assert gone not in written
+    assert kept in written
+    assert "\n\n\n\n" not in written
+
+
+def test_delete_symbol_at_the_end_of_the_file_leaves_no_blank_lines(
+    box: Harness,
+) -> None:
+    written = after_deleting(box, "last")
+    assert written.endswith("        return 3\n")
+
+
+def test_delete_symbol_at_the_start_of_the_file_leaves_no_blank_lines(
+    box: Harness,
+) -> None:
+    write_files(
+        box.root, {"shop/head.py": "def a() -> int:\n    return 1\n\n\nX = 2\n"}
+    )
+    box.index.refresh("shop/head.py")
+    box.delete_symbol("shop/head.py", "a", force=True)
+    assert text_of(box, "shop/head.py") == "X = 2\n"

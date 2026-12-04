@@ -45,7 +45,7 @@ if TYPE_CHECKING:
 type Record = dict[str, Any]
 type Entry = tuple[Record, Stamp]
 
-CACHE_VERSION = 4
+CACHE_VERSION = 5
 CACHE_NAME = "index.json"
 PYTHON_TAG = [sys.version_info.major, sys.version_info.minor]
 MAX_FILE_BYTES = 1_000_000
@@ -78,9 +78,15 @@ _COLUMN = r"(?:\*|[\w.\"`]+|\w+\([^()]*\))(?:\s+AS\s+\w+)?"
 SQL_TEXT = re.compile(
     rf"\b(SELECT\s+(?:DISTINCT\s+)?{_COLUMN}(?:\s*,\s*{_COLUMN})*\s+FROM\s+[\w.\"`(]"
     r"|INSERT\s+INTO\s+[\w.\"`]+|UPDATE\s+[\w.\"`]+\s+SET\s+\w+\s*="
-    r"|DELETE\s+FROM\s+[\w.\"`]+|CREATE\s+TABLE\s+[\w.\"`]+|ALTER\s+TABLE\s+[\w.\"`]+"
+    r"|DELETE\s+FROM\s+[\w.\"`]+|(?:CREATE|ALTER|DROP)\s+TABLE\s+[\w.\"`]+"
     r"|JOIN\s+[\w.\"`]+\s+(?:\w+\s+)?ON\s)",
     re.IGNORECASE,
+)
+#: a lower case keyword sequence whose object is an article, a pronoun or a preposition is a sentence (`delete from the cache`)
+SENTENCE_OBJECT = re.compile(
+    r"\b(?:from|into|table|update|join)\s+"
+    r"(?:the|a|an|this|that|these|those|your|my|our|its|their|all|each|every|any|some"
+    r"|of|for|to|in|on|with)\b",
 )
 #: receivers whose `execute()` and `fetch…()` are database calls (a cursor, a connection, a session)
 DB_RECEIVER = re.compile(
@@ -190,16 +196,35 @@ def _symbols(tree: ast.Module, record: Record) -> None:
 
 
 def is_sql_text(value: str) -> bool:
-    """Tell whether a string literal is SQL: keyword sequences (`SELECT cols FROM t`, `INSERT INTO t`, …) written in capitals or in lower case, never a sentence such as `Select a plugin from the list`."""
+    """Tell whether a string literal is SQL: keyword sequences (`SELECT cols FROM t`, `INSERT INTO t`, …) written in capitals or in lower case, never a sentence such as `Select a plugin from the list` or `delete from the cache`."""
     match = SQL_TEXT.search(value)
     if match is None:
         return False
-    first = match.group(1).split(None, 1)[0]
-    return not first.istitle() or first.isupper()
+    found = match.group(1)
+    first = found.split(None, 1)[0]
+    if first.isupper():
+        return True
+    return not first.istitle() and SENTENCE_OBJECT.search(found) is None
+
+
+def _sql_argument(node: ast.Call) -> bool:
+    """Tell whether the first argument of a call is an SQL string literal (also an f-string with SQL in its literal parts)."""
+    if not node.args:
+        return False
+    first = node.args[0]
+    if isinstance(first, ast.Constant) and isinstance(first.value, str):
+        return is_sql_text(first.value)
+    if isinstance(first, ast.JoinedStr):
+        parts = (
+            part.value if isinstance(part, ast.Constant) else "x"
+            for part in first.values
+        )
+        return is_sql_text("".join(str(part) for part in parts))
+    return False
 
 
 def query_method(node: ast.Call) -> str:
-    """Return the method name of a database or ORM query call, else an empty string: `.execute()` and `.fetch…()` count only on a cursor, connection or session (by the name of the receiver), the ORM methods on anything."""
+    """Return the method name of a database or ORM query call, else an empty string: `.execute()` and `.fetch…()` count only on a cursor, connection or session (by the name of the receiver) or with an SQL string as first argument, the ORM methods on anything."""
     func = node.func
     if not isinstance(func, ast.Attribute) or func.attr not in ORM_METHODS:
         return ""
@@ -214,7 +239,7 @@ def query_method(node: ast.Call) -> str:
         name = receiver.attr
     else:
         name = ""
-    return func.attr if DB_RECEIVER.search(name) else ""
+    return func.attr if DB_RECEIVER.search(name) or _sql_argument(node) else ""
 
 
 def _variables(tree: ast.Module, record: Record) -> None:

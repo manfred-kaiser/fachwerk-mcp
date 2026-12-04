@@ -11,9 +11,9 @@ from __future__ import annotations
 import ast
 from typing import TYPE_CHECKING
 
-from fachwerk_mcp.code.adapter_base import PYTHON_SUFFIXES
+from fachwerk_mcp.code.findings import PYTHON_SUFFIXES
 from fachwerk_mcp.code.patch import PatchError, apply_hunks, created_text, parse_patch
-from fachwerk_mcp.code.pyast import node_span
+from fachwerk_mcp.code.pyast import MODULE_UNIT, node_span, parent_unit, structure_diff
 from fachwerk_mcp.code.regex_edit import (
     RegexError,
     check_mode,
@@ -56,6 +56,8 @@ if TYPE_CHECKING:
     from fachwerk_mcp.code.replace import Hit
 
 #: the most characters of the blocked files a refusal lists
+#: most files of another kind that the refusal of `replace_in_files` names
+OTHER_FILES_SHOWN = 5
 BLOCKED_LIMIT = 1500
 #: the most characters of the preview of `replace_in_files`
 PREVIEW_LIMIT = 6000
@@ -73,10 +75,10 @@ class FileEdits(ToolboxSurface):  # pylint: disable=too-many-public-methods
         mode: str = "literal",
         allow_multiple: bool = False,  # noqa: FBT001, FBT002 - a parameter of the tool
     ) -> str:
-        r"""Replace a piece of text (exactly once) in a file.
+        r"""Change Python files only with the write tools, not an editor or shell: only they check. Replace a piece of text (exactly once) in a Python file (.py, .pyi).
 
         Args:
-            path: the file, relative to the project
+            path: the Python file, relative to the project
             old_string: the text to replace, or a pattern with mode regex
             new_string: the new text (with mode regex it may contain \1)
             mode: literal or regex (old_string is a pattern, new_string may contain \1)
@@ -85,6 +87,7 @@ class FileEdits(ToolboxSurface):  # pylint: disable=too-many-public-methods
         """
         rel = self.files.rel(path)
         self._refuse_secret(rel, "changed")
+        self._require_python(rel, "edit_file")
         before = self.files.read(rel)
         return self._run_plan(
             rel,
@@ -181,17 +184,43 @@ class FileEdits(ToolboxSurface):  # pylint: disable=too-many-public-methods
                 )
             first, last = spans[0]
             line = before.count("\n", 0, first) + 1
+            after = before[:first] + new_string + before[last:]
             return Plan(
-                before[:first] + new_string + before[last:],
-                self._anchor(rel, before, first, last - first),
+                after,
+                self._insertion_anchor(
+                    before, after, self._anchor(rel, before, first, last - first)
+                ),
                 note=f"Note: old_string matched only after adjusting the formatting (spaces, line breaks, commas); the place from line {line} was replaced.",
             )
         if found_count > 1:
             return f"old_string occurs {found_count} times in {shown}. Nothing was written. Name exactly one place (more surrounding text) or use mode=regex with allow_multiple=true."
+        after = before.replace(old_string, new_string, 1)
         return Plan(
-            before.replace(old_string, new_string, 1),
-            self._anchor(rel, before, before.index(old_string), len(old_string)),
+            after,
+            self._insertion_anchor(
+                before,
+                after,
+                self._anchor(rel, before, before.index(old_string), len(old_string)),
+            ),
         )
+
+    @staticmethod
+    def _insertion_anchor(
+        before: str, after: str, anchor: tuple[str, str] | None
+    ) -> tuple[str, str] | None:
+        """Return what an edit may change: the anchor, or the container of the anchor when the edit only puts new definitions next to the definition it names (in front of or behind it) and leaves every existing one as it was."""
+        if anchor is None or anchor[0] != "subtree":
+            return anchor
+        try:
+            changed, added, removed = structure_diff(before, after)
+        except SyntaxError:
+            return anchor
+        parent = parent_unit(anchor[1])
+        if added and not removed and all(parent_unit(q) == parent for q in added):
+            others = [q for q in changed if q not in {parent, MODULE_UNIT}]
+            if not others:
+                return ("container", parent)
+        return anchor
 
     def _regex_anchor(
         self,
@@ -250,15 +279,16 @@ class FileEdits(ToolboxSurface):  # pylint: disable=too-many-public-methods
         return ("subtree", best[0][1]) if best else ("container", "<module>")
 
     def write_file(self, path: str, content: str) -> str:
-        """Create a new file. Change existing Python code with replace_symbol instead.
+        """Change Python files only with the write tools, not an editor or shell: only they check. Create a new Python file (.py, .pyi). Change existing Python code with replace_symbol instead.
 
         Args:
-            path: the new file, relative to the project
+            path: the new Python file, relative to the project
             content: the whole text of the file
 
         """
         rel = self.files.rel(path)
         self._refuse_secret(rel, "written")
+        self._require_python(rel, "write_file")
         before = self.files.read(rel) if self.files.exists(rel) else ""
         self._check_overwrite(rel, before)
         return self.write(rel, before, content)
@@ -280,7 +310,7 @@ class FileEdits(ToolboxSurface):  # pylint: disable=too-many-public-methods
 
     # -- several changes, all or nothing
     def apply_changes(self, changes: str) -> str:
-        """Make several changes in one call, all or nothing; the check runs once per file at the end. At most 20 changes in 10 files; later changes build on earlier ones.
+        """Change Python files only with the write tools, not an editor or shell: only they check. Make several changes in one call, all or nothing; the check runs once per file at the end. At most 20 changes in 10 files; later changes build on earlier ones.
 
         Args:
             changes: JSON list of objects with tool (replace_symbol, replace_in_symbol, add_code, edit_file, write_file), path and the fields of that tool, for example [{"tool":"replace_symbol","path":"a.py","symbol":"A.f","new_source":"..."}]
@@ -297,7 +327,6 @@ class FileEdits(ToolboxSurface):  # pylint: disable=too-many-public-methods
         intended: dict[str, dict[str, str]] = {rel: {} for rel in files}
         numbers: dict[str, list[int]] = {rel: [] for rel in files}
         notes: list[str] = []
-        prepared: set[str] = set()
         for number, (item, rel) in enumerate(zip(items, targets, strict=True), 1):
             try:
                 fresh = rel not in texts
@@ -309,7 +338,6 @@ class FileEdits(ToolboxSurface):  # pylint: disable=too-many-public-methods
                     intended[rel],
                     item,
                     fresh=fresh,
-                    prepared=prepared,
                 )
             except (ToolError, SyntaxError, ValueError) as error:
                 shown = item.get("symbol") or item["path"]
@@ -322,7 +350,7 @@ class FileEdits(ToolboxSurface):  # pylint: disable=too-many-public-methods
             numbers[rel].append(number)
             if note:
                 notes.append(f"Change {number}: {note}")
-        verdicts = self._batch_verdicts(files, original, texts, intended, prepared)
+        verdicts = self._batch_verdicts(files, original, texts, intended)
         self._refuse_blocked(verdicts, numbers)
         return self._batch_commit(
             files,
@@ -362,12 +390,12 @@ class FileEdits(ToolboxSurface):  # pylint: disable=too-many-public-methods
         expected_count: int = 0,
         hits: str = "",
     ) -> str:
-        r"""Replace a pattern in all files matching glob, all or nothing; every file goes through the write gate. dry_run=true shows the numbered hits as a diff and writes nothing.
+        r"""Replace a pattern in all Python files matching glob (a hit in another file refuses the whole call), all or nothing; every file goes through the write gate. dry_run=true shows the numbered hits as a diff and writes nothing.
 
         Args:
             pattern: the text to find, or a regular expression with mode regex
             replacement: the new text (with mode regex it may contain \1)
-            glob: file pattern, comma for several (*.py, docs/*.md)
+            glob: file name pattern (*.py) or, with a slash, a path pattern from the project folder (docs/*.md, src/**/*.py; ** is any number of folders); comma for several
             mode: literal or regex (\1 in the replacement)
             dry_run: only show the hits, write nothing
             expected_count: the expected number of hits; if it differs nothing happens
@@ -441,6 +469,16 @@ class FileEdits(ToolboxSurface):  # pylint: disable=too-many-public-methods
             glob,
             by_regex=by_regex,
         )
+        others = [rel for rel in found if not rel.endswith(PYTHON_SUFFIXES)]
+        if others:
+            shown = ", ".join(others[:OTHER_FILES_SHOWN]) + (
+                " ..." if len(others) > OTHER_FILES_SHOWN else ""
+            )
+            msg = (
+                f"replace_in_files changes only Python files (.py, .pyi); the pattern also has hits in {shown}. "
+                "Nothing was written, no file was changed. Narrow the glob to Python files (*.py); change other files with the tools of your client."
+            )
+            raise ReplaceError(msg)
         total = sum(len(items) for items in found.values())
         if not total:
             return f"No hits ({searched} files matching {glob or '*.py'} searched). Nothing was written. Check the pattern and the glob."
@@ -507,9 +545,10 @@ class FileEdits(ToolboxSurface):  # pylint: disable=too-many-public-methods
         )
 
     # -- the tools by line number
-    def _require_read(self, rel: str) -> str:
-        """Return the text of a file a line tool works on: it must have been read (`read_file`) and not changed since."""
+    def _require_read(self, rel: str, tool: str) -> str:
+        """Return the text of a Python file a line tool works on: it must have been read (`read_file`) and not changed since."""
         self._refuse_secret(rel, "changed")
+        self._require_python(rel, tool)
         if rel not in self.files.seen:
             msg = f"{rel} has not been read yet: line numbers are only right for the state that was read. Read it with read_file first. Nothing was written."
             raise ToolError(msg)
@@ -558,7 +597,7 @@ class FileEdits(ToolboxSurface):  # pylint: disable=too-many-public-methods
         end_line: int,
         new_text: str,
     ) -> str:
-        """Replace the lines start_line to end_line (1-based, inclusive) of a file that was read with read_file first; only when the symbol tools do not fit.
+        """Replace the lines start_line to end_line (1-based, inclusive) of a Python file that was read with read_file first; only when the symbol tools do not fit.
 
         Args:
             path: the file, relative to the project
@@ -568,7 +607,7 @@ class FileEdits(ToolboxSurface):  # pylint: disable=too-many-public-methods
 
         """
         rel = self.files.rel(path)
-        before = self._require_read(rel)
+        before = self._require_read(rel, "replace_lines")
         return self._run_lines(
             rel,
             before,
@@ -576,7 +615,7 @@ class FileEdits(ToolboxSurface):  # pylint: disable=too-many-public-methods
         )
 
     def delete_lines(self, path: str, start_line: int, end_line: int) -> str:
-        """Delete the lines start_line to end_line (1-based, inclusive) of a file that was read with read_file first.
+        """Delete the lines start_line to end_line (1-based, inclusive) of a Python file that was read with read_file first.
 
         Args:
             path: the file, relative to the project
@@ -585,7 +624,7 @@ class FileEdits(ToolboxSurface):  # pylint: disable=too-many-public-methods
 
         """
         rel = self.files.rel(path)
-        before = self._require_read(rel)
+        before = self._require_read(rel, "delete_lines")
         return self._run_lines(
             rel,
             before,
@@ -593,7 +632,7 @@ class FileEdits(ToolboxSurface):  # pylint: disable=too-many-public-methods
         )
 
     def insert_at_line(self, path: str, line: int, new_text: str) -> str:
-        """Insert new_text before the line `line` (1-based; the number of lines plus 1 appends) in a file that was read with read_file first.
+        """Insert new_text before the line `line` (1-based; the number of lines plus 1 appends) in a Python file that was read with read_file first.
 
         Args:
             path: the file, relative to the project
@@ -602,7 +641,7 @@ class FileEdits(ToolboxSurface):  # pylint: disable=too-many-public-methods
 
         """
         rel = self.files.rel(path)
-        before = self._require_read(rel)
+        before = self._require_read(rel, "insert_at_line")
         return self._run_lines(
             rel,
             before,
@@ -611,7 +650,7 @@ class FileEdits(ToolboxSurface):  # pylint: disable=too-many-public-methods
 
     # -- a unified diff
     def apply_patch(self, patch: str) -> str:
-        """Apply a unified diff (git diff; several files and new files with /dev/null are fine), all or nothing: every file goes through the write gate, a refusal names the file and the section.
+        """Apply a unified diff of Python files (git diff; several files and new files with /dev/null are fine), all or nothing: every file goes through the write gate, a refusal names the file and the section.
 
         Args:
             patch: the diff (diff --git / --- a/path / +++ b/path / @@ sections); context and removed lines must stand in the file exactly like this
@@ -667,6 +706,7 @@ class FileEdits(ToolboxSurface):  # pylint: disable=too-many-public-methods
             msg = "Renaming or moving works with move_file, not with a diff."
             raise ToolError(msg)
         self._refuse_secret(rel, "changed")
+        self._require_python(rel, "apply_patch")
         exists = self.files.exists(rel)
         if entry.created:
             if exists:
@@ -675,7 +715,7 @@ class FileEdits(ToolboxSurface):  # pylint: disable=too-many-public-methods
             before, after = "", created_text(entry)
         else:
             if not exists or self.files.is_dir(rel):
-                msg = f"{rel} does not exist (list_files or grep shows the path; a new file starts with --- /dev/null)."
+                msg = f"{rel} does not exist (outline of a folder or grep shows the path; a new file starts with --- /dev/null)."
                 raise ToolError(msg)
             before = self.files.read(rel)
             after = apply_hunks(before, entry.hunks)

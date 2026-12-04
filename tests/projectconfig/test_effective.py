@@ -50,7 +50,6 @@ def test_a_bare_project_has_defaults_and_detected_values(
 ) -> None:
     (project / "pyproject.toml").write_text("[tool.pytest.ini_options]\n")
     report = effective.compute(project, dirs)
-    assert setting(report, "gate_mode").source == "default"
     assert setting(report, "language_server").value == "on"
     assert setting(report, "test_runner") == effective.Setting(
         "test_runner",
@@ -58,9 +57,6 @@ def test_a_bare_project_has_defaults_and_detected_values(
         "detected",
     )
     assert setting(report, "python").source == "default"
-    assert setting(report, "gate_profile").note.endswith(
-        "not confirmed by the user yet",
-    )
     assert not report.questions
 
 
@@ -68,35 +64,17 @@ def test_a_user_value_wins_and_says_user(dirs: Dirs, project: Path) -> None:
     store.SettingsFile(dirs.project_config(project)).apply(
         {
             ("ignore",): ["gen/"],
-            ("code_gate", "mode"): "strict",
             ("test_runner",): "unittest",
         },
     )
     report = effective.compute(project, dirs)
     assert setting(report, "ignore") == effective.Setting("ignore", "gen/", "user")
-    assert setting(report, "gate_mode") == effective.Setting(
-        "gate_mode",
-        "strict",
-        "user",
-    )
     assert setting(report, "test_command") == effective.Setting(
         "test_command",
         "python -m unittest",
         "user",
         "of the runner",
     )
-
-
-def test_the_global_gate_table_counts_as_user_and_confirms_the_profile(
-    dirs: Dirs,
-    project: Path,
-) -> None:
-    dirs.config.mkdir(parents=True)
-    dirs.config_file.write_text('[code_gate]\nprofile = "project"\nchosen = true\n')
-    report = effective.compute(project, dirs)
-    assert setting(report, "gate_profile").value == "project"
-    assert setting(report, "gate_profile").source == "user"
-    assert "not confirmed" not in setting(report, "gate_profile").note
 
 
 def test_the_values_of_pyproject_rank_below_the_user(dirs: Dirs, project: Path) -> None:
@@ -119,16 +97,14 @@ def test_a_request_of_the_project_for_a_sensitive_key_is_a_question_not_a_settin
     project: Path,
 ) -> None:
     (project / "pyproject.toml").write_text(
-        '[tool.fachwerk-mcp]\ngate_mode = "off"\ntest_command = "make test"\n',
+        '[tool.fachwerk-mcp]\ntest_command = "make test"\n',
     )
     report = effective.compute(project, dirs)
-    assert setting(report, "gate_mode").source == "default"
-    assert setting(report, "gate_mode").value == "normal"
     asked = {q.key: q for q in report.questions}
-    assert asked["gate_mode"].candidates == ("off",)
-    assert "only the user can confirm" in asked["gate_mode"].evidence[0]
+    assert asked["test_command"].candidates == ("make test",)
+    assert "only the user can confirm" in asked["test_command"].evidence[0]
     # such a question names no assumption in other tools
-    assert effective.assumptions(report, ["gate_mode", "test_command"]) == []
+    assert effective.assumptions(report, ["test_command"]) == []
 
 
 def test_two_environments_are_an_open_question_with_the_assumption(

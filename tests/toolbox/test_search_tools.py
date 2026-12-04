@@ -317,6 +317,19 @@ def test_read_file_refuses_secrets_outside_links_and_hidden_folders(
     assert "abc" not in error_text(lambda: sample.read_file(".env"))
 
 
+def test_read_file_and_grep_still_read_files_that_are_not_python(
+    sample: ReadingBox,
+) -> None:
+    (sample.root / "config.toml").write_text(
+        '[tool]\nname = "demo"\n', encoding="utf-8"
+    )
+    (sample.root / ".env").write_text("name=hunter3\n", encoding="utf-8")
+    assert 'name = "demo"' in sample.read_file("config.toml")
+    assert "config.toml" in sample.grep("demo", glob="*.toml")
+    assert "hunter3" not in sample.grep("hunter3", glob="*")
+    assert "hunter3" not in error_text(lambda: sample.read_file(".env"))
+
+
 def test_secret_files_stay_out_of_the_overview_and_the_symbol_search(
     tmp_path: Path,
 ) -> None:
@@ -429,3 +442,31 @@ def test_grep_skips_a_file_that_is_not_text_and_only_code_skips_other_languages(
     code = sample.grep("LIMIT", glob="*.html,*.py", only_code=True)
     assert "sample.py" in code
     assert "page.html" not in code
+
+
+def test_search_files_matches_a_glob_with_a_slash_against_the_path(
+    sample: ReadingBox,
+) -> None:
+    write_files(
+        sample.root,
+        {
+            "a/one.py": "X = 1\n",
+            "a/deep/two.py": "X = 2\n",
+            "b/one.py": "X = 3\n",
+            "top.py": "X = 4\n",
+        },
+    )
+    assert sample._search_files(["."], "a/*.py", "") == ["a/one.py"]
+    assert sorted(sample._search_files(["."], "a/**/*.py", "")) == [
+        "a/deep/two.py",
+        "a/one.py",
+    ]
+    assert sample._search_files(["."], "b/one.py", "") == ["b/one.py"]
+    assert sample._search_files(["."], "one.py", "") == ["a/one.py", "b/one.py"]
+    assert sorted(sample._search_files(["."], "**/*.py", "a/**")) == [
+        "b/one.py",
+        "sample.py",
+        "top.py",
+    ]
+    assert "a/one.py" in sample.grep("X", glob="a/*.py")
+    assert "b/one.py" not in sample.grep("X", glob="a/*.py")

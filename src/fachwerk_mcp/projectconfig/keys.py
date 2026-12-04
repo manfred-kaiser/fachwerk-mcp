@@ -2,15 +2,15 @@
 """The keys a proposal may name, what each may be set to, and the keys that only the user sets.
 
 A proposal of the model can change a setting only when the server can act on it and check its value: the interpreter, the source folders, the test runner and the test
-command, the folders and file patterns left out of the index, the file patterns kept from the model, the language server (on or off) and the mode of the write gate.
+command, the folders and file patterns left out of the index, the file patterns kept from the model, and the language server (on or off).
 
-Two kinds of keys can never be proposed, not even for the user to confirm:
+Three kinds of keys can never be proposed, not even for the user to confirm:
 
-- keys that **widen** what the model may do: the access level, allowed roots, commands outside the sandbox, the switches of the sandbox (`protect_git`, shared places);
-- keys that **weaken the checks**: the profile of the write gate and its per-tool switches (`code_gate.profile`, `code_gate.chain`, `code_gate.tools`, `code_gate.missing_tool`, ...).
-  Their single list is `fachwerk_mcp.code.project_settings.USER_ONLY_GATE_KEYS`; this module adds `code_gate.tools` and `code_gate.steps`, which start commands or skip steps.
+- keys that **widen** what the model may do: the access level, allowed roots, the places outside the sandbox, the switches of the sandbox (`protect_git`, shared places);
+- the recorded versions of the checking tools (`tool_versions`): accepting new ones is the user's decision (`fachwerk-mcp gate accept-versions`);
+- keys that **weaken the checks**: `code_gate.profile` and `code_gate.missing_tool`. Their single list is `fachwerk_mcp.code.project_settings.USER_ONLY_GATE_KEYS`.
 
-The user sets them on the command line (`fachwerk-mcp gate set ...`) or in the answer to the first-use question.
+The user sets them in the configuration file.
 """
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any, Final
 
-from fachwerk_mcp.code.project_settings import GATE_MODES, MAX_LIST, USER_ONLY_GATE_KEYS
+from fachwerk_mcp.code.project_settings import MAX_LIST, USER_ONLY_GATE_KEYS
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -49,10 +49,14 @@ WIDENING: Final = {
     "paths_ro": "places shown to the sandbox are set in the [sandbox] table of the configuration file",
     "paths_rw": "places shown to the sandbox are set in the [sandbox] table of the configuration file",
     "programs": "programs shown to the sandbox are set in the [sandbox] table of the configuration file",
-    "commands": "commands outside the sandbox are never possible; the user answers the question of the tool",
+    "commands": "places outside the sandbox are set in the [sandbox] table of the configuration file",
 }
-#: keys of `[code_gate]` that only the user sets (the keys of `USER_ONLY_GATE_KEYS` and two more that start commands or skip steps)
-USER_ONLY_GATE: Final = frozenset({*USER_ONLY_GATE_KEYS, "tools", "steps"})
+#: names a proposal could use for the recorded versions of the checking tools; only the user accepts new versions (`fachwerk-mcp gate accept-versions`)
+VERSION_KEYS: Final = frozenset(
+    {"tool_versions", "versions", "code_gate.versions", "code_gate.tool_versions"}
+)
+#: keys of `[code_gate]` that only the user sets
+USER_ONLY_GATE: Final = USER_ONLY_GATE_KEYS
 GATE_PREFIX: Final = "code_gate."
 
 
@@ -218,12 +222,6 @@ SPECS: Final = {
             _flag,
             ("language_server",),
         ),
-        KeySpec(
-            "gate_mode",
-            "mode of the write gate: strict, normal or off",
-            _choice(GATE_MODES),
-            ("code_gate", "mode"),
-        ),
     )
 }
 NAMES: Final = tuple(SPECS)
@@ -238,7 +236,7 @@ class Checked:
 
 
 def flatten(changes: Mapping[str, Any]) -> dict[str, Any]:
-    """Return the proposal with one level of nesting resolved (`{"code_gate": {"mode": "strict"}}` becomes `code_gate.mode`)."""
+    """Return the proposal with one level of nesting resolved (`{"code_gate": {"profile": "light"}}` becomes `code_gate.profile`)."""
     flat: dict[str, Any] = {}
     for key, value in changes.items():
         if key == "code_gate" and isinstance(value, dict):
@@ -251,11 +249,13 @@ def flatten(changes: Mapping[str, Any]) -> dict[str, Any]:
 
 def _refusal(key: str) -> str:
     """Return why a key cannot be proposed."""
+    if key in VERSION_KEYS:
+        return f"{key}: new versions of the checking tools are accepted by the user alone (`fachwerk-mcp gate accept-versions`), never proposed"
     if key.startswith(GATE_PREFIX):
         inner = key.removeprefix(GATE_PREFIX)
         if inner in USER_ONLY_GATE:
-            return f"{key} can only be set by the user (command line `fachwerk-mcp gate set ...` or the first-use answer), never proposed"
-        return f"{key} is not a setting; the gate mode is gate_mode"
+            return f"{key} can only be set by the user (configuration file), never proposed"
+        return f"{key} is not a setting a proposal can change; known keys: {', '.join(NAMES)}"
     if key in WIDENING:
         return f"{key} widens what the model may do, so it is never proposed: {WIDENING[key]}"
     return (
@@ -264,13 +264,13 @@ def _refusal(key: str) -> str:
 
 
 def check(changes: Mapping[str, Any], root: Path) -> Checked:
-    """Check a proposal: only known keys, valid values. `gate_mode` and `code_gate.mode` are the same key; a value of `None` clears the key (the detected value applies again)."""
+    """Check a proposal: only known keys, valid values. a value of `None` clears the key (the detected value applies again)."""
     values: dict[str, Value | None] = {}
     problems: list[str] = []
     if not changes:
         problems.append("the proposal changes nothing")
     for key, value in flatten(changes).items():
-        name = "gate_mode" if key == f"{GATE_PREFIX}mode" else key
+        name = key
         spec = SPECS.get(name)
         if spec is None:
             problems.append(_refusal(key))

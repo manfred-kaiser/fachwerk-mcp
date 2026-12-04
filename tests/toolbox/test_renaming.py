@@ -14,7 +14,6 @@ from unittest import mock
 import pytest
 
 from fachwerk_mcp.code.toolbox import ToolError
-from fachwerk_mcp.lsp import config as lsp_config
 from fachwerk_mcp.lsp.client import LspUnavailableError
 from fachwerk_mcp.lsp.hub import LspHub
 from fachwerk_mcp.lsp.models import (
@@ -26,6 +25,7 @@ from fachwerk_mcp.lsp.models import (
     TextEdit,
     WorkspaceEdit,
 )
+from tests.lsp.support import real_hub, ty_program
 from tests.toolbox.support_writing import build_project, make_box, snapshot
 
 if TYPE_CHECKING:
@@ -483,12 +483,36 @@ def test_a_definition_the_syntax_cannot_find_in_its_file_goes_to_the_scopes(
 
 # -- the real server
 def test_the_real_ty_renames_like_the_syntax(tmp_path: Path) -> None:
-    if lsp_config.bundled("ty") is None:
+    if ty_program() is None:
         pytest.skip("ty is not installed next to the interpreter or on PATH")
     root = build_project(tmp_path / "real", EXTRA)
-    with LspHub(python_for=lambda _root: sys.executable, tick_seconds=3600) as real:
+    with real_hub(lambda _root: sys.executable) as real:
         answer = make_box(root, hub=real).rename_symbol("slugify_title", "make_slug")
     assert answer.startswith("Renamed slugify_title -> make_slug: 5 places in 3 files.")
     assert "(language server)" in answer, answer
     assert "def make_slug" in read(root, "pkg/services.py")
     assert read(root, "pkg/notes.py") == NOTES
+
+
+def test_the_scan_for_places_stops_after_its_time_limit(tmp_path: Path) -> None:
+    # pylint: disable=protected-access
+    extra = {
+        f"pkg/use_{n}.py": "from pkg.shapes import Shape\n\n\ndef f(s: Shape) -> int:\n    return s.area()\n"
+        for n in range(20)
+    }
+    root = build_project(tmp_path / "proj", {**EXTRA, **extra})
+    box = make_box(root)
+    targets = box._reference_targets("Shape.area")
+    full, _unique, _texts = box._target_places(targets[0])
+    assert box.places_skipped == 0
+    cut, _unique, _texts = box._target_places(targets[0], 0.0)
+    assert box.places_skipped > 0
+    assert len(cut) < len(full)
+
+
+def test_a_rename_is_one_undo_group_also_when_the_history_is_full(box: Box) -> None:
+    for number in range(35):
+        box.write(f"pkg/extra_{number}.py", "", f"VALUE_{number} = {number}\n")
+    box.rename_symbol("slugify_title", "make_slug")
+    assert len(box.history[-1]) == 3, "the three files of the rename are the last group"
+    assert [entry[0] for entry in box.history[-2]] == ["pkg/extra_34.py"]

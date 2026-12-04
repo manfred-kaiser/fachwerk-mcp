@@ -1,12 +1,12 @@
 # Copyright 2026 The Fachwerk authors. Released under the MIT license.
 """Named tool profiles for external clients: what a conversation may do, in one word.
 
-| Profile | code tools | memories | commands | questions of the client |
+| Profile | code tools | settings proposals | tests | questions of the client |
 |---|---|---|---|---|
-| `read` | read | read | no | n/a |
-| `plan` | read | read and write | no | n/a |
-| `edit` | read and change | read and write | no | as the client decides |
-| `auto` | read, change and run | read and write | yes (sandbox) | the tools do not claim to be destructive, so a client does not ask |
+| `read` | read | no | no | n/a |
+| `plan` | read | yes | no | n/a |
+| `edit` | read and change | yes | no | as the client decides |
+| `auto` | read, change and run | yes | yes (sandbox) | the tools do not claim to be destructive, so a client does not ask |
 
 A profile can only **restrict** what the level of the token allows (`read` < `write` < `run`); it never widens it. The profile comes from the token, else from the
 setting `profile` of the project (`project_settings.py`); with neither the level alone decides. A project can also set `read_only = true` and
@@ -20,13 +20,13 @@ from dataclasses import dataclass
 
 @dataclass(frozen=True)
 class Profile:
-    """What a profile allows: changing code, running commands, writing memories, and whether the tools carry a destructive hint."""
+    """What a profile allows: changing code, running tests, proposing settings, and whether the tools carry a destructive hint."""
 
     name: str
     summary: str
     write: bool
     run: bool
-    memory_write: bool
+    propose: bool
     quiet: bool = False
 
 
@@ -35,31 +35,31 @@ PROFILES = {
     for p in (
         Profile(
             "read",
-            "read only: code, git, memories",
+            "read only",
             write=False,
             run=False,
-            memory_write=False,
+            propose=False,
         ),
         Profile(
             "plan",
-            "read and write memories, do not change the code",
+            "read and propose settings, do not change the code",
             write=False,
             run=False,
-            memory_write=True,
+            propose=True,
         ),
         Profile(
             "edit",
-            "read, change code and write memories, no commands",
+            "read, change code and propose settings, no tests",
             write=True,
             run=False,
-            memory_write=True,
+            propose=True,
         ),
         Profile(
             "auto",
-            "everything including commands in the sandbox; the tools do not report themselves as destructive, so the client does not ask",
+            "everything including tests in the sandbox; the tools do not report themselves as destructive, so the client does not ask",
             write=True,
             run=True,
-            memory_write=True,
+            propose=True,
             quiet=True,
         ),
     )
@@ -84,7 +84,7 @@ class Rights:
     name: str
     write: bool
     run: bool
-    memory_write: bool
+    propose: bool
     quiet: bool
     #: tools that are not offered (names without the prefix `code_`)
     excluded: frozenset[str]
@@ -118,22 +118,22 @@ def effective(
     if profile and chosen is None:
         notes.append(f"Profile {profile!r} is unknown and ignored.")
     if chosen is None:
-        name = {"read": "read", "write": "edit", "run": "edit + commands"}.get(
+        name = {"read": "read", "write": "edit", "run": "edit + tests"}.get(
             level,
             level,
         )
-        write, run, memory_write, quiet = can_write, can_run, can_write, False
+        write, run, propose, quiet = can_write, can_run, can_write, False
     else:
         name = chosen.name
         write, run = chosen.write and can_write, chosen.run and can_run
-        memory_write, quiet = chosen.memory_write, chosen.quiet and run
+        propose, quiet = chosen.propose, chosen.quiet and run
         if chosen.write and not can_write:
             notes.append(
                 f"Profile {chosen.name!r} wanted to change code; the level {level!r} of the token does not allow it.",
             )
         if chosen.run and not can_run:
             notes.append(
-                f"Profile {chosen.name!r} wanted to run commands; the level {level!r} of the token does not allow it.",
+                f"Profile {chosen.name!r} wanted to run tests; the level {level!r} of the token does not allow it.",
             )
     if read_only:
         if write or run:
@@ -144,7 +144,7 @@ def effective(
         name,
         write,
         run,
-        memory_write,
+        propose,
         quiet,
         normalize(exclude),
         tuple(notes),

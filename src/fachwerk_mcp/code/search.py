@@ -281,7 +281,10 @@ def count_dependencies(root: Path, data: dict[str, Any]) -> str:
     listed = project.get("dependencies", [])
     count = len(listed) if isinstance(listed, list) else 0
     sources: list[str] = []
-    if "dependencies" in project.get("dynamic", []) or not listed:
+    dynamic = "dependencies" in project.get("dynamic", [])
+    if dynamic and not _requirement_files(data):
+        return "dependencies dynamic (source not recognized)"
+    if dynamic or not listed:
         for name in _requirement_files(data):
             try:
                 text = (root / name).read_text(encoding="utf-8")

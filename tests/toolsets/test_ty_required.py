@@ -1,0 +1,219 @@
+# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+"""The server does nothing without ty set up in the project: every tool but the information tools answers with the same message and changes nothing."""
+
+from __future__ import annotations
+
+import shutil
+import sys
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+import pytest
+from mcp.client import Client
+
+from tests.toolsets.support import NEW_NET, call, make_server
+
+if TYPE_CHECKING:
+    from fachwerk_mcp.storage.dirs import Dirs
+
+TY = shutil.which("ty", path=str(Path(sys.executable).parent))
+pytestmark = pytest.mark.skipif(
+    TY is None, reason="ty is not installed next to the interpreter"
+)
+
+BLOCKED = "fachwerk-mcp is not usable: ty is not set up for this project."
+#: a call of every kind of tool (read, search, navigate, write, run, notes)
+REFUSED_CALLS = [
+    ("code_project_overview", {}),
+    ("code_project_overview", {}),
+    ("code_grep", {"pattern": "net"}),
+    ("code_read_file", {"path": "shop/pricing.py"}),
+    ("code_find_symbol", {"name": "net"}),
+    ("code_check", {"path": "shop/pricing.py"}),
+    ("code_check_changed", {}),
+    ("code_check_changed", {}),
+    ("code_lsp_hover", {"path": "shop/pricing.py", "line": 4, "column": 5}),
+    ("code_lsp_diagnostics", {"path": "shop/pricing.py"}),
+    ("code_read_library_source", {"module": "json"}),
+    (
+        "code_replace_symbol",
+        {"path": "shop/pricing.py", "symbol": "net", "new_source": NEW_NET},
+    ),
+    ("code_write_file", {"path": "shop/new.py", "content": "X = 1\n"}),
+    ("code_run_tests", {}),
+    ("fachwerk_info", {"topic": "start"}),
+]
+#: what keeps working: the tools that say what is missing, the manual, the settings
+OPEN_CALLS = ["server_info", "setup_status", "config_get", "config_status"]
+
+
+@pytest.fixture
+def bare(shop: Path) -> Path:
+    """Return the project without a ty configuration."""
+    (shop / "ty.toml").unlink()
+    return shop
+
+
+def files_of(root: Path) -> dict[str, bytes]:
+    return {
+        p.relative_to(root).as_posix(): p.read_bytes()
+        for p in sorted(root.rglob("*"))
+        if p.is_file()
+    }
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(("tool", "arguments"), REFUSED_CALLS)
+async def test_every_tool_but_the_information_tools_refuses_without_the_configuration(
+    bare: Path, dirs: Dirs, tool: str, arguments: dict[str, object]
+) -> None:
+    before = files_of(bare)
+    async with Client(make_server(dirs, bare)) as client:
+        failed, text = await call(client, tool, **arguments)
+    assert failed
+    assert BLOCKED in text
+    assert "no ty configuration" in text
+    assert "What the server found in this project" in text
+    assert "Decisions that belong to the user" in text
+    assert "[tool.ty" in text
+    assert text.endswith("no restart of the server is needed.")
+    assert files_of(bare) == before
+
+
+@pytest.mark.anyio
+async def test_the_information_tools_work_and_say_what_is_missing(
+    bare: Path, dirs: Dirs
+) -> None:
+    async with Client(make_server(dirs, bare)) as client:
+        failed, info = await call(client, "server_info")
+        assert not failed
+        assert "ty: NOT SET UP" in info
+        failed, status = await call(client, "setup_status")
+        assert not failed
+        assert status.startswith("ty is NOT set up")
+        assert "ty configuration: MISSING" in status
+        assert "ty program: found, ty " in status
+        assert "Requirements" not in status
+        failed, manual = await call(client, "fachwerk_info", topic="setup")
+        assert not failed
+        assert "Requirements" in manual
+        assert "setup" in (await call(client, "fachwerk_info"))[1]
+        failed, config = await call(client, "config_get")
+        assert not failed
+        assert "Settings of project" in config
+        failed, _ = await call(client, "config_status")
+        assert not failed
+
+
+@pytest.mark.anyio
+async def test_after_the_setup_the_tools_work_and_setup_status_is_green(
+    bare: Path, dirs: Dirs
+) -> None:
+    async with Client(make_server(dirs, bare)) as client:
+        assert (await call(client, "code_project_overview"))[0]
+        (bare / "ty.toml").write_text(
+            '[rules]\nmissing-argument = "error"\n', encoding="utf-8"
+        )
+        failed, text = await call(client, "code_project_overview")
+        assert not failed, text
+        failed, status = await call(client, "setup_status")
+        assert not failed
+        assert status.startswith("ty is set up")
+        assert "environment: found" in status
+        assert "rules active: yes" in status
+        _, info = await call(client, "server_info")
+        assert "ty: set up (ty " in info
+        assert ", project;" in info
+
+
+@pytest.mark.anyio
+async def test_a_rule_that_is_switched_off_keeps_the_blocker(
+    bare: Path, dirs: Dirs
+) -> None:
+    (bare / "ty.toml").write_text(
+        '[rules]\nmissing-argument = "ignore"\n', encoding="utf-8"
+    )
+    async with Client(make_server(dirs, bare)) as client:
+        failed, text = await call(client, "code_project_overview")
+        assert failed
+        assert "the rule for the missing argument is switched off" in text
+
+
+@pytest.mark.anyio
+async def test_without_the_ty_program_the_searched_interpreter_is_named(
+    shop: Path, dirs: Dirs, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    venv = tmp_path / "venv" / "bin"
+    venv.mkdir(parents=True)
+    (venv / "python").symlink_to(sys.executable)
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    monkeypatch.setenv("FACHWERK_MCP_PYTHON", str(venv / "python"))
+    monkeypatch.setenv("PATH", str(empty))
+    async with Client(make_server(dirs, shop)) as client:
+        failed, text = await call(client, "code_grep", pattern="net")
+    assert failed
+    assert "the ty program was not found" in text
+    assert str(venv / "python") in text
+    assert "no ty configuration" not in text
+
+
+@pytest.mark.anyio
+async def test_a_ready_project_changes_the_files_as_before(
+    shop: Path, dirs: Dirs
+) -> None:
+    async with Client(make_server(dirs, shop)) as client:
+        failed, text = await call(
+            client,
+            "code_replace_symbol",
+            symbol="net",
+            path="shop/pricing.py",
+            new_source=NEW_NET,
+        )
+    assert not failed, text
+    assert "(gross * 100) // (100 + rate)" in (shop / "shop" / "pricing.py").read_text()
+
+
+@pytest.mark.anyio
+async def test_the_first_refused_call_is_full_the_next_ones_are_short(
+    bare: Path, dirs: Dirs
+) -> None:
+    async with Client(make_server(dirs, bare)) as client:
+        _, first = await call(client, "code_project_overview")
+        _, second = await call(client, "code_grep", pattern="net")
+        _, third = await call(client, "code_check_changed")
+    assert "Decisions that belong to the user" in first
+    assert "Decisions that belong to the user" not in second
+    assert BLOCKED.split(":", maxsplit=1)[0] in second
+    assert "missing: ty configuration" in second
+    assert "`setup_status`" in second
+    assert "`fachwerk_info`" in second
+    assert len(second.split(": ", 1)[1]) < 300
+    assert third.split(": ", 1)[1] == second.split(": ", 1)[1]
+
+
+@pytest.mark.anyio
+async def test_a_changed_state_is_a_first_call_again(bare: Path, dirs: Dirs) -> None:
+    async with Client(make_server(dirs, bare)) as client:
+        _, first = await call(client, "code_project_overview")
+        _, short = await call(client, "code_project_overview")
+        (bare / "ty.toml").write_text(
+            '[rules]\nmissing-argument = "ignore"\n', encoding="utf-8"
+        )
+        _, changed = await call(client, "code_project_overview")
+        _, again = await call(client, "code_project_overview")
+        (bare / "ty.toml").write_text(
+            '[rules]\nmissing-argument = "error"\n', encoding="utf-8"
+        )
+        ok, _ = await call(client, "code_project_overview")
+        (bare / "ty.toml").write_text(
+            '[rules]\nmissing-argument = "ignore"\n', encoding="utf-8"
+        )
+        _, after_recovery = await call(client, "code_project_overview")
+    assert "Decisions that belong" in first
+    assert "Decisions that belong" not in short
+    assert "Decisions that belong" in changed
+    assert "the rule for the missing argument is switched off" in changed
+    assert again == short.replace("ty configuration", "required rules")
+    assert not ok
+    assert "Decisions that belong" in after_recovery

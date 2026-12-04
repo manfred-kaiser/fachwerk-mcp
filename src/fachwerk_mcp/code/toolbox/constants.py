@@ -37,9 +37,6 @@ MAX_CHANGES = 20
 MAX_BATCH_FILES = 10
 #: groups of changes that `undo_changes` can take back (the newest ones)
 MAX_HISTORY = 30
-#: new files that git_diff with a path shows as a diff, and their most lines
-MAX_NEW_DIFFS = 5
-MAX_NEW_LINES = 300
 #: most files with remaining uses that a deletion lists (the text then counts the rest)
 STILL_FILES = 20
 #: most files whose imports are checked after a deletion or a move
@@ -76,10 +73,6 @@ NOISY_FILE = re.compile(
     r"|(^|/)(pyproject\.toml|setup\.cfg|tox\.ini|noxfile\.py|Makefile|Dockerfile|\.pre-commit-config\.ya?ml|requirements[^/]*\.(txt|in)|MANIFEST\.in)$|(^|/)\.github/workflows/",
     re.IGNORECASE,
 )
-WRITE_BY_SCRIPT = re.compile(
-    r"\bsed\s+(-[A-Za-z]*i|--in-place)|\bperl\s+-[A-Za-z]*i|python[\d.]*\b.*(write_text\(|\.write\(|open\([^)]*[\"'][wa]\+?[\"'])",
-    re.DOTALL,
-)
 #: a comment in code a model sent that stands in for code it left out (`# ...`, `# rest of the function unchanged`)
 PLACEHOLDER_COMMENT = re.compile(
     r"#\s*(\.\.\.|…)|#.*\b(rest (of|is|stays)|unchanged|remains (as|the same)|existing code|as before)\b",
@@ -89,7 +82,6 @@ PLACEHOLDER_COMMENT = re.compile(
 #: the tools that read the code and the repository, in the order they are offered (they need no permission beyond reading)
 CODE_READ_TOOLS = (
     "project_overview",
-    "list_files",
     "outline",
     "find_symbol",
     "read_symbol",
@@ -97,10 +89,8 @@ CODE_READ_TOOLS = (
     "find_implementations",
     "grep",
     "read_file",
+    "read_library_source",
     "find_strings",
-    "git_history",
-    "git_status",
-    "git_diff",
 )
 #: the tools that only read (a call that repeats gets a hint, a change makes every earlier read stale)
 READ_ONLY_TOOLS = (

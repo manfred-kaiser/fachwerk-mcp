@@ -5,14 +5,29 @@ from __future__ import annotations
 
 import json
 import shlex
+import shutil
+import sys
 import tomllib
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from fachwerk_mcp import cli
 from fachwerk_mcp.clients import config_lines as cl
 
+if TYPE_CHECKING:
+    from pathlib import Path
+
 JSON_CLIENTS = ("cursor", "vscode", "zed")
+SCRIPT = "/opt/venv/bin/fachwerk-mcp"
+
+
+@pytest.fixture(autouse=True)
+def _uvx_is_installed(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Run the tests with `uvx` on the PATH (the tests of the fallback change this)."""
+    monkeypatch.setattr(
+        shutil, "which", lambda name: f"/usr/bin/{name}" if name == "uvx" else None
+    )
 
 
 def servers(client: str, text: str) -> dict[str, Any]:
@@ -132,3 +147,71 @@ def test_no_line_mentions_the_old_names() -> None:
         ):
             assert "manage.py" not in text
             assert "--drafts" not in text
+
+
+def _without_uvx(monkeypatch: pytest.MonkeyPatch, script: str | None) -> None:
+    # the interpreter of the test lies elsewhere, so the script next to it does not exist and the one on the PATH counts
+    monkeypatch.setattr(sys, "executable", "/nonexistent/bin/python3")
+    monkeypatch.setattr(
+        shutil, "which", lambda name: script if name == "fachwerk-mcp" else None
+    )
+
+
+@pytest.mark.parametrize("client", cl.CLIENTS)
+def test_without_uvx_the_entry_runs_the_installed_script(
+    client: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _without_uvx(monkeypatch, SCRIPT)
+    text = cl.stdio_config(client, "read")
+    expected = [SCRIPT, "stdio", "--level", "read"]
+    assert "uvx" not in text
+    if client == "claude-code":
+        assert shlex.split(text) == [
+            "claude",
+            "mcp",
+            "add",
+            "fachwerk",
+            "--",
+            *expected,
+        ]
+    elif client == "opencode":
+        assert servers(client, text)["command"] == expected
+    else:
+        entry = servers(client, text)
+        assert [entry["command"], *entry["args"]] == expected
+    assert cl.launcher_note() == f"uvx not found, using {SCRIPT}"
+
+
+def test_without_uvx_and_without_a_script_on_the_path_the_script_next_to_python_is_used(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _without_uvx(monkeypatch, None)
+    monkeypatch.setattr(sys, "executable", "/opt/venv/bin/python3")
+    assert cl.stdio_command() == [SCRIPT, "stdio"]
+
+
+def test_the_script_next_to_the_running_python_wins_over_another_installation(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    folder = tmp_path / "venv" / "bin"
+    folder.mkdir(parents=True)
+    own = folder / "fachwerk-mcp"
+    own.write_text("#!/bin/sh\n", encoding="utf-8")
+    _without_uvx(monkeypatch, "/usr/local/bin/fachwerk-mcp")
+    monkeypatch.setattr(sys, "executable", str(folder / "python3"))
+    assert cl.stdio_command() == [str(own), "stdio"]
+
+
+def test_with_uvx_there_is_no_note() -> None:
+    assert cl.launcher_note() == ""
+    assert cl.stdio_command() == ["uvx", "fachwerk-mcp", "stdio"]
+
+
+def test_print_config_says_on_stderr_that_uvx_is_missing(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _without_uvx(monkeypatch, SCRIPT)
+    assert cli.main(["print-config", "cursor"]) == 0
+    captured = capsys.readouterr()
+    assert SCRIPT in captured.out
+    assert f"uvx not found, using {SCRIPT}" in captured.err

@@ -1,5 +1,9 @@
 """Generates the images of the README and the documentation (SVG).
 
+The demo shows the text of real answers of the server (version 0.2.0.dev0 with ruff 0.17.6
+and ty 1.1.0), taken from a run against a small example project. Long lines are wrapped at word
+boundaries and whole lines are left out with `...`; nothing else is changed.
+
 Usage: python scripts/make_images.py docs/_static
 """
 import pathlib, sys
@@ -8,12 +12,14 @@ FONT = "system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, s
 MONO = "ui-monospace, SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace"
 GOLD, GREEN, RED, WHITE = "#F6B91D", "#68D391", "#FC8181", "#FFFFFF"
 
-def head(w, h, title):
-    return f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" width="{w}" height="{h}" role="img" aria-label="{title}">
-  <title>{title}</title>
+def head(w, h, title, desc):
+    return f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" width="{w}" height="{h}" role="img" aria-labelledby="title desc">
+  <title id="title">{title}</title>
+  <desc id="desc">{desc}</desc>
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2C5282"/><stop offset="1" stop-color="#12284A"/></linearGradient>
     <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#FFFFFF"/></marker>
+    <marker id="arrs" viewBox="0 0 10 10" refX="2" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M10 0 L0 5 L10 10 z" fill="#FFFFFF"/></marker>
     <marker id="arrg" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="{GREEN}"/></marker>
     <marker id="arrr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="{RED}"/></marker>
   </defs>
@@ -29,200 +35,118 @@ def box(x, y, w, h, label, sub=None, accent=None, size=15):
     so = 1 if accent else 0.4
     s = f'  <rect x="{x}" y="{y}" width="{w}" height="{h}" rx="10" fill="#FFFFFF" fill-opacity="0.10" stroke="{stroke}" stroke-opacity="{so}" stroke-width="1.5"/>\n'
     if sub:
-        s += text(x + w/2, y + h/2 - 2, label, size, weight=600)
-        s += text(x + w/2, y + h/2 + 17, sub, 12, opacity=0.75)
+        s += text(x + w/2, y + h/2 - 4, label, size, weight=600)
+        s += text(x + w/2, y + h/2 + 17, sub, 14, opacity=0.92)
     else:
         s += text(x + w/2, y + h/2 + 5, label, size, weight=600)
     return s
 
-# ------------------------------------------------------------ 1. write gate pipeline
-W, H = 960, 330
-g = head(W, H, "The write gate: an edit passes syntax, structure, format, lint, types and mypy in one call; only then is it written. A failed check writes nothing.")
-g += text(W/2, 40, "One call: edit, check, write", 22, weight=700)
-g += text(W/2, 64, "Nothing reaches your files until every check has passed", 14, opacity=0.8)
-y, h = 110, 62
-steps = [("Syntax", "ast", 96), ("Structure", "tree diff", 104), ("Fix + format", "isort · black", 120), ("Lint", "ruff · flake8 · pylint · bandit", 200), ("Types", "ty · mypy", 110)]
-x0, gap = 112, 14
-# bracket label
-bx1 = x0 - 10; bx2 = x0 + sum(s[2] for s in steps) + (len(steps)-1)*gap + 10
-g += f'  <rect x="{bx1}" y="{y-14}" width="{bx2-bx1}" height="{h+28}" rx="14" fill="none" stroke="{GOLD}" stroke-width="1.5" stroke-dasharray="6 5"/>\n'
-g += text((bx1+bx2)/2, y-22, "write gate", 12, fill=GOLD, weight=700)
-# edit node
-g += f'  <circle cx="52" cy="{y+h/2}" r="30" fill="{GOLD}" stroke="#12284A" stroke-width="3"/>\n'
-g += text(52, y+h/2+5, "edit", 15, fill="#12284A", weight=700)
-g += f'  <line x1="84" y1="{y+h/2}" x2="{bx1-3}" y2="{y+h/2}" stroke="#FFFFFF" stroke-width="2" marker-end="url(#arr)"/>\n'
-x = x0
-for i, (a, b, bw) in enumerate(steps):
-    g += box(x, y, bw, h, a, b)
-    if i < len(steps)-1:
-        g += f'  <line x1="{x+bw+1}" y1="{y+h/2}" x2="{x+bw+gap-2}" y2="{y+h/2}" stroke="#FFFFFF" stroke-width="2" marker-end="url(#arr)"/>\n'
-    x += bw + gap
-# written node
-wx = bx2 + 30
-g += f'  <line x1="{bx2+2}" y1="{y+h/2}" x2="{wx-2}" y2="{y+h/2}" stroke="{GREEN}" stroke-width="2.5" marker-end="url(#arrg)"/>\n'
-g += f'  <rect x="{wx}" y="{y+h/2-24}" width="{W-wx-20}" height="48" rx="24" fill="{GREEN}"/>\n'
-g += text(wx + (W-wx-20)/2, y+h/2+5, "written", 15, fill="#12284A", weight=700)
-# rejection branch
-ry = 250
-g += f'  <path d="M{(bx1+bx2)/2} {y+h+14} V{ry-14}" stroke="{RED}" stroke-width="2.5" fill="none" stroke-dasharray="5 4" marker-end="url(#arrr)"/>\n'
-g += text((bx1+bx2)/2 + 14, y+h+38, "any failure", 12, fill=RED, weight=600, anchor="start")
-g += f'  <rect x="{(bx1+bx2)/2-300}" y="{ry-14}" width="600" height="50" rx="12" fill="{RED}" fill-opacity="0.14" stroke="{RED}" stroke-width="1.5"/>\n'
-g += text((bx1+bx2)/2, ry+7, "Rejected: nothing is written", 16, fill=RED, weight=700)
-g += text((bx1+bx2)/2, ry+26, "every finding (file, line, rule, source lines) goes back to the agent", 12.5, opacity=0.85)
-g += f'  <path d="M{(bx1+bx2)/2-300} {ry+11} H52 V{y+h/2+34}" stroke="{RED}" stroke-width="2" fill="none" marker-end="url(#arrr)"/>\n'
-g += text(66, ry-2, "tries again", 12, fill=RED, weight=600, anchor="start")
-g += "</svg>\n"
-(out/"write-gate.svg").write_text(g)
-
-# ------------------------------------------------------------ 2. architecture
-W, H = 960, 470
-a = head(W, H, "Architecture: MCP clients connect over Streamable HTTP or stdio to fachwerk-mcp, which serves several Python projects with an index, language servers, the write gate and a sandbox.")
-a += text(W/2, 38, "One server, many clients, many projects", 22, weight=700)
+# ------------------------------------------------------------ 1. architecture
+W, H = 960, 490
+ARCH_ALT = "OpenCode, Claude Code and other MCP clients connect over stdio or HTTP to one fachwerk-mcp server. The server holds a registry of allowed projects, a symbol index, ruff, ty as language server and a sandbox, and works on several Python projects."
+ARCH_DESC = "Left: three boxes, OpenCode, Claude Code and other MCP clients, with two-way arrows to the server. Below them: stdio serves one client, HTTP serves several clients and needs a bearer token. Middle: the box fachwerk-mcp, built on the official MCP SDK, with five parts: project registry (allowlist of roots, one lock per project), symbol index (cached outside your project), ruff (fixed rules and security rules on every write), ty as language server (your ty: write advice, navigation) and sandbox (tests and commands, bubblewrap, no network). Right: three project folders with two-way arrows to the server. Index, state and tokens live in the XDG folders, not in your projects."
+a = head(W, H, ARCH_ALT, ARCH_DESC)
+a += text(W/2, 38, "One server for several clients and projects", 22, weight=700)
 # clients
-a += text(120, 82, "MCP clients", 13, weight=700, fill=GOLD)
-clients = ["OpenCode", "Claude Code", "Cursor · VS Code · Zed"]
+a += text(119, 84, "MCP clients", 14, weight=700, fill=GOLD)
+clients = ["OpenCode", "Claude Code", "other MCP clients"]
 for i, c in enumerate(clients):
-    a += box(30, 98 + i*74, 180, 52, c, size=14)
-# arrows to server
+    a += box(24, 98 + i*74, 190, 52, c, size=15)
+# two-way arrows between clients and server
 for i in range(3):
     yy = 124 + i*74
-    a += f'  <path d="M212 {yy} C 250 {yy}, 250 235, 286 235" stroke="#FFFFFF" stroke-width="2" fill="none" marker-end="url(#arr)"/>\n'
-a += text(248, 408, "Streamable HTTP", 12, opacity=0.9)
-a += text(248, 426, "or stdio", 12, opacity=0.9)
-a += text(248, 444, "bearer token", 12, opacity=0.9)
+    a += f'  <path d="M216 {yy} C 240 {yy}, 240 {205+i*30}, 262 {205+i*30}" stroke="#FFFFFF" stroke-width="2" fill="none" marker-start="url(#arrs)" marker-end="url(#arr)"/>\n'
+for k, line in enumerate(["stdio: one client", "HTTP: several clients,", "bearer token"]):
+    a += text(24, 350 + k*20, line, 14, anchor="start", opacity=0.92)
 # server
-sx, sy, sw, sh = 290, 66, 380, 376
+sx, sy, sw, sh = 266, 62, 428, 402
 a += f'  <rect x="{sx}" y="{sy}" width="{sw}" height="{sh}" rx="18" fill="#FFFFFF" fill-opacity="0.07" stroke="{GOLD}" stroke-width="2"/>\n'
 a += text(sx+sw/2, sy+30, "fachwerk-mcp", 19, weight=700)
-a += text(sx+sw/2, sy+50, "built on the official MCP SDK", 12, opacity=0.8)
-mods = [("Project registry", "allowlist of roots, one lock per project"), ("Symbol index", "cached in $XDG_CACHE_HOME"), ("Language servers", "ty · ruff, shared, stop when idle"), ("Write gate", "your strict chain, only new findings block"), ("Sandbox", "tests and commands without network")]
+a += text(sx+sw/2, sy+52, "built on the official MCP SDK", 14, opacity=0.92)
+mods = [("Project registry", "allowlist of roots, one lock per project"), ("Symbol index", "cached outside your project"), ("ruff", "fixed rules and security rules on every write"), ("ty, as language server", "your ty: write advice, navigation"), ("Sandbox", "tests and commands, bubblewrap, no network")]
 for i, (m, d) in enumerate(mods):
-    acc = GOLD if m == "Write gate" else None
-    a += box(sx+24, sy+72 + i*58, sw-48, 48, m, d, accent=acc, size=14)
+    acc = GOLD if m in ("ruff", "ty, as language server") else None
+    a += box(sx+24, sy+72 + i*64, sw-48, 56, m, d, accent=acc, size=15)
 # projects
-a += text(820, 82, "Your projects", 13, weight=700, fill=GOLD)
-projs = ["~/projects/app", "~/projects/lib", "~/projects/api"]
+a += text(842, 84, "Your projects", 14, weight=700, fill=GOLD)
+projs = ["~/shop", "~/lib", "~/api"]
 for i, pj in enumerate(projs):
     yy = 98 + i*74
-    a += f'  <path d="M730 {yy+10} h22 l8 9 h38 a6 6 0 0 1 6 6 v36 a6 6 0 0 1 -6 6 h-68 a6 6 0 0 1 -6 -6 z" fill="#FFFFFF" fill-opacity="0.92"/>\n'
-    a += text(818, yy+37, pj, 13, fill="#FFFFFF", weight=600, mono=True, anchor="start")
-    a += f'  <path d="M672 235 C 700 235, 700 {yy+36}, 724 {yy+36}" stroke="#FFFFFF" stroke-width="2" fill="none" marker-end="url(#arr)"/>\n' if False else ''
+    a += f'  <path d="M740 {yy+10} h22 l8 9 h38 a6 6 0 0 1 6 6 v36 a6 6 0 0 1 -6 6 h-68 a6 6 0 0 1 -6 -6 z" fill="#FFFFFF" fill-opacity="0.92"/>\n'
+    a += text(836, yy+37, pj, 14, weight=600, mono=True, anchor="start")
 for i in range(3):
     yy = 98 + i*74 + 34
-    a += f'  <path d="M672 {200+i*30} C 705 {200+i*30}, 705 {yy}, 726 {yy}" stroke="#FFFFFF" stroke-width="2" fill="none" marker-end="url(#arr)"/>\n'
-a += text(820, 332, "nothing is written", 12, opacity=0.9)
-a += text(820, 350, "into your projects:", 12, opacity=0.9)
-a += text(820, 368, "caches and tokens live in", 12, opacity=0.9)
-a += text(820, 386, "the XDG folders", 12, opacity=0.9)
+    a += f'  <path d="M698 {205+i*30} C 718 {205+i*30}, 718 {yy}, 736 {yy}" stroke="#FFFFFF" stroke-width="2" fill="none" marker-start="url(#arrs)" marker-end="url(#arr)"/>\n'
+for k, line in enumerate(["Index, state and tokens", "live in the XDG folders,", "not in your projects."]):
+    a += text(842, 350 + k*20, line, 14, opacity=0.92)
 a += "</svg>\n"
-(out/"architecture.svg").write_text(a)
+(out/"architecture.svg").write_text(a, encoding="utf-8")
 
-# ------------------------------------------------------------ 2b. the chain, the policy and the baseline
-W, H = 960, 560
-c = head(W, H, "The chain: one strict policy runs black, isort, ruff, flake8, pylint, bandit, mypy and ty on every edit of the agent. The settings of the project are ignored in the default profile; only findings the edit adds block it.")
-c += text(W/2, 38, "Your strictest checks, in front of every write", 22, weight=700)
-c += text(W/2, 62, "One policy, eight tools, one verdict", 14, opacity=0.8)
-# the agent
-c += box(24, 150, 150, 70, "Coding agent", "OpenCode · Claude Code", size=15)
-c += f'  <line x1="176" y1="185" x2="210" y2="185" stroke="#FFFFFF" stroke-width="2" marker-end="url(#arr)"/>\n'
-# the gate with the chain
-gx, gy, gw, gh = 214, 96, 560, 236
-c += f'  <rect x="{gx}" y="{gy}" width="{gw}" height="{gh}" rx="18" fill="#FFFFFF" fill-opacity="0.07" stroke="{GOLD}" stroke-width="2"/>\n'
-c += text(gx+gw/2, gy+28, "fachwerk-mcp write gate", 17, weight=700, fill=GOLD)
-cx = gx + 40
-groups = [("format", ["black", "isort"], 1), ("lint", ["ruff", "flake8", "pylint", "bandit"], 2), ("types", ["mypy", "ty"], 1)]
-for label, tools, cols in groups:
-    gwid = cols*96 + (cols-1)*8
-    c += text(cx + gwid/2, gy+54, label, 12, weight=700, opacity=0.8)
-    for i, tname in enumerate(tools):
-        col, row = i % cols, i // cols
-        c += box(cx + col*104, gy+64 + row*42, 96, 34, tname, size=13, accent=GOLD if label == "lint" else None)
-    cx += gwid + 24
-# the policy feeds the tools
-c += box(gx+40, gy+160, 230, 56, "Recommended policy", "strict, ships with the server", accent=GREEN, size=14)
-c += f'  <path d="M{gx+155} {gy+158} V{gy+150} H{gx+272} V{gy+146}" stroke="{GREEN}" stroke-width="2.5" fill="none" marker-end="url(#arrg)"/>\n'
-c += text(gx+gw-132, gy+178, "all or nothing:", 13, weight=700)
-c += text(gx+gw-132, gy+197, "one failure, nothing written", 12, opacity=0.85)
-c += text(gx+gw-132, gy+215, "only new findings count", 12, opacity=0.85)
-# the project's own settings
-c += box(24, 262, 150, 70, "Your tool settings", "pyproject.toml ...", size=14)
-c += f'  <path d="M176 297 H{gx-4}" stroke="{RED}" stroke-width="2" fill="none" stroke-dasharray="6 5"/>\n'
-c += f'  <circle cx="{(176+gx)/2}" cy="297" r="11" fill="{RED}"/>\n'
-c += text((176+gx)/2, 303, "×", 16, fill="#12284A", weight=700)
-c += text(24, 352, "ignored by default (profile recommended)", 12, fill=RED, weight=600, anchor="start")
-c += text(24, 370, "profile project: your tools and settings;", 12, opacity=0.85, anchor="start")
-c += text(24, 386, "the server then cannot ensure its strict rules", 12, opacity=0.85, anchor="start")
-# outcomes
-ox = gx + gw + 36
-ow = W - ox - 22
-c += f'  <line x1="{gx+gw+2}" y1="168" x2="{ox-4}" y2="168" stroke="{GREEN}" stroke-width="2.5" marker-end="url(#arrg)"/>\n'
-c += f'  <rect x="{ox}" y="146" width="{ow}" height="44" rx="22" fill="{GREEN}"/>\n'
-c += text(ox+ow/2, 174, "written", 15, fill="#12284A", weight=700)
-c += f'  <line x1="{gx+gw+2}" y1="262" x2="{ox-4}" y2="262" stroke="{RED}" stroke-width="2.5" marker-end="url(#arrr)"/>\n'
-c += f'  <rect x="{ox}" y="232" width="{ow}" height="62" rx="12" fill="{RED}" fill-opacity="0.14" stroke="{RED}" stroke-width="1.5"/>\n'
-c += text(ox+ow/2, 258, "rejected", 14, fill=RED, weight=700)
-c += text(ox+ow/2, 278, "every finding", 12, opacity=0.85)
-# baseline strip
-by = 412
-c += f'  <rect x="24" y="{by}" width="{W-48}" height="126" rx="16" fill="#FFFFFF" fill-opacity="0.07" stroke="#FFFFFF" stroke-opacity="0.35" stroke-width="1.5"/>\n'
-c += text(W/2, by+30, "Baseline: a project that is not clean yet still works (example numbers)", 16, weight=700)
-c += text(W/2, by+50, "Findings a file had before the agent started are counted and never block; only what the edit adds does", 12.5, opacity=0.85)
-c += f'  <rect x="170" y="{by+70}" width="150" height="34" rx="8" fill="#A0AEC0" fill-opacity="0.55"/>\n'
-c += text(245, by+92, "12 existing", 13, weight=600)
-c += text(170, by+120, "before the agent's work", 11.5, opacity=0.8, anchor="start")
-c += f'  <rect x="410" y="{by+70}" width="150" height="34" rx="8" fill="#A0AEC0" fill-opacity="0.55"/>\n'
-c += text(485, by+92, "12 existing", 13, weight=600)
-c += f'  <rect x="566" y="{by+70}" width="86" height="34" rx="8" fill="{RED}" fill-opacity="0.9"/>\n'
-c += text(609, by+92, "1 new", 13, fill="#12284A", weight=700)
-c += text(410, by+120, "after the edit: the 1 new finding blocks it", 11.5, opacity=0.8, anchor="start")
-c += f'  <line x1="330" y1="{by+87}" x2="402" y2="{by+87}" stroke="#FFFFFF" stroke-width="2" marker-end="url(#arr)"/>\n'
-c += f'  <rect x="700" y="{by+70}" width="228" height="34" rx="8" fill="{GREEN}" fill-opacity="0.9"/>\n'
-c += text(814, by+92, "fixed by the agent: 0 new → written", 12, fill="#12284A", weight=700)
-c += "</svg>\n"
-(out/"chain.svg").write_text(c)
+# ------------------------------------------------------------ 2. demo: real answers
+BG, BAR, DIM = "#0E1A2E", "#182A47", "#9FB3CF"
+WRAP = 106  # characters per line at font size 14; a longer line is wrapped at a word boundary, the continuation is indented by two spaces
 
-# ------------------------------------------------------------ 3. demo session (animated terminal)
-def demo(animated=True):
-    W, H = 960, 440
-    CYCLE = 22
-    lines = []   # (time %, svg fragment without opacity handling)
-    BG, BAR = "#0E1A2E", "#182A47"
-    dim = "#9FB3CF"
-    def ln(y, parts, t):
-        frag = f'<text x="40" y="{y}" font-family="{MONO}" font-size="15" xml:space="preserve">'
-        for txt, col, wt in parts:
-            frag += f'<tspan fill="{col}" font-weight="{wt}">{txt}</tspan>'
-        frag += "</text>"
-        lines.append((t, frag))
-    y = 104; step = 28
-    ln(y, [("› ", GOLD, 700), ("Add a discount to Order.total", WHITE, 400)], 2); y += step + 8
-    ln(y, [("● code_replace_symbol  ", WHITE, 700), ("shop/orders.py::Order.total", dim, 400)], 12); y += step
-    ln(y, [("  ✗ Rejected: nothing written", RED, 700)], 20); y += step
-    ln(y, [("    shop/orders.py:42:12  ", dim, 400), ("mypy  union-attr  ", RED, 400), ('Item "None" has no attribute "rate"', WHITE, 400)], 27); y += step
-    ln(y, [("    shop/orders.py:43:21  ", dim, 400), ("ruff  F821  ", RED, 400), ("Undefined name `Decimal`", WHITE, 400)], 33); y += step + 8
-    ln(y, [("● code_replace_symbol  ", WHITE, 700), ("shop/orders.py::Order.total", dim, 400)], 46); y += step
-    ln(y, [("  ✓ Written  ", GREEN, 700), ("formatted · imports sorted · 0 lint · 0 type errors", dim, 400)], 54); y += step
-    ln(y, [("    Used in  ", dim, 400), ("shop/cart.py:88 (Cart.checkout)", WHITE, 400)], 61); y += step
-    ln(y, [("    Tests    ", dim, 400), ("tests/test_orders.py::test_total", WHITE, 400)], 66); y += step
-    ln(y, [("    Run      ", dim, 400), ("pytest tests/test_orders.py", GOLD, 400)], 71)
-    out = head(W, H, "Illustrative session: the agent's first edit is rejected with every finding and nothing is written; the corrected edit is written, and the answer says where the code is used and which tests to run.")
-    out = out.replace('fill="url(#bg)"/>', f'fill="{BG}"/>', 1)
-    if animated:
-        css = "<style>\n"
-        for i, (t, _) in enumerate(lines):
-            css += f".l{i}{{animation:a{i} {CYCLE}s infinite}}@keyframes a{i}{{0%{{opacity:0}}{t}%{{opacity:0}}{t+1.5}%{{opacity:1}}94%{{opacity:1}}98%{{opacity:0}}100%{{opacity:0}}}}\n"
-        css += '@media (prefers-reduced-motion: reduce){[class^="l"]{animation:none}}\n</style>\n'
-        out = out.replace("</defs>", "</defs>\n" + css, 1)
-    # title bar
-    out += f'  <path d="M0 20 a20 20 0 0 1 20 -20 h{W-40} a20 20 0 0 1 20 20 v28 h-{W} z" fill="{BAR}"/>\n'
-    for i, c in enumerate(["#FC8181", "#F6B91D", "#68D391"]):
-        out += f'  <circle cx="{28+i*22}" cy="24" r="6" fill="{c}"/>\n'
-    out += text(W/2, 29, "claude · fachwerk-mcp", 13, fill=dim, weight=600)
-    out += text(W-24, 29, "illustrative session", 12, fill=dim, anchor="end", opacity=0.8)
-    for i, (t, frag) in enumerate(lines):
-        out += f'  <g class="l{i}">{frag}</g>\n' if animated else f'  {frag}\n'
-    out += "</svg>\n"
-    return out
-(out/"demo.svg").write_text(demo(True))
+def wrap(line, indent="  "):
+    if len(line) <= WRAP:
+        return [line]
+    cut = line.rfind(" ", 0, WRAP + 1)
+    return [line[:cut]] + wrap(indent + line[cut + 1:], indent)
+
+# (kind, text); kinds: call, plain, bad, good, src, srcbad, gap. Every line other than `call` and `...` is a whole line of an answer.
+rows = [
+    ("call", "code_apply_changes  4 changes in shop/orders.py, shop/cart.py, shop/settings.py"),
+    ("bad", "Nothing was written (all or nothing), the check refuses:"),
+    ("plain", "- shop/settings.py (changes 3, 4): Nothing was written: the new code has errors that would make the run fail or insecure patterns:"),
+    ("plain", "- shop/settings.py:14:22 ruff S506 [error] Probable use of unsafe `yaml.load`. Allows instantiation of arbitrary objects. Consider `yaml.safe_load`. Safe alternative: Use `yaml.safe_load` or `Loader=yaml.SafeLoader`. If the risk is accepted, add `# noqa: S506` to the line."),
+    ("src", "    12  def load_settings(path):"),
+    ("src", "    13      with open(path) as fh:"),
+    ("srcbad", "    14>         return merge(yaml.load(fh))"),
+    ("src", "    15  "),
+    ("plain", "Correct the code and try again."),
+    ("gap", ""),
+    ("call", "code_git_status"),
+    ("plain", "Branch: main"),
+    ("good", "No changes since the last commit."),
+    ("gap", ""),
+    ("call", "code_apply_changes  the same 4 changes, with yaml.safe_load"),
+    ("good", "4 changes in 3 files applied (checked once per file at the end)."),
+    ("plain", "shop/orders.py written."),
+    ("plain", "Checks: syntax ok; universal lint: 0 new findings (ruff 0.17.6); ty 1.1.0, project: 0 new findings"),
+    ("plain", "Syntax checked against Python 3.12 (requires-python)."),
+    ("plain", "shop/cart.py written."),
+    ("plain", "Checks: syntax ok; universal lint: 0 new findings, 1 advice (ruff 0.17.6); ty 1.1.0, project: 0 new findings"),
+    ("plain", "Advice (ruff 0.17.6, ty 1.1.0, project; advice never blocks a write, you decide):"),
+    ("plain", "- shop/cart.py:6:5 ruff F841 [error] Local variable `count` is assigned to but never used"),
+    ("src", "    4  def checkout(items):"),
+    ("src", "    5      order = Order(items)"),
+    ("srcbad", "    6>     count = len(items)"),
+    ("src", "    7      return order.total()"),
+    ("src", "    8  "),
+    ("plain", "shop/settings.py written."),
+    ("plain", "..."),
+]
+COLORS = {"call": WHITE, "plain": WHITE, "bad": RED, "good": GREEN, "src": DIM, "srcbad": GOLD}
+STEP = 22
+W = 960
+lines = [(kind, part) for kind, t in rows for part in (wrap(t) if kind not in ("src", "srcbad") else [t])]
+H = 64 + len(lines) * STEP + 28
+DEMO_ALT = "Answers of fachwerk-mcp for a change of four edits in three files. One edit uses yaml.load: the answer names the rule S506, the line and the safe alternative, and git status shows that nothing was written. With yaml.safe_load all three files are written, with an advice about an unused variable."
+DEMO_DESC = "Terminal-style text copied from real answers of fachwerk-mcp 0.2.0.dev0 with ruff 0.17.6 and ty 1.1.0 for a small example project. First call, apply_changes: refused as a whole, with rule S506 (yaml.load) at line 14 of shop/settings.py, the safe alternative and the text Nothing was written. Second call, git_status: no changes since the last commit. Third call, the same changes with yaml.safe_load: all three files are written, with a note on the Python version of the syntax check and an advice about the unused variable count (ruff F841). Whole lines left out are marked with three dots."
+d = head(W, H, DEMO_ALT, DEMO_DESC)
+d = d.replace('fill="url(#bg)"/>', f'fill="{BG}"/>', 1)
+d += f'  <path d="M0 20 a20 20 0 0 1 20 -20 h{W-40} a20 20 0 0 1 20 20 v28 h-{W} z" fill="{BAR}"/>\n'
+for i, col in enumerate([RED, GOLD, GREEN]):
+    d += f'  <circle cx="{28+i*22}" cy="24" r="6" fill="{col}"/>\n'
+d += text(W/2, 30, "answers of fachwerk-mcp", 14, fill=DIM, weight=600)
+y = 80
+for kind, t in lines:
+    if kind != "gap":
+        t = t.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+        pre = '<tspan fill="#F6B91D" font-weight="700">\u25cf </tspan>' if kind == "call" else ""
+        wt = 700 if kind in ("call", "bad", "good") else 400
+        d += f'  <text x="28" y="{y}" font-family="{MONO}" font-size="14" font-weight="{wt}" fill="{COLORS[kind]}" xml:space="preserve">{pre}{t}</text>\n'
+    y += STEP
+d += "</svg>\n"
+(out/"demo.svg").write_text(d, encoding="utf-8")
 
 print(f"written to {out}")

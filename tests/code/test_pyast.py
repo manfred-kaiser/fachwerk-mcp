@@ -270,6 +270,30 @@ def test_head_dump_ignores_the_body() -> None:
     assert one.body[0].lineno == 2  # the node itself is unchanged
 
 
+def test_head_dump_does_not_change_the_tree() -> None:
+    tree = tree_of(SAMPLE)
+    before = ast.dump(tree)
+    for node in ast.walk(tree):
+        if isinstance(node, ast.FunctionDef | ast.ClassDef):
+            pyast.head_dump(node)
+    assert ast.dump(tree) == before
+
+
+def test_structure_does_not_change_the_tree_and_repeats_its_result() -> None:
+    tree = tree_of(SAMPLE)
+    before = ast.dump(tree)
+    first = pyast.structure(tree)
+    assert ast.dump(tree) == before
+    assert pyast.structure(tree) == first
+
+
+def test_structure_diff_gives_the_same_answer_again_for_texts_it_saw() -> None:
+    after = SAMPLE.replace("return 1", "return 5")
+    first = pyast.structure_diff(SAMPLE, after)
+    assert pyast.structure_diff(SAMPLE, after) == first
+    assert pyast.structure_diff(after, SAMPLE)[0] == first[0]
+
+
 def test_the_whole_corpus_file_has_a_structure(constructs: str) -> None:
     units = pyast.structure(tree_of(constructs))
     for name in (
@@ -412,14 +436,6 @@ def test_structure_summary_is_cut_after_eight_units() -> None:
 
 
 # lines, names
-
-
-def test_changed_lines_are_numbers_of_the_new_text() -> None:
-    assert pyast.changed_lines("a\nb\nc\n", "a\nB\nc\nd\n") == {2, 4}
-    assert pyast.changed_lines("a\nb\n", "a\n") == set()
-    assert pyast.changed_lines("", "a\nb\n") == {1, 2}
-    assert pyast.changed_lines("", "") == set()
-    assert pyast.changed_lines("a\r\nb\r\n", "a\nb\n") == set()
 
 
 def test_name_positions_find_code_occurrences_only() -> None:

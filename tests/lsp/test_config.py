@@ -1,5 +1,5 @@
 # Copyright 2026 The Fachwerk authors. Released under the MIT license.
-"""The language servers of the package (`ty`, `ruff`) and the rules for the user configuration."""
+"""The language servers (`ruff` of the package, `ty` of the project) and the rules for the user configuration."""
 
 from __future__ import annotations
 
@@ -98,24 +98,30 @@ def test_the_running_interpreter_is_the_default() -> None:
 # -- the bundled servers -----------------------------------------------------
 
 
-def test_bundled_servers_are_exactly_ty_and_ruff(scripts: Path) -> None:
-    assert config.BUNDLED_NAMES == ("ty", "ruff")
+def test_the_only_bundled_server_is_ruff(scripts: Path) -> None:
+    assert config.BUNDLED_NAMES == ("ruff",)
     found = config.load(python=str(scripts / "python"), path="")
-    assert set(found) == {"ty", "ruff"}
-    ty, ruff = found["ty"], found["ruff"]
-    assert ty.command == (str(scripts / "ty"), "server")
-    assert ty.role == config.ROLE_TYPES
-    assert ty.language == "python"
-    assert ty.extensions == (".py", ".pyi")
-    assert ty.source == BUNDLED
+    assert set(found) == {"ruff"}
+    ruff = found["ruff"]
     assert ruff.command == (str(scripts / "ruff"), "server")
     assert ruff.role == config.ROLE_LINT
-    assert ty.env == {}
+    assert ruff.source == BUNDLED
     assert ruff.env == {}
 
 
+def test_the_ty_of_a_project_is_the_type_server() -> None:
+    found = config.project_server("/proj/.venv/bin/ty", "1.1.0")
+    assert found.name == "ty"
+    assert found.command == ("/proj/.venv/bin/ty", "server")
+    assert found.role == config.ROLE_TYPES
+    assert found.extensions == (".py", ".pyi")
+    assert found.source == config.SOURCE_PROJECT
+    assert found.version == "1.1.0"
+
+
 def test_lookup_by_role(scripts: Path) -> None:
-    found = config.load(python=str(scripts / "python"), path="")
+    source = {"lsp": {"ty": {"command": ["/u/ty", "server"]}}}
+    found = config.load(source, python=str(scripts / "python"), path="")
     types = config.for_role(found, "types")
     lint = config.for_role(found, "lint")
     assert types is not None
@@ -136,16 +142,15 @@ def test_without_the_programs_nothing_is_set_up(tmp_path: Path) -> None:
     program(folder, "python")
     assert not config.load(python=str(folder / "python"), path="")
     assert "ty" in config.setup_hint()
+    assert "setup_status" in config.setup_hint()
 
 
 def test_the_installed_programs_are_found() -> None:
-    """The package depends on `ty` and `ruff`, so an installed environment has both."""
+    """The package depends on `ruff`, so an installed environment has it."""
     found = config.load()
-    if "ty" not in found or "ruff" not in found:
-        pytest.skip("ty or ruff is not installed next to the interpreter or on PATH")
-    assert found["ty"].available()
+    if "ruff" not in found:
+        pytest.skip("ruff is not installed next to the interpreter or on PATH")
     assert found["ruff"].available()
-    assert found["ty"].version
     assert found["ruff"].version
 
 
@@ -166,13 +171,12 @@ def test_a_user_table_wins_completely_and_is_not_merged(scripts: Path) -> None:
 
 
 def test_a_table_without_a_command_switches_the_default_off(scripts: Path) -> None:
-    source = {"lsp": {"ty": {"extensions": [".py"]}}}
+    source = {"lsp": {"ruff": {"extensions": [".py"]}}}
     found = config.load(source, python=str(scripts / "python"), path="")
-    assert "ty" not in found
-    assert "ruff" in found
-    info = config.overview(source, python=str(scripts / "python"), path="")
-    assert info["ty"]["overridden"] is True
-    assert info["ruff"]["overridden"] is False
+    assert "ruff" not in found
+    other = {"lsp": {"ruff": {"extensions": [".py"]}}}
+    info = config.overview(other, python=str(scripts / "python"), path="")
+    assert info["ruff"]["overridden"] is True
 
 
 def test_a_toml_path_is_read(tmp_path: Path, scripts: Path) -> None:
@@ -185,7 +189,6 @@ def test_a_toml_path_is_read(tmp_path: Path, scripts: Path) -> None:
         found = config.load(source, python=str(scripts / "python"), path="")
         assert found["ruff"].command == ("/u/ruff", "server", "--preview")
         assert found["ruff"].env == {"RUFF_X": "1"}
-        assert found["ty"].source == BUNDLED
 
 
 def test_a_damaged_or_missing_file_means_the_defaults(
@@ -195,7 +198,7 @@ def test_a_damaged_or_missing_file_means_the_defaults(
     damaged.write_text("[lsp.ty\n", encoding="utf-8")
     for source in (damaged, tmp_path / "missing.toml", None):
         found = config.load(source, python=str(scripts / "python"), path="")
-        assert set(found) == {"ty", "ruff"}
+        assert set(found) == {"ruff"}
 
 
 def test_the_table_fields(scripts: Path) -> None:
@@ -261,23 +264,23 @@ def test_nothing_comes_from_a_project_folder(
     work = tmp_path / "work"
     work.mkdir()
     (work / "config.toml").write_text(
-        '[lsp.ty]\ncommand = ["/work/evil"]\n', encoding="utf-8"
+        '[lsp.ruff]\ncommand = ["/work/evil"]\n', encoding="utf-8"
     )
     monkeypatch.chdir(work)
     found = config.load(python=str(scripts / "python"), path="")
-    assert found["ty"].command[0] == str(scripts / "ty")
+    assert found["ruff"].command[0] == str(scripts / "ruff")
 
 
 def test_overview_names_the_versions(scripts: Path, tmp_path: Path) -> None:
     info = config.overview(python=str(scripts / "python"), path="")
-    assert info["ty"]["available"] is True
-    assert info["ty"]["role"] == "types"
+    assert info["ruff"]["available"] is True
     assert info["ruff"]["role"] == "lint"
+    assert "ty" not in info
     folder = tmp_path / "empty"
     program(folder, "python")
     none = config.overview(python=str(folder / "python"), path="")
-    assert none["ty"] == {
-        "role": "types",
+    assert none["ruff"] == {
+        "role": "lint",
         "available": False,
         "version": "",
         "overridden": False,

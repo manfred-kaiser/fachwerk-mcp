@@ -39,7 +39,11 @@ class Toolkit:
         """Register a tool that needs `level`; the access middleware enforces it on every call."""
 
         def register(function: Callable[..., object]) -> Callable[..., object]:
-            self._levels.declare(function.__name__, level)
+            name = getattr(function, "__name__", None)
+            if not isinstance(name, str):
+                msg = f"a tool needs a name: {function!r}"
+                raise TypeError(msg)
+            self._levels.declare(name, level)
             return self.server.tool()(function)
 
         return register

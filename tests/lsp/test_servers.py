@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from fachwerk_mcp.lsp import config, policy, process
+from tests.lsp.support import ty_program
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -20,7 +21,8 @@ CLIENT_CAPABILITIES = {
 
 
 def start(name: str, root: Path) -> process.LspProcess:
-    server = config.bundled(name)
+    program = ty_program() if name == "ty" else None
+    server = config.project_server(program) if program else config.bundled(name)
     if server is None:
         pytest.skip(f"{name} is not installed next to the interpreter or on PATH")
     proc = process.LspProcess(

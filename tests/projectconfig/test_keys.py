@@ -28,7 +28,6 @@ def test_every_documented_key_is_known() -> None:
         "ignore",
         "protected",
         "language_server",
-        "gate_mode",
     }
 
 
@@ -43,7 +42,6 @@ def test_valid_values_are_accepted_and_normalised(project: Path) -> None:
             "ignore": ["build/", "*.generated.py"],
             "protected": ["*.pem"],
             "language_server": False,
-            "gate_mode": "strict",
         },
         project,
     )
@@ -53,20 +51,13 @@ def test_valid_values_are_accepted_and_normalised(project: Path) -> None:
     assert checked.values["language_server"] is False
 
 
-def test_the_nested_form_of_the_gate_mode_is_the_same_key(project: Path) -> None:
-    flat = keys.check({"gate_mode": "off"}, project)
-    nested = keys.check({"code_gate": {"mode": "off"}}, project)
-    dotted = keys.check({"code_gate.mode": "off"}, project)
-    assert flat == nested == dotted
-
-
 def test_null_clears_a_key(project: Path) -> None:
     checked = keys.check({"ignore": None}, project)
     assert checked.values == {"ignore": None}
     assert not checked.problems
 
 
-@pytest.mark.parametrize("key", sorted({*USER_ONLY_GATE_KEYS, "tools", "steps"}))
+@pytest.mark.parametrize("key", sorted(USER_ONLY_GATE_KEYS))
 def test_the_keys_that_weaken_the_checks_are_never_proposed(
     project: Path,
     key: str,
@@ -107,12 +98,12 @@ def test_the_keys_that_widen_what_the_model_may_do_are_never_proposed(
 def test_an_unknown_key_names_the_known_ones(project: Path) -> None:
     (message,) = problems(project, colour="red")
     assert "not a setting" in message
-    assert "gate_mode" in message
+    assert "language_server" in message
 
 
 def test_one_wrong_key_refuses_nothing_else_is_taken_quietly(project: Path) -> None:
-    found = keys.check({"gate_mode": "strict", "roots": ["/"]}, project)
-    assert found.values == {"gate_mode": "strict"}
+    found = keys.check({"language_server": False, "roots": ["/"]}, project)
+    assert found.values == {"language_server": False}
     assert len(found.problems) == 1
 
 
@@ -141,7 +132,6 @@ def test_an_empty_proposal_is_a_problem(project: Path) -> None:
         ("ignore", "build/"),
         ("protected", ["a\nb"]),
         ("language_server", "false"),
-        ("gate_mode", "lenient"),
     ],
 )
 def test_wrong_values_are_refused_with_the_key_named(

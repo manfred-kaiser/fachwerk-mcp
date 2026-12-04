@@ -1,9 +1,9 @@
 # Copyright 2026 The Fachwerk authors. Released under the MIT license.
 # ruff: noqa: FBT001, FBT002
 # The tool parameters (`include_body`, `substring`) are part of the tool schema and are passed by name by the SDK.
-"""Orientation tools of the toolbox: `project_overview`, `list_files`, `outline`, `find_symbol` and `read_symbol`, plus the follow-up text the write tools append.
+"""Orientation tools of the toolbox: `project_overview`, `outline`, `find_symbol` and `read_symbol`, plus the follow-up text the write tools append.
 
-`project_overview` summarises the size, packages, tests and the style settings of the project. `list_files` and `outline` show the folder and file structure; `find_symbol`
+`project_overview` summarises the size, packages, tests and the style settings of the project. `outline` shows the folder and file structure; `find_symbol`
 and `read_symbol` find and read one definition together with facts from the index (bases, subclasses, overrides, users, tests, project code it calls). `follow_up` and
 `changed_units` turn a change into the short "what does this touch" text the write tools put under their report.
 """
@@ -18,8 +18,6 @@ import textwrap
 import tomllib
 from typing import TYPE_CHECKING, Any
 
-from fachwerk_mcp.code.grep import glob_matches, split_globs
-from fachwerk_mcp.code.index import SKIPPED_DIRS
 from fachwerk_mcp.code.pyast import MODULE_UNIT, parent_unit, structure_diff
 from fachwerk_mcp.code.refs import RefTarget
 from fachwerk_mcp.code.rename import split_by_sureness
@@ -77,6 +75,8 @@ READ_MANY_LIMIT = 14_000
 FACTS_LIMIT = 900
 #: a name shorter than this is not looked up in the index (too many unrelated uses)
 MIN_NAME_LENGTH = 4
+#: the time the follow-up of a change may spend looking for the uses of a definition (seconds)
+FOLLOW_SECONDS = 1.0
 #: lines of a long definition shown at its start, and around the requested line, when `read_symbol` is given `path:line`
 HEAD_LINES = 6
 FOCUS_WINDOW = 60
@@ -226,8 +226,12 @@ class OverviewTools(ToolboxSurface):
         lines: list[str] = []
         project = data.get("project", {})
         if project.get("name"):
+            version = project.get("version") or (
+                "(version dynamic)" if "version" in project.get("dynamic", []) else ""
+            )
+            name = f"{project.get('name')} {version}".strip()
             lines.append(
-                f"pyproject: {project.get('name')} {project.get('version', '')}, {count_dependencies(self.root, data)}",
+                f"pyproject: {name}, {count_dependencies(self.root, data)}",
             )
         scripts = {
             **project.get("scripts", {}),
@@ -242,80 +246,6 @@ class OverviewTools(ToolboxSurface):
             )
         lines.extend(style_summary(data.get("tool", {})))
         return lines
-
-    def list_files(
-        self,
-        path: str = ".",
-        depth: int = 1,
-        pattern: str = "",
-        max_chars: int = 0,
-    ) -> str:
-        """List a folder; with `depth` 0 or more levels the folders below it too, with `pattern` (for example `test_*.py`, comma for several) the files by name at every level. Files git ignores are left out.
-
-        `depth` is the number of levels (1: only the folder, 0: all); `pattern` is a file name pattern, comma for several.
-        """
-        rel = self.files.rel(path)
-        if not self.files.is_dir(rel):
-            return f"{path} is not a folder."
-        limit = output_limit(max_chars)
-        allowed = self._unignored()
-        patterns = split_globs(pattern)
-        if depth == 1 and not patterns:
-            return clip("\n".join(self._folder_rows(rel, allowed)), limit)
-        base = 0 if rel == "." else rel.count("/") + 1
-        listed: list[str] = []
-        collapsed: dict[str, int] = {}
-        for found in self.files.walk(rel, "*"):
-            if self.files.is_secret(found) or (
-                allowed is not None and found not in allowed
-            ):
-                continue
-            if patterns and not glob_matches(found, patterns):
-                continue
-            level = found.count("/") + 1 - base
-            if depth > 0 and not patterns and level > depth:
-                top = "/".join(found.split("/")[: base + depth])
-                collapsed[top] = collapsed.get(top, 0) + 1
-                continue
-            listed.append(found)
-        rows = [
-            *listed,
-            *(f"{top}/ (+{n} files)" for top, n in sorted(collapsed.items())),
-        ]
-        if not rows:
-            return f"No files in {path}" + (f" matching {pattern}." if pattern else ".")
-        shown: list[str] = []
-        used = 0
-        for row in sorted(rows):
-            if used + len(row) + 1 > limit - 120 and shown:
-                break
-            shown.append(row)
-            used += len(row) + 1
-        rest = len(rows) - len(shown)
-        more = (
-            f"\n[{rest} more of {len(rows)}; give a narrower path, pattern or max_chars]"
-            if rest
-            else ""
-        )
-        return "\n".join(shown) + more
-
-    def _folder_rows(self, rel: str, allowed: set[str] | None) -> list[str]:
-        """Return the entries of one folder (folders with a trailing slash), without hidden, skipped and ignored ones."""
-        folders: set[str] = set()
-        for name in allowed or ():
-            parts = name.split("/")[:-1]
-            folders.update("/".join(parts[: i + 1]) for i in range(len(parts)))
-        rows = []
-        for name, is_dir in self.files.list_dir(rel):
-            if name in SKIPPED_DIRS or name.startswith("."):
-                continue
-            full = name if rel == "." else f"{rel}/{name}"
-            if allowed is not None and (
-                full not in folders if is_dir else full not in allowed
-            ):
-                continue
-            rows.append(name + ("/" if is_dir else ""))
-        return rows
 
     def outline(self, path: str, depth: int = -1, max_chars: int = 0) -> str:
         """Outline a Python file or a folder: definitions with lines and signatures, fields, variables. Several paths with a comma; `path.py:Class` or `path.py:100-300` shows a part (and is how a cut outline is continued).
@@ -719,7 +649,8 @@ class OverviewTools(ToolboxSurface):
     def _mentions(self, rel: str, sym: Record) -> tuple[list[str], list[str]]:
         """Return where a definition is used (`file:line (definition)`, at most 5) and in which tests (`file::Test`, at most 4): the uses the syntax assigns to this definition (imports, `self`, the class family), not every use of the name."""
         target = RefTarget(rel, sym["q"], sym["k"], sym["l"], sym["e"])
-        places, unique, texts = self._target_places(target)
+        places, unique, texts = self._target_places(target, FOLLOW_SECONDS)
+        skipped = self.places_skipped
         found, _left = split_by_sureness(
             [p for p in places if p.how != "Definition"],
             unique=unique,
@@ -740,6 +671,10 @@ class OverviewTools(ToolboxSurface):
                     tests.append(item)
             elif len(used) < FOLLOW_USES:
                 used.append(f"{place.rel}:{place.line} ({owner})")
+        if skipped:
+            used.append(
+                f"(search stopped after {FOLLOW_SECONDS:g} s, {skipped} files not looked at)"
+            )
         return used, tests
 
     @staticmethod

@@ -1,5 +1,5 @@
 # Copyright 2026 The Fachwerk authors. Released under the MIT license.
-"""Paths of a command outside the sandbox: finding them, the question, the grants, the hint after a failure."""
+"""Paths of a command outside the sandbox: finding them, the refusal, the grants, the hint after a failure."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from fachwerk_mcp.sandbox import access, bwrap, config
 from tests.sandbox.support import HomeCase
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Callable, Sequence
     from pathlib import Path
 
 
@@ -106,115 +106,41 @@ class AccessTests(HomeCase):
 
 
 class GateTests(HomeCase):
-    """The question before a command and what each answer does."""
-
-    def setUp(self) -> None:
-        """Prepare the records of the questions."""
-        super().setUp()
-        self.asked: list[tuple[access.Outside, str]] = []
-        self.remembered: list[access.Outside] = []
+    """The check before a command: what outside the sandbox is refused."""
 
     def gate(
-        self,
-        answers: list[str | None],
-        *,
-        remember: bool = True,
-    ) -> tuple[access.OutsideGate, access.Grants]:
+        self, paths: Callable[[], config.SandboxPaths] = config.SandboxPaths
+    ) -> access.OutsideGate:
         """Gate."""
-
-        def ask(outside: access.Outside, command: str) -> str | None:
-            self.asked.append((outside, command))
-            return answers.pop(0)
-
-        def keep(outside: access.Outside) -> str:
-            self.remembered.append(outside)
-            return ""
-
-        grants = access.Grants()
-        gate = access.OutsideGate(
+        return access.OutsideGate(
             bwrap.SandboxSpec(self.work, home=self.home),
-            ask,
-            grants=grants,
+            paths,
             environ={"PATH": "/usr/bin:/bin"},
-            remember=keep if remember else None,
         )
-        return gate, grants
 
-    def test_no_means_the_command_does_not_run_and_the_text_names_the_configuration(
+    def test_a_path_outside_means_the_command_does_not_run_and_the_text_names_the_configuration(
         self,
     ) -> None:
-        """No means the command does not run and the text names the configuration."""
-        gate, _ = self.gate(["no"])
-        text, grants = gate.check(f"cat {self.data}/a.txt")
-        assert "did not allow" in text
+        """A path outside means the command does not run and the text names the configuration."""
+        text = self.gate().check(f"cat {self.data}/a.txt")
+        assert "outside the sandbox" in text
         assert "configuration" in text
-        assert not grants
-
-    def test_nobody_to_ask_means_no(self) -> None:
-        """Nobody to ask means no."""
-        gate = access.OutsideGate(bwrap.SandboxSpec(self.work, home=self.home), None)
-        assert gate.check(f"cat {self.data}/a.txt")[0]
-
-    def test_once_binds_for_this_command_only_and_session_for_the_following_ones(
-        self,
-    ) -> None:
-        """Once binds for this command only and session for the following ones."""
-        gate, grants = self.gate(["once", "session"])
-        assert gate.check(f"cat {self.data}/a.txt") == ("", [self.data / "a.txt"])
-        assert not grants.session
-        assert gate.check(f"cat {self.data}/a.txt") == (
-            "",
-            [self.data / "a.txt"],
-        ), "asked again after once"
-        assert len(self.asked) == 2
-        assert grants.session == [self.data / "a.txt"]
-        assert gate.check(f"cat {self.data}/a.txt") == ("", [self.data / "a.txt"])
-        assert len(self.asked) == 2, "not asked again in this session"
-        assert not self.remembered, "once and session never reach the configuration"
-
-    def test_always_is_handed_to_the_writer_and_holds_for_this_command(self) -> None:
-        """Always is handed to the writer and holds for this command."""
-        gate, _ = self.gate(["always"])
-        assert gate.check(f"{self.tool}")[0] == ""
-        assert [o.role for o in self.remembered] == ["program"]
-
-    def test_a_writer_that_reports_a_problem_stops_the_command(self) -> None:
-        """A writer that reports a problem stops the command."""
-        gate = access.OutsideGate(
-            bwrap.SandboxSpec(self.work, home=self.home),
-            lambda _o, _c: "always",
-            remember=lambda _o: "the file is read-only.",
-        )
-        text, grants = gate.check(f"cat {self.data}/a.txt")
-        assert "read-only" in text
-        assert not grants
 
     def test_the_stored_lists_are_read_at_each_call(self) -> None:
         """The stored lists are read at each call."""
         stored = config.SandboxPaths()
-        gate = access.OutsideGate(
-            bwrap.SandboxSpec(self.work, home=self.home),
-            None,
-            lambda: stored,
-            environ={"PATH": "/usr/bin:/bin"},
-        )
-        assert gate.check(f"cat {self.data}/a.txt")[0]
+        gate = self.gate(lambda: stored)
+        assert gate.check(f"cat {self.data}/a.txt")
         stored.paths_ro.append("~/data")
-        assert gate.check(f"cat {self.data}/a.txt") == ("", [])
+        assert gate.check(f"cat {self.data}/a.txt") == ""
 
-    def test_secret_places_are_refused_without_a_question_and_the_command_does_not_run(
-        self,
-    ) -> None:
-        """Secret places are refused without a question and the command does not run."""
-        gate, _ = self.gate(["always"])
-        text, _ = gate.check(f"cat {self.home}/.ssh/id_ed25519")
+    def test_secret_places_are_refused_and_the_command_does_not_run(self) -> None:
+        """Secret places are refused and the command does not run."""
+        text = self.gate().check(f"cat {self.home}/.ssh/id_ed25519")
         assert "not possible" in text
-        assert not self.asked
-        assert not self.remembered
 
-    def test_the_question_never_offers_or_gives_write_access(self) -> None:
-        """The question never offers or gives write access."""
-        assert "rw" not in [o[0] for o in access.OPTIONS]
+    def test_a_grant_never_gives_write_access(self) -> None:
+        """A grant is shown read only."""
         spec = bwrap.SandboxSpec(self.work, home=self.home, grants=(self.data,))
         assert not self.binds(bwrap.sandbox_arguments(spec), "--bind")[:-1]
 
@@ -233,25 +159,7 @@ class GateTests(HomeCase):
         home_tool = self.home / "direct"
         home_tool.write_text("#!/bin/sh\n", encoding="utf-8")
         home_tool.chmod(0o755)
-        gate, _ = self.gate(["once"])
-        text, _ = gate.check(str(home_tool))
-        assert "not possible" in text
-
-    def test_the_question_names_the_path_the_program_and_the_command(self) -> None:
-        """The question names the path the program and the command."""
-        found = access.inspect(
-            f"{self.tool} ~/data/a.txt",
-            self.work,
-            config.SandboxPaths(),
-            home=self.home,
-        )
-        title, effect = access.question_text(found[0], "the command", self.home)
-        assert "~/tools/bin/tool" in title
-        assert "program" in effect
-        assert "the command" in effect
-        _, effect = access.question_text(found[1], "the command", self.home)
-        assert "~/data/a.txt" in effect
-        assert "nothing is ever written" in effect
+        assert "not possible" in self.gate().check(str(home_tool))
 
     def test_the_hint_after_a_failed_command_names_the_path_outside(self) -> None:
         """The hint after a failed command names the path outside."""

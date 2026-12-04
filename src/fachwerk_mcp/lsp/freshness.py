@@ -20,7 +20,7 @@ import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from fachwerk_mcp.code.index import RACY_NS, walk_project
 
@@ -89,6 +89,31 @@ def venv_of(python: str) -> Path | None:
         return None
     folder = Path(python).parent.parent
     return folder if (folder / "pyvenv.cfg").is_file() else None
+
+
+def active_environment(python: str) -> dict[str, Any] | None:
+    """Return the `pythonExtension.activeEnvironment` option of ty for an interpreter in a virtual environment: its `sys.prefix` and, when `pyvenv.cfg` names it, its version.
+
+    None for a system interpreter or an unknown one. The option goes flat into the initialization options (nested under `ty` it is dropped), and a `python` set in the
+    configuration of the project beats it.
+    """
+    venv = venv_of(python)
+    if venv is None:
+        return None
+    active: dict[str, Any] = {"executable": {"sysPrefix": str(venv)}}
+    try:
+        text = (venv / "pyvenv.cfg").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        text = ""
+    for line in text.splitlines():
+        key, _, value = line.partition("=")
+        if key.strip() in ("version", "version_info"):
+            major, _, rest = value.strip().partition(".")
+            minor = rest.partition(".")[0]
+            if major.isdigit() and minor.isdigit():
+                active["version"] = {"major": int(major), "minor": int(minor)}
+                break
+    return {"pythonExtension": {"activeEnvironment": active}}
 
 
 class DiskWatcher:

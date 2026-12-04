@@ -2,7 +2,7 @@
 """The machinery of changes over several files (`apply_changes`, `replace_in_files`, `apply_patch`, rename, move) and the sync with the disk.
 
 A batch works on the texts in memory: `_batch_load` and `_batch_step` build the planned texts, `_batch_verdicts` checks every file once with the language servers
-looking at the planned texts of all files (`_planned_texts`), `_batch_commit` writes the checked files one by one and puts the earlier ones back when one cannot be
+looking at the planned texts of all files (`CodeGate.bundle`), `_batch_commit` writes the checked files one by one and puts the earlier ones back when one cannot be
 written. The language servers are told about written, created and deleted files through the hub (`LspHub.announce`; the client sends
 `workspace/didChangeWatchedFiles`, which `ty` needs before every check).
 """
@@ -13,6 +13,7 @@ import ast
 import contextlib
 from typing import TYPE_CHECKING
 
+from fachwerk_mcp.code import timing
 from fachwerk_mcp.code.pyast import (
     find_definition,
     head_dump,
@@ -20,7 +21,7 @@ from fachwerk_mcp.code.pyast import (
     unexpected_changes,
 )
 from fachwerk_mcp.code.regex_edit import wants_multiple
-from fachwerk_mcp.code.toolbox.constants import BATCH_REPORT
+from fachwerk_mcp.code.toolbox.constants import BATCH_REPORT, NOTHING_WRITTEN
 from fachwerk_mcp.code.toolbox.helpers import ToolError, clip
 from fachwerk_mcp.code.toolbox.plans import Plan
 from fachwerk_mcp.code.toolbox.surface import ToolboxSurface
@@ -32,7 +33,6 @@ from fachwerk_mcp.lsp.freshness import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
 
     from fachwerk_mcp.code.gate_verdict import Verdict
     from fachwerk_mcp.code.index import SyncResult
@@ -56,8 +56,10 @@ class Batch(ToolboxSurface):
                     rel,
                     "changed" if item["tool"] == "edit_file" else "written",
                 )
+                self._require_python(rel, item["tool"])
         except ToolError as error:
-            msg = f"Change {number} ({item['tool']} {item['path']}) refused: {str(error).rstrip('.')}. Nothing was written, all files are unchanged."
+            reason = NOTHING_WRITTEN.sub("", str(error)).strip().rstrip(".")
+            msg = f"Change {number} ({item['tool']} {item['path']}) refused: {reason}. Nothing was written, all files are unchanged."
             raise ToolError(msg) from None
         return rel
 
@@ -126,7 +128,6 @@ class Batch(ToolboxSurface):
         item: dict[str, str],
         *,
         fresh: bool,
-        prepared: set[str] | None = None,
     ) -> str:
         """Apply one change to the text of its file in memory and check it against the state before it (syntax, nothing outside of the target); return the note for the answer."""
         before = texts[rel]
@@ -155,8 +156,6 @@ class Batch(ToolboxSurface):
                 raise ToolError(problem)
         texts[rel] = plan.after
         wanted.update(plan.intended)
-        if plan.formatted and prepared is not None:
-            prepared.add(rel)
         return plan.note
 
     @staticmethod
@@ -173,32 +172,18 @@ class Batch(ToolboxSurface):
                 return f"Afterwards {qual} does not have the intended signature (name, decorators, arguments, return type)."
         return ""
 
-    @contextlib.contextmanager
-    def _planned_texts(self, texts: dict[str, str]) -> Iterator[None]:
-        """Show the planned texts of a change over several files to the language servers and the type checkers while the files are checked (nothing is committed yet).
-
-        The gate hands the planned texts to the checkers and puts a new file on disk for that time (the checkers resolve imports from disk only). The language servers
-        are told about the created files while they are there and about their removal afterwards.
-        """
-        created: list[str] = []
-        try:
-            with self.gate.planned_texts(texts) as created:
-                self._tell_servers(created, created=True)
-                yield
-        finally:
-            self._tell_servers(created, deleted=True)
-
     def _batch_verdicts(
         self,
         files: list[str],
         original: dict[str, str],
         texts: dict[str, str],
         intended: dict[str, dict[str, str]] | None = None,
-        prepared: set[str] | None = None,
     ) -> dict[str, Verdict]:
-        """Check every file of a batch. The language servers see the planned texts of all files of the batch (nothing is on disk yet), so a file that uses what another one of the batch adds is not reported as wrong."""
+        """Check every file of a batch; the type check sees all files in their new state (`CodeGate.bundle`), the other checks need one file each."""
         verdicts: dict[str, Verdict] = {}
-        with self._planned_texts(texts):
+        with self.gate.bundle(
+            {rel: (original[rel], texts[rel]) for rel in files}
+        ) as overlay:
             for rel in files:
                 current = {
                     qual: head
@@ -211,9 +196,8 @@ class Batch(ToolboxSurface):
                     texts[rel],
                     None,
                     current,
+                    overlay,
                 )
-                if rel in (prepared or ()) and not verdicts[rel].blocked:
-                    self.gate.mark_prepared(verdicts[rel])
         return verdicts
 
     def _batch_commit(
@@ -224,9 +208,12 @@ class Batch(ToolboxSurface):
         head: str,
         notes: list[str],
     ) -> str:
-        """Write the checked files one by one (a file that cannot be written puts the earlier ones back) and build the answer: one report per file, then the facts for all."""
+        """Write the checked files one by one (a file that cannot be written puts the earlier ones back) and build the answer: one report per file, then the facts for all.
+
+        Before the first write the files outside the batch that use what it changes are type checked; one that it breaks stops the batch (`ToolError`, nothing written).
+        """
         mark = len(self.changes)
-        history_mark = len(self.history)
+        history_mark = self._history_mark()
         reports: list[str] = []
         try:
             reports.extend(
@@ -243,7 +230,7 @@ class Batch(ToolboxSurface):
                 if change.rel.endswith(".py"):
                     self.index.refresh(change.rel)
             del self.changes[mark:]
-            del self.history[history_mark:]
+            self._drop_history(history_mark)
             msg = f"Writing failed: {error} Files already written were put back. Repeat the call; if that does not help, tell the user the error."
             raise ToolError(msg) from None
         self._merge_history(history_mark)
@@ -253,8 +240,10 @@ class Batch(ToolboxSurface):
             if rel.endswith(".py") and original[rel]
             for unit in self.changed_units(rel, original[rel], verdicts[rel].text)
         ]
-        tail = self.follow_up(units)
-        body = "\n".join([head, *notes, *reports])
+        with timing.step("follow-up"):
+            tail = self.follow_up(units)
+        clock = timing.current_line()
+        body = "\n".join([head, *notes, *reports, *([clock] if clock else [])])
         return clip(body, BATCH_REPORT) + (f"\n{tail}" if tail else "")
 
     def _tell_servers(
@@ -270,14 +259,16 @@ class Batch(ToolboxSurface):
         kind = FILE_DELETED if deleted else FILE_CREATED if created else FILE_CHANGED
         changes = [(rel, kind) for rel in rels if rel.endswith(WATCHED_SUFFIXES)]
         if changes:
-            self.lsp.announce(self.root, changes)
+            with timing.step("lsp notify"):
+                self.lsp.announce(self.root, changes)
 
     def sync_with_disk(self) -> SyncResult:
         """Pick up changes made outside of the tools (an editor, `git checkout`, another tool): the index parses the files that differ and the running language servers are told.
 
         Called before every call of an external client, so that every tool sees the state on the disk. `version` stays as it is (it counts writes of the tools).
         """
-        result = self.index.sync()
+        with timing.step("disk sync"):
+            result = self.index.sync()
         if result:
             self._tell_servers(result.created, created=True)
             self._tell_servers(result.changed)

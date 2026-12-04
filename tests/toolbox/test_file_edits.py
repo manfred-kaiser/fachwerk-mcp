@@ -66,9 +66,9 @@ def test_edit_file_replaces_a_text_once_and_reports_the_write(box: EditBox) -> N
     assert box.version == 1
 
 
-def test_edit_file_changes_a_text_file_too(box: EditBox) -> None:
-    box.edit_file("docs/guide.md", "old name", "new name")
-    assert text(box, "docs/guide.md") == "Use the new name here.\n"
+def test_edit_file_changes_a_pyi_file_too(box: EditBox) -> None:
+    box.edit_file("stub.pyi", "b", "B")
+    assert text(box, "stub.pyi") == "a\nB\nc\n"
 
 
 def test_edit_file_says_when_the_text_is_missing_or_ambiguous(box: EditBox) -> None:
@@ -119,10 +119,10 @@ def test_edit_file_in_regex_mode(box: EditBox) -> None:
 
 def test_edit_file_rejects_an_unknown_mode_and_a_bad_pattern(box: EditBox) -> None:
     assert 'mode must be "literal" or "regex"' in box.edit_file(
-        "notes.txt", "a", "b", "glob"
+        "stub.pyi", "a", "b", "glob"
     )
-    assert "Invalid regular expression" in box.edit_file("notes.txt", "(", "b", "regex")
-    assert text(box, "notes.txt") == "a\nb\nc\n"
+    assert "Invalid regular expression" in box.edit_file("stub.pyi", "(", "b", "regex")
+    assert text(box, "stub.pyi") == "a\nb\nc\n"
 
 
 def test_edit_file_that_breaks_the_syntax_is_refused_by_the_gate(box: EditBox) -> None:
@@ -142,6 +142,95 @@ def test_edit_file_outside_the_project_and_in_git_is_refused(box: EditBox) -> No
         box, lambda: box.edit_file("../x.txt", "a", "b")
     )
     assert "reserved" in refused(box, lambda: box.edit_file(".git/config", "a", "b"))
+
+
+NOT_PYTHON = ("notes.txt", "docs/guide.md", "config.toml", "run.sh")
+
+
+def _add_not_python(box: EditBox) -> None:
+    """Add a configuration file and a shell script next to the text files of the sample project."""
+    (box.root / "config.toml").write_text('[tool]\nname = "old"\n', encoding="utf-8")
+    (box.root / "run.sh").write_text("#!/bin/sh\necho old\n", encoding="utf-8")
+
+
+@pytest.mark.parametrize("rel", NOT_PYTHON)
+def test_edit_file_changes_only_python_files(box: EditBox, rel: str) -> None:
+    _add_not_python(box)
+    message = refused(box, lambda: box.edit_file(rel, "old", "new"))
+    assert message.startswith("edit_file changes only Python files (.py, .pyi)")
+    assert f"{rel} is not one" in message
+    assert "tools of your client" in message
+    assert "Nothing was written." in message
+
+
+@pytest.mark.parametrize("rel", [*NOT_PYTHON, "new.sh", "README.md"])
+def test_write_file_creates_and_overwrites_only_python_files(
+    box: EditBox, rel: str
+) -> None:
+    _add_not_python(box)
+    message = refused(box, lambda: box.write_file(rel, "x\n"))
+    assert message.startswith("write_file changes only Python files (.py, .pyi)")
+
+
+@pytest.mark.parametrize("rel", NOT_PYTHON)
+def test_the_line_tools_change_only_python_files(box: EditBox, rel: str) -> None:
+    _add_not_python(box)
+    box.files.mark_seen(rel)
+    for call in (
+        lambda: box.replace_lines(rel, 1, 1, "x"),
+        lambda: box.delete_lines(rel, 1, 1),
+        lambda: box.insert_at_line(rel, 1, "x"),
+    ):
+        assert "changes only Python files" in refused(box, call)
+
+
+@pytest.mark.parametrize("rel", NOT_PYTHON)
+def test_apply_patch_with_a_file_that_is_not_python_writes_no_file(
+    box: EditBox, rel: str
+) -> None:
+    _add_not_python(box)
+    other = f"--- a/{rel}\n+++ b/{rel}\n@@ -1 +1 @@\n-{text(box, rel).splitlines()[0]}\n+changed\n"
+    message = refused(box, lambda: box.apply_patch(PATCH + other))
+    assert message.startswith(f"File {rel}: apply_patch changes only Python files")
+    assert "width: int = 40" in text(box, "pkg/models.py")
+    created = "--- /dev/null\n+++ b/new.sh\n@@ -0,0 +1 @@\n+echo hi\n"
+    assert "File new.sh: apply_patch changes only Python files" in refused(
+        box, lambda: box.apply_patch(PATCH + created)
+    )
+
+
+def test_replace_in_files_with_a_hit_in_a_file_that_is_not_python_changes_nothing(
+    box: EditBox,
+) -> None:
+    _add_not_python(box)
+    messages = [
+        refused(box, lambda: box.replace_in_files("old", "new", glob="*")),
+        refused(
+            box, lambda: box.replace_in_files("old", "new", glob="*", dry_run=True)
+        ),
+    ]
+    for message in messages:
+        assert message.startswith("replace_in_files changes only Python files")
+        assert "docs/guide.md" in message
+        assert "config.toml" in message
+        assert "no file was changed" in message
+    # a glob that meets only Python files still works
+    assert "hits replaced" in box.replace_in_files("title", "name", glob="*.py")
+
+
+def test_the_secret_check_comes_before_the_check_for_python(box: EditBox) -> None:
+    for call in (
+        lambda: box.edit_file(".env", "abc", "xyz"),
+        lambda: box.write_file("key.pem", "x\n"),
+        lambda: box.apply_patch(
+            "--- a/.env\n+++ b/.env\n@@ -1 +1 @@\n-KEY=abc\n+KEY=xyz\n"
+        ),
+    ):
+        assert "credentials file" in refused(box, call)
+    assert "outside the project" in refused(
+        box, lambda: box.write_file("../escape.sh", "x\n")
+    )
+    assert "reserved" in refused(box, lambda: box.write_file(".git/hooks/x.sh", "x\n"))
 
 
 @pytest.mark.parametrize("name", [".env", "key.pem", "deploy/id_rsa", "x.vault"])
@@ -184,29 +273,29 @@ def test_write_file_does_not_overwrite_python_code(box: EditBox) -> None:
 
 def test_write_file_overwrites_a_text_file_only_after_reading_it(box: EditBox) -> None:
     assert "you have not read it" in refused(
-        box, lambda: box.write_file("notes.txt", "x\n")
+        box, lambda: box.write_file("stub.pyi", "x\n")
     )
-    box.files.mark_seen("notes.txt")
-    box.files.read("notes.txt")
-    box.write_file("notes.txt", "x\n")
-    assert text(box, "notes.txt") == "x\n"
+    box.files.mark_seen("stub.pyi")
+    box.files.read("stub.pyi")
+    box.write_file("stub.pyi", "x\n")
+    assert text(box, "stub.pyi") == "x\n"
 
 
 def test_write_file_refuses_a_file_that_changed_since_it_was_read(box: EditBox) -> None:
-    box.files.read("notes.txt")
-    box.files.mark_seen("notes.txt")
-    (box.root / "notes.txt").write_text("changed outside\n", encoding="utf-8")
-    message = refused(box, lambda: box.write_file("notes.txt", "x\n"))
+    box.files.read("stub.pyi")
+    box.files.mark_seen("stub.pyi")
+    (box.root / "stub.pyi").write_text("changed outside\n", encoding="utf-8")
+    message = refused(box, lambda: box.write_file("stub.pyi", "x\n"))
     assert "has changed since you read it" in message
-    assert text(box, "notes.txt") == "changed outside\n"
+    assert text(box, "stub.pyi") == "changed outside\n"
 
 
 def test_a_file_only_touched_after_reading_is_not_stale(box: EditBox) -> None:
-    box.files.read("notes.txt")
-    box.files.mark_seen("notes.txt")
-    (box.root / "notes.txt").write_text("a\nb\nc\n", encoding="utf-8")  # same content
-    box.write_file("notes.txt", "x\n")
-    assert text(box, "notes.txt") == "x\n"
+    box.files.read("stub.pyi")
+    box.files.mark_seen("stub.pyi")
+    (box.root / "stub.pyi").write_text("a\nb\nc\n", encoding="utf-8")  # same content
+    box.write_file("stub.pyi", "x\n")
+    assert text(box, "stub.pyi") == "x\n"
 
 
 # -- replace_in_files
@@ -256,8 +345,7 @@ def test_replace_in_files_reports_no_hits_and_a_wrong_count(box: EditBox) -> Non
 def test_replace_in_files_follows_the_glob_and_leaves_secrets_alone(
     box: EditBox,
 ) -> None:
-    box.replace_in_files("old name", "new name", glob="*.md, *.txt")
-    assert text(box, "docs/guide.md") == "Use the new name here.\n"
+    box.replace_in_files("title", "name", glob="services.py, *.pyi")
     box.replace_in_files(
         "KEY", "LOCK", glob="*.pem"
     )  # no hits: the secret files are not even searched
@@ -282,11 +370,11 @@ def test_replace_in_files_is_all_or_nothing_when_the_gate_blocks_one_file(
     box: EditBox,
 ) -> None:
     message = refused(
-        box, lambda: box.replace_in_files("self.title[:width]", "undefined_thing")
+        box, lambda: box.replace_in_files("self.title[:width]", "self.title is 1")
     )
     assert "Nothing was written (all or nothing), the check refuses:" in message
     assert "- pkg/models.py:" in message
-    assert "undefined_thing" in message
+    assert "self.title is 1" in message
 
 
 def test_replace_in_files_is_all_or_nothing_when_one_file_breaks_the_syntax(
@@ -298,9 +386,9 @@ def test_replace_in_files_is_all_or_nothing_when_one_file_breaks_the_syntax(
 
 
 def test_replace_in_files_limits_hits_and_files(tmp_path: Path) -> None:
-    box = make_box(tmp_path / "proj", extra={"wide.txt": "a" * (MAX_HITS + 1)})
+    box = make_box(tmp_path / "proj", extra={"wide.py": "a" * (MAX_HITS + 1)})
     assert "pattern is too broad" in refused(
-        box, lambda: box.replace_in_files("a", "b", glob="wide.txt")
+        box, lambda: box.replace_in_files("a", "b", glob="wide.py")
     )
     many = {f"gen/m{n}.py": f"V{n} = {n}\n" for n in range(MAX_REPLACE_FILES + 1)}
     box = make_box(tmp_path / "many", extra=many)
@@ -309,29 +397,29 @@ def test_replace_in_files_limits_hits_and_files(tmp_path: Path) -> None:
 
 
 def test_replace_in_files_skips_a_file_that_is_no_text(box: EditBox) -> None:
-    (box.root / "blob.txt").write_bytes(b"\xff\xfe title")
-    box.replace_in_files("old name", "new name", glob="*.md,*.txt")
-    assert text(box, "docs/guide.md") == "Use the new name here.\n"
+    (box.root / "blob.py").write_bytes(b"\xff\xfe title")
+    box.replace_in_files("title", "name", glob="*.py")
+    assert "name[:width]" in text(box, "pkg/models.py")
 
 
 # -- the tools by line number
 def test_line_tools_need_a_read_first(box: EditBox) -> None:
     assert "has not been read yet" in refused(
-        box, lambda: box.delete_lines("notes.txt", 1, 1)
+        box, lambda: box.delete_lines("stub.pyi", 1, 1)
     )
     assert "has not been read yet" in refused(
-        box, lambda: box.replace_lines("notes.txt", 1, 1, "x")
+        box, lambda: box.replace_lines("stub.pyi", 1, 1, "x")
     )
     assert "has not been read yet" in refused(
-        box, lambda: box.insert_at_line("notes.txt", 1, "x")
+        box, lambda: box.insert_at_line("stub.pyi", 1, "x")
     )
-    assert text(box, "notes.txt") == "a\nb\nc\n"
+    assert text(box, "stub.pyi") == "a\nb\nc\n"
 
 
 def test_line_tools_refuse_a_file_changed_since_the_read(box: EditBox) -> None:
-    box.files.mark_seen("notes.txt")
-    (box.root / "notes.txt").write_text("x\ny\nz\nw\n", encoding="utf-8")
-    message = refused(box, lambda: box.delete_lines("notes.txt", 1, 1))
+    box.files.mark_seen("stub.pyi")
+    (box.root / "stub.pyi").write_text("x\ny\nz\nw\n", encoding="utf-8")
+    message = refused(box, lambda: box.delete_lines("stub.pyi", 1, 1))
     assert "has changed since you read it" in message
 
 
@@ -341,37 +429,37 @@ def test_line_tools_refuse_secret_files(box: EditBox) -> None:
 
 
 def test_after_a_line_write_the_file_must_be_read_again(box: EditBox) -> None:
-    box.files.mark_seen("notes.txt")
-    answer = box.delete_lines("notes.txt", 1, 1)
+    box.files.mark_seen("stub.pyi")
+    answer = box.delete_lines("stub.pyi", 1, 1)
     assert "read_file before the next line change" in answer
-    assert text(box, "notes.txt") == "b\nc\n"
+    assert text(box, "stub.pyi") == "b\nc\n"
     assert "has not been read yet" in refused(
-        box, lambda: box.delete_lines("notes.txt", 1, 1)
+        box, lambda: box.delete_lines("stub.pyi", 1, 1)
     )
 
 
 def test_replace_and_insert_lines(box: EditBox) -> None:
-    box.files.mark_seen("notes.txt")
-    box.replace_lines("notes.txt", 2, 3, "bc\n")
-    assert text(box, "notes.txt") == "a\nbc\n"
-    box.files.mark_seen("notes.txt")
-    box.insert_at_line("notes.txt", 2, "new")
-    assert text(box, "notes.txt") == "a\nnew\nbc\n"
-    box.files.mark_seen("notes.txt")
-    box.insert_at_line("notes.txt", 4, "end")
-    assert text(box, "notes.txt") == "a\nnew\nbc\nend\n"
+    box.files.mark_seen("stub.pyi")
+    box.replace_lines("stub.pyi", 2, 3, "bc\n")
+    assert text(box, "stub.pyi") == "a\nbc\n"
+    box.files.mark_seen("stub.pyi")
+    box.insert_at_line("stub.pyi", 2, "new")
+    assert text(box, "stub.pyi") == "a\nnew\nbc\n"
+    box.files.mark_seen("stub.pyi")
+    box.insert_at_line("stub.pyi", 4, "end")
+    assert text(box, "stub.pyi") == "a\nnew\nbc\nend\n"
 
 
 def test_lines_that_do_not_exist_are_refused(box: EditBox) -> None:
-    box.files.mark_seen("notes.txt")
+    box.files.mark_seen("stub.pyi")
     answers = (
-        box.replace_lines("notes.txt", 2, 9, "x"),
-        box.replace_lines("notes.txt", 0, 1, "x"),
-        box.insert_at_line("notes.txt", 9, "x"),
+        box.replace_lines("stub.pyi", 2, 9, "x"),
+        box.replace_lines("stub.pyi", 0, 1, "x"),
+        box.insert_at_line("stub.pyi", 9, "x"),
     )
     for answer in answers:
         assert "do not exist" in answer
-    assert text(box, "notes.txt") == "a\nb\nc\n"
+    assert text(box, "stub.pyi") == "a\nb\nc\n"
 
 
 def test_a_python_line_edit_goes_through_the_gate(box: EditBox) -> None:
@@ -430,12 +518,12 @@ def test_apply_patch_changes_a_file(box: EditBox) -> None:
 def test_apply_patch_changes_several_files_and_creates_one(box: EditBox) -> None:
     patch = (
         PATCH
-        + "--- a/notes.txt\n+++ b/notes.txt\n@@ -1,3 +1,3 @@\n a\n-b\n+B\n c\n"
+        + "--- a/stub.pyi\n+++ b/stub.pyi\n@@ -1,3 +1,3 @@\n a\n-b\n+B\n c\n"
         + "--- /dev/null\n+++ b/pkg/fresh.py\n@@ -0,0 +1,2 @@\n+VALUE = 1\n+OTHER = 2\n"
     )
     answer = box.apply_patch(patch)
     assert "Diff applied: 3 files" in answer
-    assert text(box, "notes.txt") == "a\nB\nc\n"
+    assert text(box, "stub.pyi") == "a\nB\nc\n"
     assert text(box, "pkg/fresh.py") == "VALUE = 1\nOTHER = 2\n"
     assert len(box.history) == 1
 
@@ -449,23 +537,21 @@ def test_apply_patch_names_the_file_when_a_section_does_not_fit(box: EditBox) ->
 
 
 def test_apply_patch_with_one_bad_file_writes_none(box: EditBox) -> None:
-    patch = (
-        PATCH + "--- a/notes.txt\n+++ b/notes.txt\n@@ -1,3 +1,3 @@\n x\n-y\n+z\n w\n"
-    )
+    patch = PATCH + "--- a/stub.pyi\n+++ b/stub.pyi\n@@ -1,3 +1,3 @@\n x\n-y\n+z\n w\n"
     message = refused(box, lambda: box.apply_patch(patch))
-    assert message.startswith("File notes.txt:")
+    assert message.startswith("File stub.pyi:")
 
 
 def test_apply_patch_refuses_what_a_diff_cannot_do(box: EditBox) -> None:
-    deleted = "--- a/notes.txt\n+++ /dev/null\n@@ -1,3 +0,0 @@\n-a\n-b\n-c\n"
+    deleted = "--- a/stub.pyi\n+++ /dev/null\n@@ -1,3 +0,0 @@\n-a\n-b\n-c\n"
     assert "delete_file" in refused(box, lambda: box.apply_patch(deleted))
-    renamed = "diff --git a/notes.txt b/other.txt\nsimilarity index 100%\nrename from notes.txt\nrename to other.txt\n"
+    renamed = "diff --git a/stub.pyi b/other.txt\nsimilarity index 100%\nrename from stub.pyi\nrename to other.txt\n"
     assert "move_file" in refused(box, lambda: box.apply_patch(renamed))
     twice = PATCH + PATCH
     assert "several times" in refused(box, lambda: box.apply_patch(twice))
-    exists = "--- /dev/null\n+++ b/notes.txt\n@@ -0,0 +1 @@\n+x\n"
+    exists = "--- /dev/null\n+++ b/stub.pyi\n@@ -0,0 +1 @@\n+x\n"
     assert "exists already" in refused(box, lambda: box.apply_patch(exists))
-    missing = "--- a/nope.txt\n+++ b/nope.txt\n@@ -1 +1 @@\n-x\n+y\n"
+    missing = "--- a/nope.py\n+++ b/nope.py\n@@ -1 +1 @@\n-x\n+y\n"
     assert "does not exist" in refused(box, lambda: box.apply_patch(missing))
     assert "cannot be read" in refused(
         box, lambda: box.apply_patch("this is not a diff")
@@ -489,7 +575,7 @@ def test_apply_patch_refuses_a_result_that_is_no_python(box: EditBox) -> None:
 def test_apply_patch_is_all_or_nothing_in_the_gate(box: EditBox) -> None:
     patch = (
         PATCH
-        + '--- a/pkg/services.py\n+++ b/pkg/services.py\n@@ -6,1 +6,1 @@\n-    return "-".join(title.lower().split())\n+    return undefined_thing(title)\n'
+        + '--- a/pkg/services.py\n+++ b/pkg/services.py\n@@ -6,1 +6,1 @@\n-    return "-".join(title.lower().split())\n+    return title is 1\n'
     )
     message = refused(box, lambda: box.apply_patch(patch))
     assert "Nothing was written (all or nothing)" in message
@@ -535,10 +621,10 @@ def test_a_regex_edit_outside_of_any_definition_is_anchored_to_the_module(
 def test_a_text_that_matches_in_two_places_after_adjusting_is_ambiguous(
     box: EditBox,
 ) -> None:
-    (box.root / "twice.txt").write_text("f(a, b)\nf(a,b)\n", encoding="utf-8")
-    answer = box.edit_file("twice.txt", "f( a,b )", "g()")
-    assert "matches 2 places in twice.txt once the formatting is adjusted" in answer
-    assert text(box, "twice.txt") == "f(a, b)\nf(a,b)\n"
+    (box.root / "twice.pyi").write_text("f(a, b)\nf(a,b)\n", encoding="utf-8")
+    answer = box.edit_file("twice.pyi", "f( a,b )", "g()")
+    assert "matches 2 places in twice.pyi once the formatting is adjusted" in answer
+    assert text(box, "twice.pyi") == "f(a, b)\nf(a,b)\n"
 
 
 def test_a_python_file_that_does_not_parse_can_be_repaired_by_a_text_edit(
@@ -550,11 +636,11 @@ def test_a_python_file_that_does_not_parse_can_be_repaired_by_a_text_edit(
 
 
 def test_the_preview_shows_a_limited_number_of_hits(tmp_path: Path) -> None:
-    many = make_box(tmp_path / "proj", extra={"many.txt": "x\n" * 60})
-    answer = many.replace_in_files("x", "y", glob="many.txt", dry_run=True)
+    many = make_box(tmp_path / "proj", extra={"many.py": "x\n" * 60})
+    answer = many.replace_in_files("x", "y", glob="many.py", dry_run=True)
     assert "60 hits in 1 files" in answer
     assert "(and 20 more hits)" in answer
-    assert text(many, "many.txt") == "x\n" * 60
+    assert text(many, "many.py") == "x\n" * 60
 
 
 def test_apply_patch_does_not_take_binary_files(box: EditBox) -> None:
@@ -562,3 +648,102 @@ def test_apply_patch_does_not_take_binary_files(box: EditBox) -> None:
         "diff --git a/img.png b/img.png\nBinary files a/img.png and b/img.png differ\n"
     )
     assert "binary" in refused(box, lambda: box.apply_patch(patch)).lower()
+
+
+def _note_tree(box: EditBox) -> None:
+    """Add notes below `notes/`, a deeper one and one outside the folder; each holds the word `needle`."""
+    for rel in ("notes/a.py", "notes/deep/b.py", "top.py", "other/a.py"):
+        path = box.root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("needle\n", encoding="utf-8")
+
+
+def _found(box: EditBox, glob: str) -> list[str]:
+    """Return the notes a dry run with this glob would change."""
+    answer = box.replace_in_files("needle", "pin", glob=glob, dry_run=True)
+    return [
+        rel
+        for rel in ("notes/a.py", "notes/deep/b.py", "top.py", "other/a.py")
+        if rel in answer
+    ]
+
+
+def test_a_glob_with_a_folder_matches_the_path(box: EditBox) -> None:
+    _note_tree(box)
+    assert _found(box, "notes/*.py") == ["notes/a.py"]
+    assert _found(box, "notes/a.py") == ["notes/a.py"]
+
+
+def test_a_glob_with_double_star_matches_any_number_of_folders(box: EditBox) -> None:
+    _note_tree(box)
+    assert _found(box, "**/*.py") == [
+        "notes/a.py",
+        "notes/deep/b.py",
+        "top.py",
+        "other/a.py",
+    ]
+    assert _found(box, "notes/**/*.py") == ["notes/a.py", "notes/deep/b.py"]
+
+
+def test_a_glob_without_a_slash_matches_the_file_name_at_every_level(
+    box: EditBox,
+) -> None:
+    _note_tree(box)
+    assert _found(box, "a.py") == ["notes/a.py", "other/a.py"]
+    assert _found(box, "*.py") == [
+        "notes/a.py",
+        "notes/deep/b.py",
+        "top.py",
+        "other/a.py",
+    ]
+
+
+# -- edit_file: a new definition in front of or behind an existing one
+def test_edit_file_inserts_a_new_definition_before_an_existing_one(
+    box: EditBox,
+) -> None:
+    box.edit_file(
+        "lines_sample.py",
+        "def second() -> int:",
+        "class New:\n    value = 1\n\n\ndef second() -> int:",
+    )
+    written = text(box, "lines_sample.py")
+    assert "return LIMIT\n\n\nclass New:\n    value = 1\n\n\ndef second()" in written
+
+
+def test_edit_file_inserts_a_new_definition_behind_an_existing_one(
+    box: EditBox,
+) -> None:
+    box.edit_file(
+        "lines_sample.py",
+        '    """One."""\n    return LIMIT\n',
+        '    """One."""\n    return LIMIT\n\n\ndef extra() -> int:\n    return 5\n',
+    )
+    assert "def extra() -> int:" in text(box, "lines_sample.py")
+
+
+def test_edit_file_inserts_a_method_before_a_method(tmp_path: Path) -> None:
+    box = make_box(
+        tmp_path / "proj",
+        extra={"k.py": "class K:\n    def a(self) -> int:\n        return 1\n"},
+    )
+    box.edit_file(
+        "k.py",
+        "    def a(self) -> int:",
+        "    def b(self) -> int:\n        return 2\n\n    def a(self) -> int:",
+    )
+    assert "def b(self)" in text(box, "k.py")
+
+
+def test_edit_file_still_refuses_an_edit_that_changes_another_definition(
+    box: EditBox,
+) -> None:
+    message = refused(
+        box,
+        lambda: box.edit_file(
+            "lines_sample.py",
+            "def second() -> int:",
+            "def second() -> int:\n    return 7\n\n\ndef first() -> str:",
+        ),
+    )
+    assert message

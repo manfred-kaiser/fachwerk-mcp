@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import inspect
 import json
-import sys
 from typing import TYPE_CHECKING
 
 import pytest
@@ -30,8 +29,8 @@ if TYPE_CHECKING:
     from fachwerk_mcp.storage.dirs import Dirs
 
 #: characters of the whole tool list as the client receives it (names, descriptions, schemas, hints as compact JSON), by whether the tools by line number are on;
-#: measured 25,317 and 26,961 (46 and 49 tools, with the three config tools), with room for a few more words
-WEIGHT_BUDGETS = {False: 25_900, True: 27_600}
+#: measured 27,386 and 29,030 (47 and 50 tools, with the three config tools and `read_library_source`), with room for a few more words
+WEIGHT_BUDGETS = {False: 27_500, True: 29_150}
 #: the most characters one tool may weigh (name, description and schema); the heaviest, `code_grep`, measures 1,131
 TOOL_BUDGET = 1_300
 
@@ -62,10 +61,7 @@ def test_a_new_public_method_nobody_classified_fails_loudly(
 
 def test_levels_follow_the_tables_of_the_toolbox() -> None:
     levels = {spec.short: spec.level for spec in catalog.derive(line_tools=True)}
-    assert {n for n, level in levels.items() if level == "run"} == {
-        "run_tests",
-        "run_command",
-    }
+    assert {n for n, level in levels.items() if level == "run"} == {"run_tests"}
     assert {n for n, level in levels.items() if level == "read"} == set(READ_ONLY_TOOLS)
     assert {n for n, level in levels.items() if level == "write"} == set(WRITE_TOOLS)
 
@@ -74,7 +70,7 @@ def test_the_tools_agree_with_the_toolbox_list_of_tools(shop: Path) -> None:
     box = Toolbox(
         FileAccess(shop),
         Index(shop),
-        CodeGate.from_config(shop, sys.executable, None),
+        CodeGate.from_config(shop, None),
         lsp=LspHub({"ty": fake_config()}),
         line_tools=True,
     )
@@ -126,12 +122,8 @@ async def test_the_list_has_every_tool_and_stays_below_the_weight_budget(
     assert all(n.startswith("code_") for n in expected)
     extras = registered - expected
     assert extras == {
-        "memory_list",
-        "memory_read",
-        "memory_write",
-        "memory_edit",
-        "memory_delete",
         "server_info",
+        "setup_status",
         "fachwerk_info",
         "config_get",
         "config_propose",

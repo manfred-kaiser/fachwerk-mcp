@@ -1,7 +1,7 @@
 # Copyright 2026 The Fachwerk authors. Released under the MIT license.
 """Self test of the code tools for one project (`server_info` with `self_test`).
 
-Answers yes or no with the reason. The checks: the checking tools, the index of the project (read only), the write gate with a **probe write in a temporary copy**
+Answers yes or no with the reason. The checks: ruff, the index of the project (read only), the write gate with a **probe write in a temporary copy**
 (the configuration files of the project and one small module are copied; the project itself is never written: check, replace, take back, create a file) and the
 protection against a file that changed meanwhile. The probe leaves nothing behind.
 """
@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
-from fachwerk_mcp.code import workers
+from fachwerk_mcp.code import light
 from fachwerk_mcp.code.gate import CodeGate
 from fachwerk_mcp.code.index import Index
 from fachwerk_mcp.code.toolbox import FileAccess, Toolbox
@@ -27,18 +27,8 @@ if TYPE_CHECKING:
 
     from fachwerk_mcp.lsp.hub import LspHub
 
-#: configuration files of the checking tools that are copied into the probe folder (never secrets)
-CONFIG_FILES: Final = (
-    "pyproject.toml",
-    "setup.cfg",
-    "tox.ini",
-    ".flake8",
-    ".pylintrc",
-    "ruff.toml",
-    ".ruff.toml",
-    "mypy.ini",
-    ".editorconfig",
-)
+#: configuration files of the project that are copied into the probe folder (never secrets): the target version of the syntax check comes from `pyproject.toml`
+CONFIG_FILES: Final = ("pyproject.toml",)
 PROBE_MODULE: Final = "health_probe.py"
 PROBE_SOURCE: Final = '''"""A small module for the self test."""
 
@@ -116,15 +106,13 @@ def _timed(
     )
 
 
-def _tools_check() -> str:
-    """Say which checking tools answer."""
-    versions = workers.shared_worker().call("versions", 30)
-    if "error" in versions:
-        msg = f"the work process for black, isort and mypy does not answer ({versions.get('detail') or versions['error']})"
+def _tools_check(root: Path) -> str:
+    """Say whether ruff answers, with the target version of the syntax check."""
+    answer = light.run_ruff(root, "health_probe.py", PROBE_SOURCE)
+    if answer.error:
+        msg = f"ruff does not answer ({answer.error})"
         raise OSError(msg)
-    return ", ".join(
-        f"{name} {version or 'missing'}" for name, version in versions.items()
-    )
+    return f"ruff {light.ruff_version()}, syntax checked against {light.target_version(root)}"
 
 
 def _index_check(root: Path) -> str:
@@ -157,14 +145,7 @@ def _probe_box(
 ) -> Toolbox:
     """Return a toolbox on the probe folder, with the settings of the project for the gate."""
     index = Index(probe)
-    gate = CodeGate.from_config(
-        probe,
-        python,
-        config_file,
-        lsp=hub,
-        overrides=overrides,
-        cache_dir=probe / ".probe-cache",
-    )
+    gate = CodeGate.from_config(probe, config_file, overrides=overrides)
     box = Toolbox(FileAccess(probe), index, gate, python=python, lsp=hub)
     box.sync_with_disk()
     return box
@@ -214,7 +195,7 @@ def run(
 ) -> Report:
     """Run the self test for a project folder and return the report; the project is read, never written."""
     report = Report(str(root))
-    _timed(report, "checking tools", _tools_check)
+    _timed(report, "checking tool", lambda: _tools_check(root))
     _timed(report, "index", lambda: _index_check(root))
     with tempfile.TemporaryDirectory(prefix="fachwerk-mcp-health-") as folder:
         probe = Path(folder)

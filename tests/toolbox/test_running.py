@@ -1,17 +1,21 @@
 # Copyright 2026 The Fachwerk authors. Released under the MIT license.
-"""`run_tests` and `run_command`: never without the sandbox, what the sandbox is told, and the report of a test run."""
+"""`run_tests`: never without the sandbox, what the sandbox is told, and the report of a test run.
+
+Most tests use `run_as_tests`: the setting `test_command` stands in for the command, so what is checked about the sandbox holds for the one command the server runs.
+"""
 
 from __future__ import annotations
 
 import inspect
 import os
 import sys
+import venv
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from fachwerk_mcp.code.toolbox import ToolError, running
+from fachwerk_mcp.code.toolbox import ToolError, helpers, running
 from fachwerk_mcp.code.toolbox.running import SandboxSetup
 from fachwerk_mcp.sandbox import bwrap, config, runner
 from tests.sandbox.support import fake_state, program, real_state, uv_layout
@@ -27,7 +31,6 @@ from tests.toolbox.support_repo_tools import (
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from fachwerk_mcp.sandbox import access
     from tests.toolbox.support_repo_tools import (
         Harness,
     )
@@ -95,10 +98,11 @@ def spec_recorder(
     return run
 
 
-def ask_once(asked: list[str], command: str) -> str:
-    """Remember a question about a path outside the sandbox and allow it once."""
-    asked.append(command)
-    return "once"
+def run_as_tests(box: Harness, command: str) -> str:
+    """Make `command` the test command of the project (the setting `test_command`), run the tests and return the report without its first line (the answer of the runner, with a line feed at the end)."""
+    box.test_override = command
+    _head, _, body = box.run_tests().partition("\n")
+    return body + "\n"
 
 
 @pytest.fixture
@@ -115,7 +119,6 @@ def tests_box(tmp_path: Path) -> Harness:
     return build(tmp_path / "proj", PACKAGE)
 
 
-# -- the sandbox is not optional
 @pytest.mark.parametrize(
     ("reason", "word"),
     [
@@ -124,13 +127,13 @@ def tests_box(tmp_path: Path) -> Harness:
         (bwrap.DISABLED, "switched off"),
     ],
 )
-def test_without_a_sandbox_both_tools_refuse_and_say_why(
+def test_without_a_sandbox_run_tests_refuses_and_says_why(
     box: Harness, reason: str, word: str
 ) -> None:
     box.sandbox = unavailable(reason)
     marker = box.root / "ran.txt"
     calls: list[Callable[[], str]] = [
-        lambda: box.run_command(f"touch {marker}"),
+        lambda: run_as_tests(box, f"touch {marker}"),
         box.run_tests,
     ]
     for call in calls:
@@ -147,10 +150,10 @@ def test_without_a_sandbox_both_tools_refuse_and_say_why(
 def test_the_refusal_names_what_to_install_or_to_switch_on(box: Harness) -> None:
     box.sandbox = unavailable(bwrap.NOT_FOUND)
     with pytest.raises(ToolError, match='Install the package "bubblewrap"'):
-        box.run_command("true")
+        run_as_tests(box, "true")
     box.sandbox = unavailable(bwrap.DISABLED)
     with pytest.raises(ToolError, match=r"enabled = true in the \[sandbox\] table"):
-        box.run_command("true")
+        run_as_tests(box, "true")
 
 
 def test_a_refused_run_does_not_ask_the_runner_seam_for_anything_else(
@@ -159,7 +162,7 @@ def test_a_refused_run_does_not_ask_the_runner_seam_for_anything_else(
     box.sandbox = unavailable(bwrap.NOT_FOUND)
     assert box.runner is None
     with pytest.raises(ToolError):
-        box.run_command("true")
+        run_as_tests(box, "true")
 
 
 def test_the_default_sandbox_is_the_real_one(
@@ -173,12 +176,12 @@ def test_the_default_sandbox_is_the_real_one(
 
     monkeypatch.setattr(bwrap, "probe", probe)
     with pytest.raises(ToolError, match="not installed"):
-        box.run_command("true")
+        run_as_tests(box, "true")
     assert box.sandbox is not None
     assert seen == [True]
     box.sandbox = SandboxSetup(paths=lambda: config.SandboxPaths(enabled=False))
     with pytest.raises(ToolError):
-        box.run_command("true")
+        run_as_tests(box, "true")
     assert seen == [True, False]
 
 
@@ -206,6 +209,7 @@ def test_the_command_goes_through_the_sandbox_with_the_project_as_its_folder(
         command: str,
         limits: bwrap.RunLimits | None = None,
         _environ: object = None,
+        _pythonpath: object = (),
     ) -> str:
         seen.append((state, spec, python, command, limits))
         return "Finished with code 0.\nhi\n"
@@ -220,7 +224,7 @@ def test_the_command_goes_through_the_sandbox_with_the_project_as_its_folder(
         home=tmp_path / "home",
         limits=limits,
     )
-    assert box.run_command("echo hi") == "Finished with code 0.\nhi\n"
+    assert "Finished with code 0.\nhi\n" in run_as_tests(box, "echo hi")
     got_state, spec, python, command, got_limits = seen[0]
     assert got_state is state
     assert spec.work_dir == box.root
@@ -238,12 +242,12 @@ def test_files_that_look_like_credentials_are_hidden_from_the_command(
     specs: list[bwrap.SandboxSpec] = []
     monkeypatch.setattr(runner, "run_project_command", spec_recorder(specs))
     box.sandbox = SandboxSetup(state=lambda _paths: fake_state(tmp_path))
-    box.run_command("true")
+    run_as_tests(box, "true")
     assert set(specs[0].hidden) == {".env", "sub/server.pem"}
     box.sandbox = SandboxSetup(
         state=lambda _paths: fake_state(tmp_path), hidden=("only.txt",)
     )
-    box.run_command("true")
+    run_as_tests(box, "true")
     assert specs[1].hidden == ("only.txt",)
 
 
@@ -262,7 +266,7 @@ def test_nested_credential_files_are_hidden_but_not_git_or_environments(
     specs: list[bwrap.SandboxSpec] = []
     monkeypatch.setattr(runner, "run_project_command", spec_recorder(specs))
     box.sandbox = SandboxSetup(state=lambda _paths: fake_state(tmp_path))
-    box.run_command("true")
+    run_as_tests(box, "true")
     assert set(specs[0].hidden) == {".env", ".config/x/.env"}
 
 
@@ -272,31 +276,24 @@ def test_the_git_switch_of_the_configuration_reaches_the_sandbox(
     specs: list[bwrap.SandboxSpec] = []
     monkeypatch.setattr(runner, "run_project_command", spec_recorder(specs))
     box.sandbox = SandboxSetup(state=lambda _paths: fake_state(tmp_path))
-    box.run_command("true")
+    run_as_tests(box, "true")
     box.sandbox = SandboxSetup(
         paths=lambda: config.SandboxPaths(protect_git=False),
         state=lambda _paths: fake_state(tmp_path),
     )
-    box.run_command("true")
+    run_as_tests(box, "true")
     assert [spec.protect_git for spec in specs] == [True, False]
 
 
-def test_the_interpreter_of_the_project_needs_no_question_and_no_session_grant(
+def test_the_interpreter_of_the_project_is_shown_without_a_configuration_entry(
     box: Harness, tmp_path: Path
 ) -> None:
     home = tmp_path / "home"
     box.python = uv_layout(home, box.root)
-    asked: list[str] = []
-    setup = SandboxSetup(
-        state=lambda _paths: fake_state(tmp_path),
-        home=home,
-        ask=lambda _outside, command: ask_once(asked, command),
-    )
-    box.sandbox = setup
-    answer = box.run_command("python --version")
-    assert answer.startswith("Finished with code 0.")
-    assert not asked
-    assert not setup.grants.session
+    box.sandbox = SandboxSetup(state=lambda _paths: fake_state(tmp_path), home=home)
+    answer = run_as_tests(box, "python --version")
+    assert "Finished with code 0." in answer
+    assert "outside the sandbox" not in answer
 
 
 def test_an_interpreter_that_cannot_be_shown_is_refused_through_the_tool(
@@ -305,96 +302,57 @@ def test_an_interpreter_that_cannot_be_shown_is_refused_through_the_tool(
     home = tmp_path / "home"
     box.python = str(program(home / ".ssh" / "bin" / "python", "#!/bin/sh\n"))
     box.sandbox = SandboxSetup(state=lambda _paths: fake_state(tmp_path), home=home)
-    answer = box.run_command("python --version")
+    answer = run_as_tests(box, "python --version")
     assert "not possible" in answer
     assert "The command was not run" in answer
-    failed = box.run_command("false")  # does not use the interpreter: it runs
-    assert failed.startswith("Finished with code 1.")
+    failed = run_as_tests(box, "false")  # does not use the interpreter: it runs
+    assert "Finished with code 1." in failed
     assert "Note: The interpreter of the project" in failed
 
 
 # -- a path outside the sandbox
-def test_a_path_outside_the_sandbox_is_asked_about_and_refused_by_default(
+def test_a_path_outside_the_sandbox_is_refused_by_default(
     box: Harness, tmp_path: Path
 ) -> None:
     home = tmp_path / "home"
     (home / "data").mkdir(parents=True)
     (home / "data" / "a.txt").write_text("data", encoding="utf-8")
     box.sandbox = SandboxSetup(state=lambda _paths: fake_state(tmp_path), home=home)
-    answer = box.run_command(f"cat {home}/data/a.txt")
-    assert answer.startswith(
-        "The user did not allow access to ~/data/a.txt outside the sandbox."
-    )
-    assert (
-        "data"
-        not in answer.split("outside the sandbox")[1].split("The command was not run")[
-            0
-        ]
-    )
+    answer = run_as_tests(box, f"cat {home}/data/a.txt")
+    assert "~/data/a.txt lies outside the sandbox." in answer
+    assert "The command was not run" in answer
 
 
-def test_an_allowed_path_is_shown_for_one_command_or_for_the_session(
+def test_a_path_of_the_configuration_is_shown_to_the_command(
     box: Harness, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     home = tmp_path / "home"
     (home / "data").mkdir(parents=True)
     (home / "data" / "a.txt").write_text("data", encoding="utf-8")
-    asked: list[tuple[str, str]] = []
-    answers = iter(["once", "session"])
-
-    def ask(outside: access.Outside, command: str) -> str | None:
-        asked.append((outside.shown, command))
-        return next(answers)
-
-    grants: list[tuple[Path, ...]] = []
-    monkeypatch.setattr(
-        runner, "run_project_command", spec_recorder(grants, "ok\n", what="grants")
-    )
+    specs: list[bwrap.SandboxSpec] = []
+    monkeypatch.setattr(runner, "run_project_command", spec_recorder(specs, "ok\n"))
+    paths = config.SandboxPaths(paths_ro=["~/data"])
     box.sandbox = SandboxSetup(
-        state=lambda _paths: fake_state(tmp_path), home=home, ask=ask
+        paths=lambda: paths, state=lambda _paths: fake_state(tmp_path), home=home
     )
-    command = f"cat {home}/data/a.txt"
-    assert box.run_command(command).endswith("ok\n")
-    assert (home / "data" / "a.txt").resolve() in grants[0]
-    assert box.run_command(command).endswith("ok\n")
-    assert box.run_command(command).endswith(
-        "ok\n"
-    )  # the session grant: no third question
-    assert len(asked) == 2
-    assert box.sandbox.grants.session
+    assert run_as_tests(box, f"cat {home}/data/a.txt").endswith("ok\n")
+    assert len(specs) == 1
 
 
 def test_a_refused_path_never_runs_the_command(box: Harness, tmp_path: Path) -> None:
     home = tmp_path / "home"
     (home / ".ssh").mkdir(parents=True)
     (home / ".ssh" / "id").write_text("KEY", encoding="utf-8")
-    asked: list[str] = []
-    box.sandbox = SandboxSetup(
-        state=lambda _paths: fake_state(tmp_path),
-        home=home,
-        ask=lambda _outside, command: ask_once(asked, command),
-    )
-    answer = box.run_command(f"cat {home}/.ssh/id")
+    box.sandbox = SandboxSetup(state=lambda _paths: fake_state(tmp_path), home=home)
+    answer = run_as_tests(box, f"cat {home}/.ssh/id")
     assert "is not possible" in answer
     assert "The command was not run." in answer
-    assert not asked
-
-
-# -- run_command
-def test_files_are_not_changed_by_scripts(box: Harness) -> None:
-    for command in (
-        "sed -i s/a/b/ shop/views.py",
-        "python -c \"open('a','w').write('x')\"",
-    ):
-        answer = box.run_command(command)
-        assert answer.startswith("Not run. Do not change files with scripts or sed.")
-    assert box.version == 0
 
 
 def test_the_runner_seam_replaces_the_sandbox(box: Harness) -> None:
     seen, run = recorder("done")
     box.runner = run
-    assert box.run_command("anything") == "done"
+    assert "done" in run_as_tests(box, "anything")
     assert seen == ["anything"]
     assert box.version == 1
     assert box.sandbox is None  # the sandbox was never set up
@@ -405,9 +363,7 @@ def test_a_command_that_cannot_be_read_is_refused_with_a_message(
 ) -> None:
     box.sandbox = SandboxSetup(state=lambda _paths: fake_state(tmp_path))
     with pytest.raises(ToolError, match="quotation marks"):
-        box.run_command("ls 'open")
-    with pytest.raises(ToolError, match="missing or contains invalid characters"):
-        box.run_command("   ")
+        run_as_tests(box, "ls 'open")
 
 
 def test_a_command_runs_in_the_project_folder_with_a_clean_environment(
@@ -420,9 +376,9 @@ def test_a_command_runs_in_the_project_folder_with_a_clean_environment(
             "LEAKY_VARIABLE": "leaked-value",
         },
     )
-    answer = box.run_command("pwd")
-    assert answer == f"Finished with code 0.\n{box.root}\n"
-    assert "leaked-value" not in box.run_command("env")
+    answer = run_as_tests(box, "pwd")
+    assert f"Finished with code 0.\n{box.root}\n" in answer
+    assert "leaked-value" not in run_as_tests(box, "env")
 
 
 # -- run_tests
@@ -471,7 +427,24 @@ def test_a_target_may_not_carry_options_or_shell_syntax(box: Harness) -> None:
 def test_a_project_without_a_test_command_says_so(tmp_path: Path) -> None:
     box = build(tmp_path / "proj", {"pyproject.toml": '[project]\nname = "p"\n'})
     box.runner = recorder()[1]
-    assert box.run_tests().startswith("The project has no recognizable test command")
+    answer = box.run_tests()
+    assert answer.startswith("The project has no recognizable test command")
+    assert "test_command" in answer
+    assert "config_propose" in answer
+
+
+def test_a_test_folder_without_a_pytest_setting_runs_pytest_and_says_it_guessed(
+    tmp_path: Path,
+) -> None:
+    box = build(tmp_path / "proj", {"pyproject.toml": '[project]\nname = "p"\n'})
+    (box.root / "tests").mkdir(exist_ok=True)
+    seen, box.runner = recorder("==== 1 passed in 0.01s ====\n")
+    report = box.run_tests()
+    assert seen == ["python -m pytest"]
+    assert "`python -m pytest` was assumed" in report
+    assert "test_command" in report
+    box.test_override = "pytest -q"
+    assert "was assumed" not in box.run_tests()
 
 
 def test_no_result_line_is_reported_as_such(box: Harness) -> None:
@@ -586,21 +559,20 @@ def test_run_tests_without_a_sandbox_is_refused_even_for_changed_tests(
 
 # -- the real sandbox
 def run_real(box: Harness, command: str, **setup: object) -> str:
-    """Run a command in the real bubblewrap sandbox."""
+    """Run a command as the test command in the real bubblewrap sandbox."""
     box.sandbox = SandboxSetup(**setup)  # type: ignore[arg-type]  # keyword arguments of the tests
-    return box.run_command(command)
+    return run_as_tests(box, command)
 
 
-@needs_bwrap
 def test_a_command_runs_in_bubblewrap_and_may_write_only_in_the_project(
     box: Harness,
 ) -> None:
-    assert run_real(box, "echo hello") == "Finished with code 0.\nhello\n"
-    assert run_real(box, "touch made.txt").startswith("Finished with code 0.")
+    assert "Finished with code 0.\nhello\n" in run_real(box, "echo hello")
+    assert "Finished with code 0." in run_real(box, "touch made.txt")
     assert (box.root / "made.txt").is_file()
     outside = "/usr/made-by-the-sandbox"
     answer = run_real(box, f"touch {outside}")
-    assert answer.startswith("Finished with code 1.")
+    assert "Finished with code 1." in answer
     assert not Path(outside).exists()
     assert box.version == 3
 
@@ -662,7 +634,7 @@ def test_an_interpreter_below_the_home_folder_starts_in_the_sandbox(
     home = tmp_path / "home"
     box.python = uv_layout(home, box.root)
     answer = run_real(box, "python --version", home=home)
-    assert answer == "Finished with code 0.\nFAKE-INTERPRETER --version\n"
+    assert "Finished with code 0.\nFAKE-INTERPRETER --version\n" in answer
 
 
 @needs_bwrap
@@ -700,3 +672,73 @@ def test_nested_credentials_of_the_project_are_empty_in_the_real_sandbox(
     write_files(box.root, {".config/x/.env": "TOKEN=abc\n"})
     assert "TOKEN" not in run_real(box, "cat .config/x/.env")
     assert "TOKEN=abc" in text_of(box, ".config/x/.env")
+
+
+def stale_install_project(box: Harness, *, drop_pythonpath: bool = False) -> None:
+    """Give the project a src-layout package whose source is broken, a virtual environment with an old but working installed copy, and a `pytest` that runs the unittest tests."""
+    write_files(
+        box.root,
+        {
+            "src/pkg/__init__.py": "def ok():\n    return False\n",
+            "tests/test_pkg.py": (
+                "import unittest\n\nimport pkg\n\n\n"
+                "class PkgTests(unittest.TestCase):\n    def test_ok(self):\n        self.assertTrue(pkg.ok())\n"
+            ),
+        },
+    )
+    venv.create(box.root / ".venv", with_pip=False, symlinks=True)
+    version = f"python{sys.version_info.major}.{sys.version_info.minor}"
+    installed = box.root / ".venv" / "lib" / version / "site-packages" / "pkg"
+    installed.mkdir(parents=True)
+    (installed / "__init__.py").write_text(
+        "def ok():\n    return True\n", encoding="utf-8"
+    )
+    binary = box.root / ".venv" / "bin"
+    if drop_pythonpath:  # an interpreter that ignores PYTHONPATH
+        (binary / "python").rename(binary / "python-real")
+        program(
+            binary / "python",
+            '#!/bin/sh\nexec env -u PYTHONPATH "$(dirname "$0")/python-real" "$@"\n',
+        )
+    program(
+        binary / "pytest",
+        '#!/bin/sh\nexec "$(dirname "$0")/python" -m unittest discover -s tests 2>&1\n',
+    )
+    box.python = str(box.root / ".venv" / "bin" / "python")
+    box.sandbox = SandboxSetup()
+
+
+@needs_bwrap
+def test_run_tests_sees_the_sources_and_not_an_installed_copy(box: Harness) -> None:
+    stale_install_project(box)
+    report = box.run_tests()
+    assert "FAILED" in report.splitlines()[0]
+    assert "installed copy" not in report
+
+
+@needs_bwrap
+def test_run_tests_warns_when_the_installed_copy_ran_anyway(box: Harness) -> None:
+    stale_install_project(box, drop_pythonpath=True)
+    report = box.run_tests()
+    assert "tests ran against the installed copy of pkg, not the sources" in report
+    assert "OK" in report.splitlines()[0]
+
+
+def test_the_sources_of_the_project_come_first_on_the_import_path(
+    box: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    write_files(box.root, {"src/pkg/__init__.py": "", "docs/conf/__init__.py": ""})
+    found = helpers.source_packages(box.root)
+    assert found[box.root / "src"] == ["pkg"]
+    assert "docs" not in [path.name for path in found]
+    assert found[box.root] == ["shop"]
+    seen: list[tuple[object, ...]] = []
+
+    def fake(*args: object) -> str:
+        seen.append(args)
+        return "Finished with code 0.\n"
+
+    monkeypatch.setattr(runner, "run_project_command", fake)
+    box.sandbox = SandboxSetup(state=lambda _paths: fake_state(box.root))
+    box.run_tests()
+    assert seen[0][6] == (box.root / "src", box.root)

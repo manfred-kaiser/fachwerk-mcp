@@ -1,5 +1,5 @@
 # Copyright 2026 The Fachwerk authors. Released under the MIT license.
-"""`config_get`, `config_propose`, `config_status` and the first-use question, with a fake client that accepts, declines, cancels or cannot ask.
+"""`config_get`, `config_propose`, `config_status` and the gate profile, with a fake client that accepts, declines, cancels or cannot ask.
 
 Both protocols are driven: the 2026 one (the question rides an input-required round trip) and the 2025 one (a request in the middle of the call).
 """
@@ -14,7 +14,7 @@ import pytest
 from mcp.client import Client
 from mcp_types import ElicitResult
 
-from fachwerk_mcp.projectconfig import first_use, service, store
+from fachwerk_mcp.projectconfig import service, store
 from tests.toolsets.support import call, make_server
 
 if TYPE_CHECKING:
@@ -95,7 +95,7 @@ async def test_a_read_caller_can_read_the_settings_but_not_propose(
         proposed, message = await call(
             client,
             "config_propose",
-            changes={"gate_mode": "strict"},
+            changes={"ignore": ["gen/"]},
             reason="x",
         )
         status_failed, _ = await call(client, "config_status")
@@ -117,7 +117,7 @@ async def test_config_get_lists_settings_sources_questions_and_what_is_missing(
     async with Client(make_server(dirs, shop)) as client:
         failed, text = await call(client, "config_get")
     assert not failed
-    assert "gate_mode: normal (default)" in text
+    assert "language_server: on (default)" in text
     assert "test_runner: pytest (detected)" in text
     assert "Open questions (the server did not decide" in text
     assert "candidates:" in text
@@ -145,18 +145,18 @@ async def test_an_accepted_proposal_is_applied_at_once(
         failed, text = await call(
             client,
             "config_propose",
-            changes={"gate_mode": "strict"},
+            changes={"ignore": ["gen/"]},
             reason="we want it tight",
         )
         _, got = await call(client, "config_get")
         _, status = await call(client, "config_status")
     assert not failed
-    assert "the user confirmed and it is applied: gate_mode" in text
+    assert "the user confirmed and it is applied: ignore" in text
     assert len(user.asked) == 1
-    assert "gate_mode: normal (default) -> strict" in user.asked[0]
+    assert "ignore: " in user.asked[0]
     assert "we want it tight" in user.asked[0]
-    assert settings_file(dirs, shop)["code_gate"]["mode"] == "strict"
-    assert "gate_mode: strict (user)" in got
+    assert settings_file(dirs, shop)["ignore"] == ["gen/"]
+    assert "ignore: gen/ (user)" in got
     assert " approved " in status
 
 
@@ -176,19 +176,19 @@ async def test_a_declined_proposal_is_not_applied_and_not_asked_again(
         _, first = await call(
             client,
             "config_propose",
-            changes={"gate_mode": "off"},
+            changes={"ignore": ["build/"]},
             reason="r",
         )
         _, again = await call(
             client,
             "config_propose",
-            changes={"gate_mode": "off"},
+            changes={"ignore": ["build/"]},
             reason="r",
         )
         _, other = await call(
             client,
             "config_propose",
-            changes={"gate_mode": "strict"},
+            changes={"ignore": ["gen/"]},
             reason="r",
         )
     assert "the user declined" in first
@@ -209,7 +209,7 @@ async def test_the_user_can_accept_the_form_and_still_not_apply(
         _, text = await call(
             client,
             "config_propose",
-            changes={"gate_mode": "off"},
+            changes={"ignore": ["build/"]},
             reason="r",
         )
     assert "the user declined" in text
@@ -226,7 +226,7 @@ async def test_a_question_without_an_answer_leaves_the_proposal_pending(
         _, text = await call(
             client,
             "config_propose",
-            changes={"gate_mode": "off"},
+            changes={"ignore": ["build/"]},
             reason="r",
         )
         _, status = await call(client, "config_status")
@@ -276,7 +276,7 @@ async def test_the_model_cannot_approve_by_calling_a_tool_with_a_proposal_id(
         _, text = await call(
             client,
             "config_propose",
-            changes={"gate_mode": "off"},
+            changes={"ignore": ["build/"]},
             reason="r",
         )
         ident = text.split("Proposal ")[1].split()[0]
@@ -300,7 +300,7 @@ async def test_the_model_cannot_approve_by_calling_a_tool_with_a_proposal_id(
         {"roots": ["/"]},
         {"protect_git": False},
         {"colour": "red"},
-        {"gate_mode": "lenient"},
+        {"gate_mode": "strict"},
         {},
     ],
 )
@@ -327,7 +327,7 @@ async def test_a_proposal_may_arrive_as_json_text(dirs: Dirs, shop: Path) -> Non
         failed, text = await call(
             client,
             "config_propose",
-            changes=json.dumps({"gate_mode": "strict"}),
+            changes=json.dumps({"ignore": ["gen/"]}),
             reason="r",
         )
     assert not failed
@@ -347,7 +347,12 @@ async def test_the_audit_log_says_who_proposed_who_confirmed_and_what_changed(
             changes={"ignore": ["gen/"]},
             reason="generated",
         )
-    events = service.ConfigService(dirs).audit.read()
+    # the first call of the project also records the tool versions
+    events = [
+        e
+        for e in service.ConfigService(dirs).audit.read()
+        if not e["event"].startswith("gate.versions")
+    ]
     assert [e["event"] for e in events] == ["config.proposed", "config.changed"]
     proposed, changed = events
     assert proposed["reason"] == "generated"
@@ -413,116 +418,36 @@ async def test_the_tools_that_depend_on_an_open_question_say_which_assumption_th
     assert "Assumed" not in grep
 
 
-# -- the first-use question ---------------------------------------------------------------------------------
-
-
-def unconfirmed(dirs: Dirs) -> None:
-    """Write a user configuration that does not answer the question (`make_server` pins an answer otherwise)."""
-    dirs.config.mkdir(parents=True, exist_ok=True)
-    dirs.config_file.write_text("")
+# -- the gate profile ---------------------------------------------------------------------------------------
 
 
 @pytest.mark.anyio
-@pytest.mark.parametrize("mode", MODES)
-async def test_the_first_use_question_is_put_to_the_user_once_and_the_answer_is_stored(
-    dirs: Dirs,
-    shop: Path,
-    mode: str,
-) -> None:
-    unconfirmed(dirs)
-    user = User("accept", {"choice": "project"})
-    async with Client(
-        make_server(dirs, shop),
-        elicitation_callback=user,
-        mode=mode,
-    ) as client:
-        _, first = await call(client, "code_project_overview")
-        _, second = await call(client, "code_project_overview")
-        _, info = await call(client, "server_info")
-    assert len(user.asked) == 1
-    question = user.asked[0]
-    assert "results can differ" in question
-    assert "no longer ensure that our strict rules are all kept" in question
-    assert "Only the recommended chain is tested and measured by us" in question
-    assert first.startswith("The user chose the gate profile project for this project.")
-    assert "The user chose" not in second
-    assert settings_file(dirs, shop)["code_gate"] == {
-        "profile": "project",
-        "chosen": True,
-    }
-    assert "Gate profile: project, chosen by the user" in info
-
-
-@pytest.mark.anyio
-async def test_the_default_choice_is_recommended(dirs: Dirs, shop: Path) -> None:
-    unconfirmed(dirs)
-    user = User("accept", {})
-    async with Client(make_server(dirs, shop), elicitation_callback=user) as client:
-        await call(client, "config_get")
-    assert settings_file(dirs, shop)["code_gate"] == {
-        "profile": "recommended",
-        "chosen": True,
-    }
-
-
-@pytest.mark.anyio
-@pytest.mark.parametrize("action", ["decline", "cancel"])
-async def test_a_declined_first_use_question_keeps_the_default_and_is_not_asked_again(
-    dirs: Dirs,
-    shop: Path,
-    action: str,
-) -> None:
-    unconfirmed(dirs)
-    user = User(action)
-    async with Client(make_server(dirs, shop), elicitation_callback=user) as client:
-        _, first = await call(client, "code_project_overview")
-        await call(client, "code_project_overview")
-        _, info = await call(client, "server_info")
-    assert len(user.asked) == 1
-    assert "the default (recommended) applies" in first
-    assert not settings_file(dirs, shop)
-    assert "NOT confirmed by the user" in info
-
-
-@pytest.mark.anyio
-async def test_a_client_that_cannot_ask_is_not_asked_and_server_info_says_so(
+async def test_no_question_is_put_to_the_user_about_the_gate(
     dirs: Dirs,
     shop: Path,
 ) -> None:
-    unconfirmed(dirs)
-    async with Client(make_server(dirs, shop)) as client:
-        _, overview = await call(client, "code_project_overview")
-        _, info = await call(client, "server_info")
-    assert "The user chose" not in overview
-    assert "Gate profile: recommended, the default, NOT confirmed by the user" in info
-    assert "fachwerk-mcp gate set" in info
-    assert "results can differ" in info
-    assert not settings_file(dirs, shop)
-
-
-@pytest.mark.anyio
-async def test_a_confirmed_profile_is_not_asked_about(dirs: Dirs, shop: Path) -> None:
     user = User("accept", {"choice": "custom"})
     async with Client(make_server(dirs, shop), elicitation_callback=user) as client:
-        await call(client, "code_project_overview")
-    assert not user.asked  # `make_server` pins an answer
+        _, overview = await call(client, "code_project_overview")
+        _, info = await call(client, "server_info")
+    assert not user.asked
+    assert "The user chose" not in overview
+    assert "Gate profile: light (the only profile)" in info
+    assert "not checked: format" in info
+    assert not settings_file(dirs, shop)
 
 
 @pytest.mark.anyio
-async def test_the_user_can_answer_on_the_command_line_instead(
+async def test_a_former_profile_in_the_configuration_is_named_by_server_info(
     dirs: Dirs,
     shop: Path,
 ) -> None:
-    unconfirmed(dirs)
+    dirs.config.mkdir(parents=True, exist_ok=True)
+    dirs.config_file.write_text('[code_gate]\nprofile = "recommended"\nmode = "off"\n')
     async with Client(make_server(dirs, shop)) as client:
-        _, before = await call(client, "server_info")
-        first_use.choose(
-            service.ConfigService(dirs),
-            shop,
-            "recommended",
-            via=service.CLI,
-            by="alice",
-        )
-        _, after = await call(client, "server_info")
-    assert "NOT confirmed" in before
-    assert "Gate profile: recommended, chosen by the user" in after
+        _, info = await call(client, "server_info")
+        _, missing = await call(client, "config_get")
+    assert "Gate profile: light (the only profile)" in info
+    assert "code_gate.profile = 'recommended': not available" in info
+    assert "code_gate.mode: this setting does not exist any more" in info
+    assert "gate settings: code_gate.profile" in missing

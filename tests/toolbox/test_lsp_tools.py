@@ -84,7 +84,7 @@ def fails(call: Callable[[], str]) -> str:
 def test_the_tools_keep_their_names_and_parameters() -> None:
     expected = {
         "lsp_definition": ["path", "line", "symbol", "pattern"],
-        "lsp_references": ["path", "line", "symbol"],
+        "lsp_references": ["path", "line", "symbol", "limit"],
         "lsp_hover": ["path", "line", "symbol"],
         "lsp_symbols": ["path", "query", "module"],
         "lsp_diagnostics": [
@@ -222,6 +222,21 @@ def test_a_long_list_of_places_is_counted_not_cut_silently(
     assert rows[-1] == "[5 more]"
 
 
+def test_references_take_a_limit_and_count_the_rest(
+    tmp_path: Path, hubs: list[LspHub]
+) -> None:
+    box = build(tmp_path, hubs)
+    here = Range(Position(1, 1), Position(1, 2))
+    places = [Location("m.py", here) for _ in range(120)]
+    assert len(box._place_lines(places, 100)) == 101
+    assert box._place_lines(places, 100)[-1] == "[20 more]"
+    assert box.lsp_references("m.py", 3, "TARGET", limit=1).splitlines() == [
+        "m.py:1:1 class Outer:",
+        "[1 more]",
+    ]
+    assert len(box.lsp_references("m.py", 3, "TARGET", limit=999).splitlines()) == 2
+
+
 # -- positions with non-ASCII text
 @pytest.mark.parametrize(
     ("encoding", "units"),
@@ -321,7 +336,7 @@ def test_findings_are_grouped_by_the_definition_that_holds_them(
     assert "bad.py: 1 error, 1 warning" in report
     assert "first (lines 1-2): 1 error" in report
     assert "Holder.second (lines 6-7): 1 warning" in report
-    assert "Fake problem in line 2" in report
+    assert "Fake problem" in report
 
 
 def test_a_definition_or_a_range_of_lines_limits_the_report(
@@ -488,9 +503,20 @@ def test_all_servers_of_the_project_are_restarted_by_default(
 
 def test_an_unknown_server_name_is_refused(tmp_path: Path, hubs: list[LspHub]) -> None:
     box = build(tmp_path, hubs)
-    assert "name: all, python or ruff" in fails(
-        lambda: box.restart_language_server("gopls")
-    )
+    assert "name: all, types" in fails(lambda: box.restart_language_server("gopls"))
+
+
+@pytest.mark.parametrize(
+    ("name", "label"),
+    [("types", "ty"), ("python", "ty"), ("lint", "ruff"), ("ruff", "ruff")],
+)
+def test_a_server_is_named_by_its_role_or_by_its_program(
+    tmp_path: Path, hubs: list[LspHub], name: str, label: str
+) -> None:
+    box = build(tmp_path, hubs)
+    answer = box.restart_language_server(name, restart=False)
+    assert answer.startswith(f"Language server {label}:")
+    assert len(answer.splitlines()) == 1
 
 
 def test_a_restart_names_a_server_that_is_not_installed(

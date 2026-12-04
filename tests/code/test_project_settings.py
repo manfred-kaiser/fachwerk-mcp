@@ -36,8 +36,8 @@ def test_no_file_and_no_entry_mean_the_defaults(root: Path, config: Path) -> Non
 def test_the_entry_of_the_project_is_read(root: Path, config: Path) -> None:
     config.write_text(
         f'[projects."{root}"]\npython = "/p/bin/python"\nignore = ["build/", "*.gen.py"]\n'
-        'read_only = true\nprofile = "plan"\nexclude_tools = ["run_command"]\n'
-        f'[projects."{root}".code_gate]\nmode = "strict"\n',
+        'read_only = true\nprofile = "plan"\nexclude_tools = ["run_tests"]\n'
+        f'[projects."{root}".code_gate]\nmissing_tool = "warn"\n',
         encoding="utf-8",
     )
     found = project_settings.load(root, config)
@@ -45,8 +45,8 @@ def test_the_entry_of_the_project_is_read(root: Path, config: Path) -> None:
     assert found.ignore == ("build/", "*.gen.py")
     assert found.read_only
     assert found.profile == "plan"
-    assert found.exclude_tools == frozenset({"run_command"})
-    assert found.code_gate == {"mode": "strict"}
+    assert found.exclude_tools == frozenset({"run_tests"})
+    assert found.code_gate == {"missing_tool": "warn"}
     assert not found.problems
 
 

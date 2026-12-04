@@ -9,7 +9,7 @@ passes), write the file and record the change; the planners of `replace_symbol`,
 code under test.
 """
 
-# pylint: disable=abstract-method,unused-argument  # the stubs of `ToolboxSurface` that no test needs stay unimplemented
+# pylint: disable=abstract-method,unused-argument,duplicate-code  # the two doubles repeat the same few methods; the stubs of `ToolboxSurface` that no test needs stay unimplemented
 
 from __future__ import annotations
 
@@ -18,8 +18,8 @@ import json
 import sys
 from typing import TYPE_CHECKING
 
-from fachwerk_mcp.code.adapter_base import Project
 from fachwerk_mcp.code.gate import CodeGate
+from fachwerk_mcp.code.grep import glob_matches, split_globs
 from fachwerk_mcp.code.index import Index
 from fachwerk_mcp.code.pyast import find_definition, node_span
 from fachwerk_mcp.code.toolbox.batch import Batch
@@ -66,6 +66,7 @@ SAMPLE = {
         "    return [Article().headline() for _ in range(3)]\n"
     ),
     "notes.txt": "a\nb\nc\n",
+    "stub.pyi": "a\nb\nc\n",
     "docs/guide.md": "Use the old name here.\n",
     ".env": "KEY=abc\n",
     "key.pem": "KEY=abc\n",
@@ -94,13 +95,9 @@ class EditBox(FileEdits, Batch, ToolboxSurface):
         after: str,
         expect: tuple[str, str] | None = None,
         intended: dict[str, str] | None = None,
-        *,
-        prepared: bool = False,
     ) -> str:
         """Check one file through the gate and write it."""
         verdict = self.gate.check(rel, before, after, expect, intended)
-        if prepared and not verdict.blocked:
-            self.gate.mark_prepared(verdict)
         if verdict.blocked:
             raise ToolError(verdict.blocked)
         return self._commit(rel, before, verdict, expect)
@@ -120,7 +117,7 @@ class EditBox(FileEdits, Batch, ToolboxSurface):
             return f"No change: {rel} is already like this."
         self.files.write(rel, after)
         self.version += 1
-        self.history.append([(rel, before or None, after)])
+        self._push_history([(rel, before or None, after)])
         self.changes.append(Change(rel, before or None, after))
         if rel.endswith(".py"):
             self.index.refresh(rel)
@@ -218,10 +215,14 @@ class EditBox(FileEdits, Batch, ToolboxSurface):
     # -- search (double of `search_tools.py`)
     def _search_files(self, starts: list[str], glob: str, exclude: str) -> list[str]:
         """List the files below the start paths that match one of the comma separated patterns."""
+        patterns = split_globs(glob) or ["*"]
         found: list[str] = []
         for start in starts:
-            for pattern in glob.split(","):
-                found.extend(self.files.walk(start, pattern.strip()))
+            found.extend(
+                rel
+                for rel in self.files.walk(start, "*")
+                if glob_matches(rel, patterns)
+            )
         return sorted(dict.fromkeys(found))
 
 
@@ -250,26 +251,10 @@ def write_sample(root: Path, extra: dict[str, str] | None = None) -> None:
         path.write_text(text, encoding="utf-8")
 
 
-def make_gate(
-    root: Path,
-    hub: LspHub | None = None,
-    steps: Sequence[str] = (),
-) -> CodeGate:
-    """Return a gate with the built-in `ast_check` (or the adapters named by `steps`, from the language-server hub when there is one)."""
-    if not steps:
-        return CodeGate(Project(root, "", {}), steps=["ast_check"])
-    gate = CodeGate.from_config(root, "", None, hub)
-    gate.mode = "strict"
-    by_name = {a.name: a for a in gate.adapters}
-    gate.adapters = [by_name[name] for name in steps]
-    return gate
-
-
 def make_box(
     root: Path,
     *,
     hub: LspHub | None = None,
-    steps: Sequence[str] = (),
     extra: dict[str, str] | None = None,
 ) -> EditBox:
     """Build the sample project below `root` and a toolbox over it."""
@@ -278,7 +263,7 @@ def make_box(
     index = Index(root)
     index.build()
     files = FileAccess(root)
-    gate = make_gate(files.root, hub, steps)
+    gate = CodeGate(files.root)
     box = EditBox(files, index, gate, python=sys.executable, lsp=hub)
     box.line_tools = True
     return box

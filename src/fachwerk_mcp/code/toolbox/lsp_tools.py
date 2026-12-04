@@ -45,7 +45,7 @@ from fachwerk_mcp.lsp.positions import locate
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
 
-    from fachwerk_mcp.code.adapter_base import Finding
+    from fachwerk_mcp.code.findings import Finding
     from fachwerk_mcp.lsp.hub import LspHub
     from fachwerk_mcp.lsp.models import Position
     from fachwerk_mcp.lsp.operations import Operations
@@ -62,11 +62,19 @@ LSP_NO_SERVER = "language-server checks unavailable: no language server is set u
 #: how many places `lsp_symbols` lists for a search in the project
 MAX_SYMBOLS = 30
 #: the servers `restart_language_server` knows by name
-SERVER_ROLES = {"python": ROLE_TYPES, "ty": ROLE_TYPES, "ruff": ROLE_LINT}
+SERVER_ROLES = {
+    "python": ROLE_TYPES,
+    "ty": ROLE_TYPES,
+    ROLE_TYPES: ROLE_TYPES,
+    "ruff": ROLE_LINT,
+    ROLE_LINT: ROLE_LINT,
+}
 SERVER_LABELS = {ROLE_TYPES: "ty", ROLE_LINT: "ruff"}
 #: the limit of findings shown when `all_findings` is set
 ALL_FINDINGS = 10_000
 HOVER_LIMIT = 3000
+#: the most places `lsp_references` lists when asked for more
+MAX_LIMIT = 200
 
 
 class LspTools(ToolboxSurface):
@@ -89,7 +97,9 @@ class LspTools(ToolboxSurface):
         try:
             return call(self._hub().operations(self.root, ROLE_TYPES))
         except LspUnavailableError as exc:
-            return Answer(empty(), exc.text(), degraded=exc.degraded)
+            return Answer(
+                empty(), exc.text(), degraded=exc.degraded, cause=str(exc.cause)
+            )
         except ToolError:
             raise
         except ValueError as exc:
@@ -164,15 +174,17 @@ class LspTools(ToolboxSurface):
         rows = cache[rel]
         return rows[line - 1].strip()[:LINE_CHARS] if 0 < line <= len(rows) else ""
 
-    def _place_lines(self, places: list[Location]) -> list[str]:
-        """Return the places of the project as `path:line:column source` lines, at most `MAX_PLACES`, the rest counted."""
+    def _place_lines(
+        self, places: list[Location], limit: int = MAX_PLACES
+    ) -> list[str]:
+        """Return the places of the project as `path:line:column source` lines, at most `limit` (default `MAX_PLACES`), the rest counted."""
         cache: dict[str, list[str]] = {}
         rows = [
             f"{place.path}:{place.line}:{place.column} {self._source_line(place.path, place.line, cache)}".rstrip()
-            for place in places[:MAX_PLACES]
+            for place in places[:limit]
         ]
-        if len(places) > MAX_PLACES:
-            rows.append(f"[{len(places) - MAX_PLACES} more]")
+        if len(places) > limit:
+            rows.append(f"[{len(places) - limit} more]")
         return rows
 
     # -- navigation --------------------------------------------------------------------
@@ -222,16 +234,18 @@ class LspTools(ToolboxSurface):
         path: str = "",
         line: int = 0,
         symbol: str = "",
+        limit: int = MAX_PLACES,
     ) -> str:
         """Find the uses of a name in the whole project with the language server (more exact than `find_references`, but slower).
 
         Returns `path:line:column source` lines, the declaration included. When the language server cannot answer, the result says so and names the tool to use
-        instead; it is never an empty list that only looks like "no uses".
+        instead, never an empty list.
 
         Args:
             path: the Python file the name stands in
             line: line from 1; 0: symbol is a name like Class.method
             symbol: the name on that line
+            limit: places to list (default 30, max 200)
 
         """
         rel, text, position = self._lsp_target(path, line, symbol, "", "lsp_references")
@@ -241,7 +255,7 @@ class LspTools(ToolboxSurface):
         )
         if not answer.ok:
             return self._unavailable(answer, INSTEAD_REFERENCES)
-        rows = self._place_lines(answer.value)
+        rows = self._place_lines(answer.value, max(1, min(limit, MAX_LIMIT)))
         return clip("\n".join(rows) or f"No uses of {symbol} found.")
 
     def lsp_hover(self, path: str = "", line: int = 0, symbol: str = "") -> str:
@@ -269,7 +283,7 @@ class LspTools(ToolboxSurface):
         """Return the cache of the symbol lists for the type server of the project, None when there is none (no cache folder, no server)."""
         if self.index.cache_path is None or self.lsp is None:
             return None
-        config = self.lsp.configs.get(SERVER_LABELS[ROLE_TYPES])
+        config = self.lsp.server(ROLE_TYPES, self.root)
         if config is None or not rel:
             return None
         return SymbolCache(
@@ -495,7 +509,7 @@ class LspTools(ToolboxSurface):
         A restart clears the crash count and the "switched off" state. Returns one line per server.
 
         Args:
-            name: all (default), python (ty: types and navigation) or ruff (lint and format)
+            name: all (default), types (ty: types and navigation; also python or ty) or lint (ruff: lint and format; also ruff)
             restart: false only shows the state
 
         """
@@ -506,7 +520,7 @@ class LspTools(ToolboxSurface):
         elif wanted in SERVER_ROLES:
             roles = [SERVER_ROLES[wanted]]
         else:
-            msg = "name: all, python or ruff."
+            msg = "name: all, types (also python or ty) or lint (also ruff)."
             raise ToolError(msg)
         return "\n".join(
             self._restart_one(hub, role, restart=restart) for role in roles

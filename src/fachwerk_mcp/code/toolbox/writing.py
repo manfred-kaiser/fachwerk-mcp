@@ -4,9 +4,8 @@
 """The writing tools: `replace_symbol`, `add_code`, `replace_in_symbol` and `check`, and the two steps every write of the toolbox goes through (`write`, `_commit`).
 
 A tool plans its edit in memory (`Plan`: the new text, what the write gate must hold it to, a note) and hands the plan to `write`, which runs the candidate through
-the gate (syntax, structure, fixes, format, lint, types, mypy; all or nothing), writes the verdict's text, refreshes the index, tells the language servers and builds
-the report. The report names what the gate did, what is still open, what the change **removed** and every check that could not run (a language server that is out
-gives `language-server checks unavailable: <reason>`; mypy and ruff go on).
+the gate (syntax, structure, lint; all or nothing), writes the verdict's text, refreshes the index, tells the language servers and builds
+the report. The report names what the gate checked, what is still open (advice) and every check that could not run.
 """
 
 from __future__ import annotations
@@ -16,8 +15,15 @@ import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from fachwerk_mcp.code import light, timing
 from fachwerk_mcp.code.env import PythonEnv, import_notice, project_environment
-from fachwerk_mcp.code.insert import comment_block_start, import_block_position
+from fachwerk_mcp.code.insert import (
+    comment_block_start,
+    future_position,
+    import_block_position,
+    import_only,
+    missing_imports,
+)
 from fachwerk_mcp.code.pyast import (
     bound_names,
     find_definition,
@@ -35,13 +41,11 @@ from fachwerk_mcp.code.regex_edit import (
 )
 from fachwerk_mcp.code.search import source_lines
 from fachwerk_mcp.code.toolbox.constants import (
-    MAX_HISTORY,
     NOTHING_WRITTEN_TEXT,
     PLACEHOLDER_COMMENT,
 )
 from fachwerk_mcp.code.toolbox.helpers import (
     ToolError,
-    format_changes,
     intended_heads,
     missing_text_hint,
     parts_of,
@@ -92,14 +96,14 @@ class Writing(ToolboxSurface):
 
     @staticmethod
     def _tab_refusal(rel: str) -> str:
-        """Return the refusal for a place that is indented with tabs (the formatter and the tools write spaces; mixed indentation is no valid Python)."""
+        """Return the refusal for a place that is indented with tabs (the tools write spaces; mixed indentation is no valid Python)."""
         return (
             f"{rel} is indented with tabs at this place, the tools write spaces. {NOTHING_WRITTEN_TEXT} "
             "Make the change with replace_in_symbol or edit_file, they change the text without indenting."
         )
 
-    def _prepare(self, rel: str, new_source: str, indent: int) -> tuple[str, bool, str]:
-        """Indent and format code the model submitted for a place in a file; `ToolError` with the reason when it is not valid Python."""
+    def _prepare(self, new_source: str, indent: int) -> tuple[str, bool, str]:
+        """Indent (not format) code the model submitted for a place in a file; `ToolError` with the reason when it is not valid Python."""
         if PLACEHOLDER_COMMENT.search(new_source):
             msg = (
                 'new_source contains a placeholder comment ("rest unchanged", "..."). '
@@ -107,7 +111,7 @@ class Writing(ToolboxSurface):
             )
             raise ToolError(msg)
         try:
-            return self.gate.prepare_code(rel, new_source, indent)
+            return self.gate.prepare_code(new_source, indent)
         except ValueError as exc:
             raise ToolError(str(exc)) from None
 
@@ -119,15 +123,11 @@ class Writing(ToolboxSurface):
         after: str,
         expect: tuple[str, str] | None = None,
         intended: dict[str, str] | None = None,
-        *,
-        prepared: bool = False,
     ) -> str:
-        """Run a result through the gate (one call: syntax, structure, fixes, format, lint, types), write it, refresh the index and the language server, remember the change for the checkpoint; return the report for the model. `prepared`: the code was already formatted when it was put into the text."""
+        """Run a result through the gate (one call: syntax, structure, lint), write it, refresh the index and the language server, remember the change for the checkpoint; return the report for the model."""
         verdict = self.gate.check(rel, before, after, expect, intended)
         if verdict.blocked:
             raise ToolError(verdict.blocked)
-        if prepared:
-            self.gate.mark_prepared(verdict)
         return self._commit(rel, before, verdict, expect)
 
     def _commit(
@@ -139,64 +139,64 @@ class Writing(ToolboxSurface):
         *,
         follow: bool = True,
     ) -> str:
-        """Write a checked text, run the checks that need the file (mypy), and build the answer (with the facts about what the change touches, unless the caller adds them for several files)."""
+        """Write a checked text, and build the answer (with the facts about what the change touches, unless the caller adds them for several files)."""
         after = verdict.text
         if after == before:
             return f"No change: {rel} is already like this."
-        self.files.write(rel, after)
+        with timing.step("write"):
+            self.files.write(rel, after)
         self.version += 1
-        self.history.append([(rel, before or None, after)])
-        del self.history[:-MAX_HISTORY]
-        # mypy ran on the candidate before the write: nothing is left to check
-        if not verdict.pre_checked:
-            post = self.gate.after_write(rel, before, after)
-            verdict.findings = self.gate.merge_findings(
-                [*verdict.findings, *post.findings],
-            )
-            verdict.ran.extend(post.ran)
-            verdict.notices.extend(post.notices)
-            verdict.steps += post.steps
+        self._push_history([(rel, before or None, after)])
         self.changes.append(
             Change(rel, before or None, after, verdict.summary, verdict.card_line()),
         )
         if rel.endswith(".py"):
-            self.index.refresh(rel)
-        self._tell_servers([rel], created=not before)
+            with timing.step("index"):
+                self.index.refresh(rel)
+        with timing.step("lsp notify"):
+            self._tell_servers([rel], created=not before)
+        if follow:
+            verdict.timing = timing.current_line()
         text = f"{rel} written.\n" + verdict.report()
-        if verdict.submitted and verdict.submitted != after:
-            text += (
-                "\nThe gate changed your text (this is how it stands in the file now):\n"
-                + format_changes(verdict.submitted, after)
-            )
+        if rel.endswith(".py"):
+            text += self._target_note()
         if follow and rel.endswith(".py") and before:
-            extra = self.follow_up(self.changed_units(rel, before, after))
+            with timing.step("follow-up"):
+                extra = self.follow_up(self.changed_units(rel, before, after))
             if extra:
                 text += "\n" + extra
         return text
+
+    def _target_note(self) -> str:
+        """Return the line with the Python version the syntax is checked against, for the first write of a Python file only (empty afterwards)."""
+        if self.target_noted:
+            return ""
+        self.target_noted = True
+        target = light.target_version(self.root)
+        pin = (
+            "; set requires-python in pyproject.toml to pin it"
+            if target.origin == light.SERVER_PYTHON
+            else ""
+        )
+        return f"\nSyntax checked against {target}{pin}."
 
     def check(
         self,
         path: str,
         all_findings: bool = False,
-        existing: bool = False,
     ) -> str:
-        """Check one file (format, lint, types) without changing it; the report is the one a write gives, including what the file has open and the notices of checks that could not run.
+        """Check one file (syntax, the fixed ruff rules, security rules) without changing it; the report lists every finding, the ones that would block a write first, and the notices of checks that could not run.
 
-        Findings the file already had before your work (git HEAD; without git the state at the first look of the server) are counted, not listed. Use it before a larger edit of a file
-        to see what your change would add on top, and after one to see what is left.
+        Use it before a larger edit of a file to see what is open, and after one to see what is left.
 
         Args:
             path: the file to check, relative to the project
-            all_findings: show every new finding (default: the first ten and a count by rule)
-            existing: list every finding of the file, also those it had before your work
+            all_findings: show every finding (default: the first ten and a count by rule)
 
         """
         rel = self.files.rel(path)
         text = self.files.read(rel)
-        verdict = self.gate.check_read_only(rel, text, existing=existing)
-        formatted = self.gate.format_source(rel, text)
-        if formatted is not None and formatted != text:
-            verdict.note = "The file differs from the formatter of the project (the next write does not reformat all of it, only your code)."
+        verdict = self.gate.check_read_only(rel, text)
         env = project_environment(self.root)
         if env.python != self.python:  # the interpreter was given at the start
             env = PythonEnv(self.python, "given")
@@ -215,12 +215,11 @@ class Writing(ToolboxSurface):
             plan.after,
             plan.expect,
             plan.intended,
-            prepared=plan.formatted,
         ) + (f" {plan.note}" if plan.note else "")
 
     # -- replace_symbol
     def replace_symbol(self, path: str, symbol: str, new_source: str) -> str:
-        """Replace a whole definition (function, method, class) or a module or class level variable. You pass only the code; the system indents, formats and checks it.
+        """Change Python files only with the write tools, not an editor or shell: only they check. Replace a whole definition (function, method, class) or a module or class level variable. You pass only the code; the system indents it (it does not format) and checks it.
 
         Use it to rewrite a definition completely. For a change of a few lines inside a definition use replace_in_symbol, to add code next to a definition add_code, to
         rename rename_symbol. The name in `new_source` must be the one of `symbol`.
@@ -265,7 +264,7 @@ class Writing(ToolboxSurface):
                 f"name or symbol do not match. {NOTHING_WRITTEN_TEXT} To rename use rename_symbol."
             )
         start, end = node_span(node)
-        text, formatted, problem = self._prepare(rel, new_source, node.col_offset)
+        text, formatted, problem = self._prepare(new_source, node.col_offset)
         lines = source_lines(before)
         after = "\n".join([*lines[: start - 1], *source_lines(text), *lines[end:]]) + (
             "\n" if before.endswith("\n") else ""
@@ -292,7 +291,7 @@ class Writing(ToolboxSurface):
             source_lines(before), start - 1, "at"
         ):
             return self._tab_refusal(rel)
-        text, formatted, problem = self._prepare(rel, new_source, node.col_offset)
+        text, formatted, problem = self._prepare(new_source, node.col_offset)
         lines = source_lines(before)
         after = "\n".join([*lines[: start - 1], *source_lines(text), *lines[end:]]) + (
             "\n" if before.endswith("\n") else ""
@@ -325,10 +324,10 @@ class Writing(ToolboxSurface):
         symbol: str = "",
         where: str = "after",
     ) -> str:
-        """Insert new code. With `symbol`: `before` or `after` put it next to the definition, `start` at the beginning of its body (a field), `end` at the end of its body (a method). Without `symbol`: `start` is the import block, otherwise the end of the file.
+        """Change Python files only with the write tools, not an editor or shell: only they check. Insert new code. With `symbol`: `before` or `after` put it next to the definition, `start` at the beginning of its body (a field), `end` at the end of its body (a method). Without `symbol`: `start` is the import block, otherwise the end of the file.
 
-        Use it for a new function, method, field or import. A definition that already exists is refused: change it with replace_symbol. The system indents, formats
-        and checks the code.
+        Use it for a new function, method, field or import. A definition that already exists is refused: change it with replace_symbol. The system indents the code (it does not format) and
+        checks it.
 
         Args:
             path: the Python file, relative to the project (a file that does not exist is created)
@@ -381,21 +380,85 @@ class Writing(ToolboxSurface):
         return Spot(first.col_offset, 1 if has_nested else 0, end)
 
     @staticmethod
-    def _spot_in_file(before: str, lines: list[str], where: str) -> Spot:
+    def _spot_in_file(
+        before: str, lines: list[str], where: str, *, future: bool = False
+    ) -> Spot:
         """Return the place for code without a symbol: below the import block (`start`) or at the end of the file."""
         if where != "start":
             return Spot(0, -1, len(lines))  # the gap depends on the text
         # new imports: below the last import of the block at the top of the file
-        index, has_imports, has_docstring = import_block_position(
-            ast.parse(before),
-            lines,
-        )
-        gap = 0 if has_imports or not has_docstring else 1
+        tree = ast.parse(before)
+        index, has_imports, has_docstring = import_block_position(tree, lines)
+        if future:  # `from __future__` stands above the other imports
+            index, has_imports = future_position(tree, lines)
+            has_docstring = has_docstring or index > 0
+        gap = 0 if has_imports or not (has_docstring or index) else 1
         blank_below = len(lines[index:]) - len(
             source_lines("\n".join(lines[index:]).lstrip("\n")),
         )
         tail = 0 if has_imports or index >= len(lines) else max(0, 1 - blank_below)
         return Spot(0, gap, index, tail)
+
+    def _plan_imports(
+        self, rel: str, before: str, new_source: str
+    ) -> Plan | str | None:
+        """Plan new imports (a `new_source` of imports only, whatever `where` says) into the import block, without the ones the file holds; None for other code."""
+        found = import_only(new_source)
+        if found is None:
+            return None
+        tree = ast.parse(before)
+        fresh = missing_imports(tree, found)
+        if not fresh:
+            return f"Everything in new_source is already imported in {rel}. {NOTHING_WRITTEN_TEXT}"
+        future = all(
+            isinstance(n, ast.ImportFrom) and n.module == "__future__" for n in found
+        )
+        lines = source_lines(before)
+        spot = self._spot_in_file(before, lines, "start", future=future)
+        text, formatted, problem = self._prepare(fresh, 0)
+        after_lines = [
+            *lines[: spot.index],
+            *([""] * spot.gap if lines else []),
+            *source_lines(text),
+            *([""] * spot.tail),
+            *lines[spot.index :],
+        ]
+        return Plan(
+            "\n".join(after_lines) + "\n",
+            ("container", "<module>"),
+            {},
+            problem,
+            formatted,
+        )
+
+    def _find_spot(
+        self, rel: str, before: str, lines: list[str], symbol: str, where: str
+    ) -> Spot | str:
+        """Return the place for new code next to `symbol` (or in the file as a whole), or the refusal."""
+        if not symbol:
+            return self._spot_in_file(before, lines, where)
+        tree = ast.parse(before)
+        node = find_definition(tree, parts_of(symbol)) or find_variable(
+            tree,
+            parts_of(symbol),
+        )
+        if node is None:
+            return NOT_FOUND.format(symbol=symbol, rel=rel)
+        return self._spot_beside(node, lines, where, symbol)
+
+    @staticmethod
+    def _taken_names(rel: str, before: str, heads: dict[str, str]) -> str:
+        """Return the refusal when a definition the new code holds exists already, else an empty text."""
+        if not (before and heads):
+            return ""
+        tree = ast.parse(before)
+        taken = [name for name in heads if find_definition(tree, parts_of(name))]
+        if not taken:
+            return ""
+        return (
+            f"{', '.join(taken)} already exists in {rel}. {NOTHING_WRITTEN_TEXT} "
+            "To change it use replace_symbol, otherwise choose another name."
+        )
 
     def _plan_add_code(
         self,
@@ -410,22 +473,16 @@ class Writing(ToolboxSurface):
         if where not in WHERE_VALUES:
             return f"where must be 'before', 'after', 'start' or 'end'. {NOTHING_WRITTEN_TEXT}"
         lines = source_lines(before)
-        if symbol:
-            tree = ast.parse(before)
-            node = find_definition(tree, parts_of(symbol)) or find_variable(
-                tree,
-                parts_of(symbol),
-            )
-            if node is None:
-                return NOT_FOUND.format(symbol=symbol, rel=rel)
-            spot = self._spot_beside(node, lines, where, symbol)
-            if isinstance(spot, str):
-                return spot
-        else:
-            spot = self._spot_in_file(before, lines, where)
+        if not symbol:
+            planned = self._plan_imports(rel, before, new_source)
+            if planned is not None:
+                return planned
+        spot = self._find_spot(rel, before, lines, symbol, where)
+        if isinstance(spot, str):
+            return spot
         if spot.indent and self._tab_indented(lines, spot.index, where):
             return self._tab_refusal(rel)
-        text, formatted, problem = self._prepare(rel, new_source, spot.indent)
+        text, formatted, problem = self._prepare(new_source, spot.indent)
         gap, tail = spot.gap, spot.tail
         if gap < 0:
             # at the end of the file: two blank lines around a definition, none between statements
@@ -446,14 +503,9 @@ class Writing(ToolboxSurface):
             else "<module>"
         )
         heads = intended_heads(text, container)
-        if before and heads:
-            tree = ast.parse(before)
-            taken = [name for name in heads if find_definition(tree, parts_of(name))]
-            if taken:
-                return (
-                    f"{', '.join(taken)} already exists in {rel}. {NOTHING_WRITTEN_TEXT} "
-                    "To change it use replace_symbol, otherwise choose another name."
-                )
+        taken = self._taken_names(rel, before, heads)
+        if taken:
+            return taken
         return Plan(
             "\n".join(after_lines) + "\n",
             ("container", container),

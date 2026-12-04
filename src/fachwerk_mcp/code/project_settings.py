@@ -11,9 +11,9 @@ can ask for a lot), so the settings come from two files the user controls and th
       ignore = ["build/", "*.generated.py"]              # paths the index leaves out
       read_only = true                                   # no tool that changes or runs anything
       profile = "plan"                                   # named tool profile (`profiles.py`)
-      exclude_tools = ["run_command", "delete_file"]     # tools that are not offered at all
+      exclude_tools = ["run_tests", "delete_file"]     # tools that are not offered at all
       [projects."/home/me/work/app".code_gate]           # replaces the same keys of `[code_gate]` (see `GateSettings`)
-      mode = "strict"
+      missing_tool = "warn"
 
 - the *project* file (kept by the server next to its state, one file per project folder) holds the same keys at the top level, without the `projects`
   table. A key that is set there replaces the key of the global file as a whole.
@@ -22,18 +22,11 @@ A damaged entry never stops the server: the wrong key is left out and named in `
 
 The table `code_gate` (`GateSettings`) holds how the write gate checks:
 
-    mode = "normal"            # strict | normal | off
-    profile = "recommended"    # recommended (default) | project | custom
-    chosen = true              # the user answered the first-use question (the profile is not just the default)
-    missing_tool = "block"     # block | warn: what a tool that cannot run does to a write
-    pylint = "write"           # write | check: pylint on every write, or only in `check` / `check_changed`
-    [code_gate.chain]          # per tool for `custom`: recommended | project | off (`true` and `false` mean recommended and off)
-    bandit = "recommended"
-    pylint = "project"
-    [code_gate.tools.<extension>]   # a command for a file type without a Python interface (`format`, `lint`)
+    profile = "light"          # the only profile; the former recommended, project and custom do not exist any more
+    missing_tool = "block"     # block | warn: what a ruff that cannot run does to a write
 
-`profile`, `chosen`, `chain`, `missing_tool` and `pylint` are **user-only** (`USER_ONLY_GATE_KEYS`): each of them can make the gate check less, so only the user sets them (the
-command line, the answer to the first-use question), never a proposal of the model (`proposal_problems` refuses them). The project's own files never set them.
+`profile` and `missing_tool` are **user-only** (`USER_ONLY_GATE_KEYS`): `missing_tool` can make the gate check less, so only the user sets it (the command line), never a proposal
+of the model (`proposal_problems` refuses them). The project's own files never set them.
 """
 
 from __future__ import annotations
@@ -43,8 +36,6 @@ import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
-
-from fachwerk_mcp.code.chain import CHAIN_TOOLS
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -66,19 +57,13 @@ KEYS = {
     "language_server",
 }
 MAX_LIST = 200
-GATE_MODES = ("strict", "normal", "off")
-GATE_PROFILES = ("recommended", "project", "custom")
-#: what a tool of the chain can be set to in the profile `custom`
-CHAIN_CHOICES = ("recommended", "project", "off")
+GATE_PROFILE = "light"
 MISSING_TOOL_CHOICES = ("block", "warn")
-PYLINT_CHOICES = ("write", "check")
-GATE_KEYS = frozenset(
-    {"mode", "steps", "tools", "profile", "chosen", "chain", "missing_tool", "pylint"},
-)
+GATE_KEYS = frozenset({"profile", "missing_tool"})
+#: keys of `[code_gate]` that existed before the gate had the single profile `light`: named in the message, never silently ignored
+REMOVED_GATE_KEYS = frozenset({"mode", "steps", "tools", "chosen", "chain", "pylint"})
 #: keys of `[code_gate]` only the user sets: each can make the gate check less (see the module text)
-USER_ONLY_GATE_KEYS = frozenset(
-    {"profile", "chosen", "chain", "missing_tool", "pylint"}
-)
+USER_ONLY_GATE_KEYS = frozenset({"profile", "missing_tool"})
 
 
 @dataclass(frozen=True)
@@ -240,92 +225,54 @@ def index_skip(
 # --------------------------------------------------------------------------------------------------------------------------- the write gate
 @dataclass(frozen=True)
 class GateSettings:
-    """How the write gate checks one project (the table `code_gate`): the mode, the profile of the chain, what a missing tool does, and when pylint runs."""
+    """How the write gate checks one project (the table `code_gate`): what a ruff that cannot run does to a write. The only profile is `light`."""
 
-    mode: str = "normal"
-    #: `recommended` (our chain with our settings, the default), `project` (the tools the project names, with its settings) or `custom` (per tool, see `chain`)
-    profile: str = "recommended"
-    #: the user answered the first-use question; False only means the profile is still the default (the first-use question asks)
-    chosen: bool = False
-    #: per tool for the profile `custom`: `recommended`, `project` or `off`; a tool that is not named follows the profile `project`
-    chain: dict[str, str] = field(default_factory=dict)
-    #: `block`: a tool that cannot run stops the write; `warn`: the report says so and the write goes on
+    #: `block`: a ruff that cannot run stops the write; `warn`: the report says so and the write goes on
     missing_tool: str = "block"
-    #: `write`: pylint runs on every write; `check`: only in `check` and `check_changed`
-    pylint: str = "write"
-    steps: tuple[str, ...] | None = None
     problems: tuple[str, ...] = ()
 
     @classmethod
     def from_table(cls, table: Mapping[str, Any]) -> GateSettings:
         """Build the settings from a `code_gate` table (a wrong value is left out and named in `problems`)."""
-        problems: list[str] = [
-            f"code_gate.{key}: unknown setting" for key in table if key not in GATE_KEYS
-        ]
-
-        def choice(key: str, allowed: tuple[str, ...], default: str) -> str:
-            value = table.get(key, default)
-            if value in allowed:
-                return str(value)
-            problems.append(f"code_gate.{key}: one of {', '.join(allowed)} is expected")
-            return default
-
-        chosen = table.get("chosen", False)
-        if not isinstance(chosen, bool):
-            problems.append("code_gate.chosen: true or false is expected")
-            chosen = False
-        steps = table.get("steps")
-        return cls(
-            mode=choice("mode", GATE_MODES, "normal"),
-            profile=choice("profile", GATE_PROFILES, "recommended"),
-            chosen=chosen,
-            chain=_chain_choices(table.get("chain", {}), problems),
-            missing_tool=choice("missing_tool", MISSING_TOOL_CHOICES, "block"),
-            pylint=choice("pylint", PYLINT_CHOICES, "write"),
-            steps=(
-                tuple(s for s in steps if isinstance(s, str))
-                if isinstance(steps, list)
-                else None
-            ),
-            problems=tuple(problems),
-        )
-
-
-def _chain_choices(value: object, problems: list[str]) -> dict[str, str]:
-    """Return the per tool choices of `code_gate.chain` (`true` means recommended, `false` off); a wrong entry is a problem."""
-    if not isinstance(value, dict):
-        if value:
-            problems.append("code_gate.chain: a table of tool names is expected")
-        return {}
-    chosen: dict[str, str] = {}
-    for tool, setting in value.items():
-        answer = (
-            {True: "recommended", False: "off"}.get(setting, setting)
-            if isinstance(setting, bool)
-            else setting
-        )
-        if tool not in CHAIN_TOOLS:
-            problems.append(f"code_gate.chain.{tool}: unknown tool")
-        elif answer not in CHAIN_CHOICES:
+        problems: list[str] = []
+        for key in table:
+            if key in REMOVED_GATE_KEYS:
+                problems.append(
+                    f"code_gate.{key}: this setting does not exist any more (the write gate has the single profile {GATE_PROFILE}); it is ignored"
+                )
+            elif key not in GATE_KEYS:
+                problems.append(f"code_gate.{key}: unknown setting")
+        profile = table.get("profile", GATE_PROFILE)
+        if profile != GATE_PROFILE:
             problems.append(
-                f"code_gate.chain.{tool}: one of {', '.join(CHAIN_CHOICES)} is expected"
+                f"code_gate.profile = {profile!r}: not available; the only profile is {GATE_PROFILE!r} (the former recommended, project and custom were removed), so {GATE_PROFILE} applies"
             )
-        else:
-            chosen[str(tool)] = str(answer)
-    return chosen
+        missing = table.get("missing_tool", "block")
+        if missing not in MISSING_TOOL_CHOICES:
+            problems.append(
+                f"code_gate.missing_tool: one of {', '.join(MISSING_TOOL_CHOICES)} is expected"
+            )
+            missing = "block"
+        return cls(missing_tool=str(missing), problems=tuple(problems))
+
+
+def read_gate_config(path: Path | None) -> dict[str, Any]:
+    """Return the table `[code_gate]` of a configuration file (empty when there is none or it cannot be read)."""
+    table = _read_toml(path).get("code_gate")
+    return table if isinstance(table, dict) else {}
 
 
 def proposal_problems(changes: Mapping[str, Any]) -> list[str]:
     """Return why a proposal of the model may not change these settings (empty: nothing in it is user-only).
 
     `changes` is the proposal as a nested table (`{"code_gate": {"profile": "custom"}}`). The keys in `USER_ONLY_GATE_KEYS` can make the gate check less, so the model can
-    never propose them, not even for the user to confirm: they are set from the command line and by the answer to the first-use question.
+    never propose them, not even for the user to confirm: they are set from the command line.
     """
     gate = changes.get("code_gate")
     if not isinstance(gate, dict):
         return []
     return [
-        f"code_gate.{key} can only be set by the user (command line or first-use answer), never proposed"
+        f"code_gate.{key} can only be set by the user (command line), never proposed"
         for key in sorted(gate)
         if key in USER_ONLY_GATE_KEYS
     ]

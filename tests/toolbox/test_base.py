@@ -138,11 +138,10 @@ def test_the_interpreter_of_the_project_comes_from_the_given_configuration(
     )
     created = Toolbox.create(box.files, box.index, config_file=config)
     assert created.python == sys.executable
-    assert created.gate.project.python == sys.executable
 
 
 def test_the_constructor_takes_a_gate_of_its_own(box: Toolbox) -> None:
-    gate = CodeGate.from_config(box.root, sys.executable, None)
+    gate = CodeGate.from_config(box.root, None)
     other = Toolbox(box.files, box.index, gate=gate, python=sys.executable)
     assert other.gate is gate
 
@@ -150,7 +149,7 @@ def test_the_constructor_takes_a_gate_of_its_own(box: Toolbox) -> None:
 def test_two_toolboxes_do_not_share_their_state(box: Toolbox) -> None:
     other = Toolbox(box.files, box.index, box.gate, python=sys.executable)
     box.notes.append("x")
-    box.history.append([("a.py", None, "x")])
+    box._push_history([("a.py", None, "x")])
     box.changes.append(Change("a.py", None, "x"))
     assert not other.notes
     assert not other.history
@@ -179,7 +178,7 @@ def test_write_and_run_add_their_tools(box: Toolbox) -> None:
     names = box.tool_names(write=True, run=True)
     assert set(WRITE_TOOLS) - set(LINE_TOOLS) <= set(names)
     assert not set(LINE_TOOLS) & set(names)
-    assert names[-2:] == ["run_command", "run_tests"]
+    assert names[-1:] == ["run_tests"]
     box.line_tools = True
     assert set(LINE_TOOLS) <= set(box.tool_names(write=True, run=False))
     assert not set(LINE_TOOLS) & set(box.tool_names(write=False, run=False))
@@ -369,26 +368,40 @@ def test_reads_are_counted_per_file(box: Toolbox) -> None:
 
 
 def test_undo_groups_made_since_a_mark_become_one(box: Toolbox) -> None:
-    box.history.append([("a.py", "1", "2")])
-    mark = len(box.history)
-    box.history.append([("b.py", None, "x")])
-    box.history.append([("c.py", "y", None)])
+    box._push_history([("a.py", "1", "2")])
+    mark = box._history_mark()
+    box._push_history([("b.py", None, "x")])
+    box._push_history([("c.py", "y", None)])
     box._merge_history(mark)
     assert box.history == [
         [("a.py", "1", "2")],
         [("b.py", None, "x"), ("c.py", "y", None)],
     ]
-    box._merge_history(len(box.history))  # nothing since the mark: nothing changes
+    box._merge_history(box._history_mark())  # nothing since the mark: nothing changes
     assert len(box.history) == 2
 
 
 def test_the_undo_history_keeps_the_newest_groups(box: Toolbox) -> None:
     for number in range(MAX_HISTORY + 5):
-        box.history.append([(f"f{number}.py", None, "x")])
-    box._merge_history(len(box.history) - 1)
+        box._push_history([(f"f{number}.py", None, "x")])
     assert len(box.history) == MAX_HISTORY
     assert box.history[-1] == [(f"f{MAX_HISTORY + 4}.py", None, "x")]
     assert box.history[0][0][0] == "f5.py"
+
+
+def test_a_mark_survives_the_cut_of_a_full_history(box: Toolbox) -> None:
+    for number in range(MAX_HISTORY + 5):
+        box._push_history([(f"f{number}.py", None, "x")])
+    mark = box._history_mark()
+    for name in ("a.py", "b.py", "c.py"):
+        box._push_history([(name, None, "x")])
+    box._merge_history(mark)
+    assert [entry[0] for entry in box.history[-1]] == ["a.py", "b.py", "c.py"]
+    assert box.history[-2] == [(f"f{MAX_HISTORY + 4}.py", None, "x")]
+    mark = box._history_mark()
+    box._push_history([("d.py", None, "x")])
+    box._drop_history(mark)
+    assert [entry[0] for entry in box.history[-1]] == ["a.py", "b.py", "c.py"]
 
 
 def test_only_python_files_pass_the_python_check(box: Toolbox) -> None:

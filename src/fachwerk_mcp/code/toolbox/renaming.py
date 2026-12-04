@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import ast
 import keyword
+import time
 from typing import TYPE_CHECKING
 
 from fachwerk_mcp.code.gate import UNAVAILABLE
@@ -34,6 +35,8 @@ from fachwerk_mcp.lsp.models import Answer, WorkspaceEdit
 from fachwerk_mcp.lsp.positions import apply_edits
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
+
     from fachwerk_mcp.code.rename import Place
 
 #: planned renames: path to (text before, text after, number of places)
@@ -45,6 +48,7 @@ MAX_RENAME_FILES = 40
 BLOCKED_LIMIT = 1500
 #: characters of the per-file reports in the answer
 REPORTS_LIMIT = 3000
+LEFTOVER_ROWS = 25
 HOW_SERVER = " Only references to this definition (language server)."
 HOW_SCOPES = " Only references to this definition (scopes of the syntax)."
 HOW_NAME = " By name (every identifier of that name)."
@@ -60,7 +64,7 @@ class Renaming(ToolboxSurface):
         path: str = "",
         mode: str = "symbol",
     ) -> str:
-        """Rename a definition and its references, all or nothing: every changed file passes the write gate, or nothing is written.
+        """Change Python files only with the write tools, not an editor or shell: only they check. Rename a definition and its references, all or nothing: every changed file passes the write gate, or nothing is written.
 
         Default mode `symbol`: only the references that belong to exactly this definition (the language server, else the scopes of the syntax), so a method is
         renamed together with its overrides and its calls, and a second function of the same name stays. `old_name` is a name, `Class.name` or `path.py:name`. Mode
@@ -98,16 +102,6 @@ class Renaming(ToolboxSurface):
     def _plain_name(old_name: str) -> str:
         """Return the bare name of `path.py:Class.name#2`: `name`."""
         return old_name.rsplit(":", 1)[-1].rsplit(".", 1)[-1].partition("#")[0]
-
-    @staticmethod
-    def _removed_name(unit: str) -> str:
-        """Return the bare name of an entry of `Verdict.removed` (`Class.name`, `variable name`, `Name (with 3 members)`)."""
-        return (
-            unit.removeprefix("variable ")
-            .partition(" (with")[0]
-            .rsplit(".", 1)[-1]
-            .partition("#")[0]
-        )
 
     # -- by name
     def _rename_by_name(self, old_name: str, new_name: str, path: str) -> str:
@@ -185,15 +179,8 @@ class Renaming(ToolboxSurface):
             return "Nothing was renamed (all or nothing), the checks refuse:\n" + clip(
                 "\n".join(blocked), BLOCKED_LIMIT
             )
-        for verdict in batch.verdicts.values():
-            # the old name is gone by intent: the removal line of the gate would be a false alarm for a rename
-            verdict.removed = [
-                unit
-                for unit in verdict.removed
-                if self._removed_name(unit) != self._plain_name(old_name)
-            ]
         reports = []
-        history_mark = len(self.history)
+        history_mark = self._history_mark()
         for rel, (old, _new, _count) in changes.items():
             reports.append(
                 self._commit(rel, old, batch.verdicts[rel], None, follow=False),
@@ -239,7 +226,7 @@ class Renaming(ToolboxSurface):
             return clash
         changes, unavailable = self._rename_with_server(target, new_name)
         how = HOW_SERVER
-        left = ""
+        left = self._server_leftovers(target, changes) if changes is not None else ""
         if changes is None:
             changes, rows = self._rename_by_scopes(target, new_name)
             how = HOW_SCOPES + (f" ({unavailable})" if unavailable else "")
@@ -251,6 +238,50 @@ class Renaming(ToolboxSurface):
         if not changes:
             return f"No place of {target.qual} found." + left
         return self._apply_rename(old_name, new_name, changes, how, left)
+
+    def _server_leftovers(self, target: RefTarget, changes: Changes) -> str:
+        """Return the places the syntax assigns to the definition that the language server did not rename (a receiver whose type it does not know), one `file:line` each; empty when there are none.
+
+        The server renames what it can type; a call on an untyped receiver stays as it is. Only the lines are named, nothing is changed: the caller decides.
+        """
+        done: set[tuple[str, int]] = set()
+        for rel, (old, new, _count) in changes.items():
+            done.update(
+                (rel, number)
+                for number, (a, b) in enumerate(
+                    zip(old.split("\n"), new.split("\n"), strict=False), 1
+                )
+                if a != b
+            )
+        try:
+            places, _unique, texts = self._target_places(target)
+        except (ToolError, ValueError):
+            return ""
+        seen: set[tuple[str, int]] = set()
+        rest: list[Place] = []
+        for place in places:
+            key = (place.rel, place.line)
+            if key not in done and key not in seen:
+                seen.add(key)
+                rest.append(place)
+        if not rest:
+            return ""
+        rows = refs_to_notes(
+            rest,
+            {rel: text.split("\n") for rel, text in texts.items()},
+            LEFTOVER_ROWS,
+        )
+        more = (
+            f"\n(and {len(rest) - LEFTOVER_ROWS} more)"
+            if len(rest) > LEFTOVER_ROWS
+            else ""
+        )
+        return (
+            f"\nNot renamed ({len(rest)} places the syntax assigns to {target.qual}; the language server does not know the type of the receiver). "
+            'Check each one and change it with edit_file, or use mode="by_name" if every identifier of that name should change:\n'
+            + "\n".join(rows)
+            + more
+        )
 
     def _attribute_targets(self, name: str) -> list[RefTarget]:
         """Return the target for `Class.attribute` when the class exists in the project and the attribute is only assigned through `self` (it has no definition of its own in the index); else nothing."""
@@ -284,11 +315,41 @@ class Renaming(ToolboxSurface):
                 return f"{new_name} already exists {where}({rel}): choose another name. Nothing was renamed."
         return ""
 
+    def _scan_order(self, target: RefTarget, name: str) -> list[str]:
+        """Return the files that can hold uses of `name`: the file of the definition first, then the files of its folder, then the rest."""
+        home = target.rel.rsplit("/", 1)[0] if "/" in target.rel else ""
+        return sorted(
+            (
+                rel
+                for rel, record in self.index.files.items()
+                if name in record["uses"]
+                or rel == target.rel
+                or any(s["n"] == name for s in record["symbols"])
+            ),
+            key=lambda rel: (rel != target.rel, not rel.startswith(home), rel),
+        )
+
+    def _within(
+        self, files: list[str], first: str, seconds: float | None
+    ) -> Iterator[str]:
+        """Yield the files while the time lasts (`first` always); the rest is counted in `places_skipped`."""
+        stop = None if seconds is None else time.monotonic() + seconds
+        self.places_skipped = 0
+        for position, rel in enumerate(files):
+            if stop is not None and time.monotonic() > stop and rel != first:
+                self.places_skipped = len(files) - position
+                return
+            yield rel
+
     def _target_places(
         self,
         target: RefTarget,
+        seconds: float | None = None,
     ) -> tuple[list[Place], bool, dict[str, str]]:
-        """Return every place of a definition (the definitions of its family and the uses the syntax assigns to it), whether its name is defined only once in the project, and the texts that were read (for the lines of the answer)."""
+        """Return every place of a definition (the definitions of its family and the uses the syntax assigns to it), whether its name is defined only once in the project, and the texts that were read (for the lines of the answer).
+
+        With `seconds` the scan of the files stops after that time (the file of the definition and the files next to it first); `places_skipped` then says how many files were not scanned.
+        """
         texts: dict[str, str] = {}
         trees: dict[str, ast.Module | None] = {}
 
@@ -312,15 +373,9 @@ class Renaming(ToolboxSurface):
         defined = sum(
             1 for _rel, sym in self.index.symbols(variables=True) if sym["n"] == name
         )
-        files = [
-            rel
-            for rel, record in sorted(self.index.files.items())
-            if name in record["uses"]
-            or rel == target.rel
-            or any(s["n"] == name for s in record["symbols"])
-        ]
+        files = self._scan_order(target, name)
         places: list[Place] = []
-        for rel in files:
+        for rel in self._within(files, target.rel, seconds):
             tree = parse(rel)
             if tree is not None:
                 places.extend(scan_places(rel, tree, target, resolver))
@@ -374,7 +429,7 @@ class Renaming(ToolboxSurface):
         """Let the language server rename the definition (`textDocument/rename`): return the planned changes and the empty text; None when there is no server, it does not answer or its edits do not fit the code (the caller then uses the syntax), with the sentence that says why when the server could not answer."""
         if self.lsp is None:
             return None, ""
-        problem = self.lsp.problem(ROLE_TYPES)
+        problem = self.lsp.problem(ROLE_TYPES, self.root)
         if problem:
             return None, UNAVAILABLE.format(problem)
         answer = self._ask_server(target, new_name)

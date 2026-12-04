@@ -33,7 +33,7 @@ The methods:
 * `_symbol(rel, qual) -> Record | None`, `_base_classes(rel, qual)`, `_ancestors(rel, qual)`, `_inherited(symbol)`: class and member lookups.
 * `count_read(rel, text) -> None`.
 * `_python_file(path, tool) -> str`: the checked relative path of a Python file (`ToolError` for another file); `_merge_history(mark) -> None`: join the undo groups
-  made since `mark` into one.
+  made since `mark` into one; `_check_dependents(changes) -> str`: type check the files that use what a change alters before it is written (`ToolError` when it breaks one).
 
 Types for the signatures: `ClassEntry`, `ClassTable`, `HistoryEntry`, `Record` (from `fachwerk_mcp.code.index`).
 """
@@ -45,8 +45,8 @@ import re
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Self
 
-from fachwerk_mcp.code.adapter_base import PYTHON_SUFFIXES
 from fachwerk_mcp.code.env import find_environment
+from fachwerk_mcp.code.findings import PYTHON_SUFFIXES
 from fachwerk_mcp.code.gate import CodeGate, find_project_python
 from fachwerk_mcp.code.pyast import find_definition
 from fachwerk_mcp.code.search import parse_pattern
@@ -102,6 +102,10 @@ class ToolboxBase:
     version: int = 0
     #: what `undo_changes` can take back: groups of entries, the newest last
     history: list[list[HistoryEntry]] = field(default_factory=list)
+    #: whether the answer of a write already named the target Python version (once per project and session)
+    target_noted: bool = False
+    #: how many groups were ever put into `history` (a mark that survives the cut at `MAX_HISTORY`, unlike the length)
+    history_added: int = 0
     root: Path = field(init=False)
     _classes: tuple[int, ClassTable, ClassTable] | None = field(
         init=False,
@@ -128,12 +132,11 @@ class ToolboxBase:
         python: str = "",
         lsp: LspHub | None = None,
         config_file: Path | None = None,
-        cache_dir: Path | None = None,
         overrides: Mapping[str, Any] | None = None,
     ) -> Self:
         """Build the toolbox with the default gate of the project.
 
-        The gate follows `[code_gate]` in `config_file`, with `overrides` (the project's own table) on top; `cache_dir` is where mypy keeps its cache. `python` is the
+        The gate follows `[code_gate]` in `config_file`, with `overrides` (the project's own table) on top; `python` is the
         interpreter; when empty, the one named in `config_file` for the project or the detected one. `can_write`, `line_tools` and `runner` are plain attributes: set them
         on the result.
         """
@@ -141,14 +144,7 @@ class ToolboxBase:
             files.root,
             global_file=config_file,
         )
-        gate = CodeGate.from_config(
-            files.root,
-            interpreter,
-            config_file,
-            lsp,
-            overrides=overrides,
-            cache_dir=cache_dir,
-        )
+        gate = CodeGate.from_config(files.root, config_file, overrides=overrides)
         return cls(files, index, gate, python=interpreter, lsp=lsp)
 
     # -- the tools on offer
@@ -156,7 +152,7 @@ class ToolboxBase:
         """Return the names of the tools for the permissions of the caller (the language-server tools only when a server is set up); the MCP server and any other front end get the same ones."""
         names = [*CODE_READ_TOOLS, "note"]
         names += ["check", "check_changed"]
-        if self.lsp is not None and not self.lsp.problem(ROLE_TYPES):
+        if self.lsp is not None and not self.lsp.problem(ROLE_TYPES, self.root):
             names += list(LSP_TOOLS)
         if write:
             names += [
@@ -165,7 +161,7 @@ class ToolboxBase:
                 if self.line_tools or name not in LINE_TOOLS
             ]
         if run:
-            names += ["run_command", "run_tests"]
+            names += ["run_tests"]
         return names
 
     # -- shared helpers
@@ -173,17 +169,49 @@ class ToolboxBase:
         """Return the relative path of a Python file; `ToolError` for other files (the index, the syntax tree and the type server only understand Python)."""
         rel = self.files.rel(path)
         if not rel.endswith(PYTHON_SUFFIXES):
-            msg = f"{tool} understands only Python files (.py, .pyi); {rel} is not one. Read other files with read_file and grep, change them with edit_file."
+            msg = f"{tool} understands only Python files (.py, .pyi); {rel} is not one. Read other files with read_file and grep; change them with the tools of your client."
             raise ToolError(msg)
         return rel
 
+    def _require_python(self, rel: str, tool: str) -> None:
+        """Refuse (`ToolError`) a file that is not Python for a tool that writes: the checks of the write gate only exist for Python. The caller has checked the path and the secret files before."""
+        if not rel.endswith(PYTHON_SUFFIXES):
+            msg = (
+                f"{tool} changes only Python files (.py, .pyi); {rel} is not one. "
+                "Change other files with the tools of your client. Nothing was written."
+            )
+            raise ToolError(msg)
+
+    def _push_history(self, group: list[HistoryEntry]) -> None:
+        """Put one undo group in and keep the newest `MAX_HISTORY` groups."""
+        self.history.append(group)
+        self.history_added += 1
+        del self.history[:-MAX_HISTORY]
+
+    def _history_mark(self) -> int:
+        """Return the mark for `_merge_history` and `_drop_history`: it stays right when the history is cut."""
+        return self.history_added
+
+    def _drop_history(self, mark: int) -> None:
+        """Remove the undo groups made since `mark` (a write that was put back)."""
+        count = min(self.history_added - mark, len(self.history))
+        if count > 0:
+            del self.history[-count:]
+        self.history_added = mark
+
     def _merge_history(self, mark: int) -> None:
         """Join the undo entries made since `mark` into one group (a batch or a rename is taken back as a whole) and keep the newest groups only."""
-        merged = [entry for group in self.history[mark:] for entry in group]
-        del self.history[mark:]
+        count = min(self.history_added - mark, len(self.history))
+        merged = (
+            [entry for group in self.history[-count:] for entry in group]
+            if count > 0
+            else []
+        )
+        if count > 0:
+            del self.history[-count:]
+        self.history_added = mark
         if merged:
-            self.history.append(merged)
-        del self.history[:-MAX_HISTORY]
+            self._push_history(merged)
 
     # -- lookups
     def locate(self, symbol: str) -> tuple[str, Record]:

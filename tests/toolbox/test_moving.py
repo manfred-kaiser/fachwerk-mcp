@@ -296,7 +296,7 @@ def copy_corpus(name: str, target: Path) -> Harness:
         FileAccess(target),
         index,
         python=sys.executable,
-        overrides={"steps": ["ast_check"]},
+        overrides={"profile": "recommended", "steps": ["ast_check"]},
     )
 
 

@@ -13,8 +13,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
-from fachwerk_mcp.code import env, project_settings, recommended
-from fachwerk_mcp.code.toolbox.helpers import test_command
+from fachwerk_mcp.code import env, project_settings
+from fachwerk_mcp.code.toolbox.helpers import source_packages, test_command
 from fachwerk_mcp.projectconfig import keys, store
 
 if TYPE_CHECKING:
@@ -36,12 +36,9 @@ MAX_READ: Final = 200_000
 ASSUMED_NOT_APPLIED: Final = "not applied"
 #: how many candidates make an open question
 SEVERAL: Final = 2
+
+
 #: folders next to the packages that are not source roots
-NOT_SOURCE: Final = frozenset(
-    {"tests", "test", "docs", "doc", "scripts", "examples", "build", "dist", "venv"},
-)
-
-
 @dataclass(frozen=True)
 class Setting:
     """One setting in force: its value as text, where it comes from and a note."""
@@ -128,23 +125,10 @@ def test_runners(root: Path) -> dict[str, list[str]]:
 
 def source_candidates(root: Path) -> dict[str, list[str]]:
     """Return the folders that could be the source root, each with the packages in it: `src` and the project folder itself (`.`)."""
-    found: dict[str, list[str]] = {}
-    for label, folder in (("src", root / "src"), (".", root)):
-        try:
-            entries = sorted(folder.iterdir())
-        except OSError:
-            continue
-        names = [
-            e.name
-            for e in entries
-            if e.is_dir()
-            and (e / "__init__.py").is_file()
-            and e.name not in NOT_SOURCE
-            and not e.name.startswith((".", "_"))
-        ]
-        if names:
-            found[label] = names[:6]
-    return found
+    return {
+        "src" if folder == root / "src" else ".": names[:6]
+        for folder, names in source_packages(root).items()
+    }
 
 
 def _python_setting(
@@ -169,6 +153,19 @@ def _python_setting(
     return setting, OpenQuestion("python", chosen.python, tuple(found), evidence)
 
 
+def _has_packages(folder: Path) -> bool:
+    """Tell whether a folder directly holds a Python package (a folder with `__init__.py`) or a module."""
+    try:
+        return any(
+            (entry.is_dir() and (entry / "__init__.py").is_file())
+            or (entry.is_file() and entry.suffix == ".py")
+            for entry in folder.iterdir()
+            if not entry.name.startswith((".", "_"))
+        )
+    except OSError:
+        return False
+
+
 def _source_setting(
     root: Path,
     layers: store.Layers,
@@ -180,7 +177,7 @@ def _source_setting(
     ):
         if "source_roots" in values:
             return Setting("source_roots", shown(values["source_roots"]), source), None
-    detected = list(recommended.detect_facts(root).source_roots)
+    detected = ["src"] if _has_packages(root / "src") else []
     if detected:
         setting = Setting("source_roots", shown(detected), store.DETECTED)
     else:
@@ -259,12 +256,9 @@ def compute(root: Path, dirs: Dirs) -> Report:
     """Return the effective settings of a project with their sources and the open questions."""
     layers = store.layers(root, dirs)
     user = project_settings.load(root, dirs.config_file, dirs.project_config(root))
-    table = store.gate_table(dirs, user.code_gate)
-    gate = project_settings.GateSettings.from_table(table)
     python, python_question = _python_setting(root, user)
     sources, source_question = _source_setting(root, layers)
     tests, test_question = _test_settings(root, layers)
-    confirmed = "" if gate.chosen else "; not confirmed by the user yet"
     settings = [
         python,
         sources,
@@ -272,17 +266,6 @@ def compute(root: Path, dirs: Dirs) -> Report:
         _layered("ignore", layers, default=[], user_value=list(user.ignore)),
         _layered("protected", layers, default=[]),
         _layered("language_server", layers, default=True),
-        Setting(
-            "gate_mode",
-            gate.mode,
-            store.USER if "mode" in table else store.DEFAULT,
-        ),
-        Setting(
-            "gate_profile",
-            gate.profile,
-            store.USER if "profile" in table else store.DEFAULT,
-            f"only the user sets it{confirmed}",
-        ),
     ]
     questions = [q for q in (python_question, source_question, test_question) if q]
     why = "the project asks for it in [tool.fachwerk-mcp]; it can start a program or check less, so only the user can confirm it"

@@ -12,7 +12,6 @@ from __future__ import annotations
 import sys
 from typing import TYPE_CHECKING
 
-from fachwerk_mcp.code.adapter_base import Adapter, Finding, StepResult
 from fachwerk_mcp.code.gate import CodeGate
 from fachwerk_mcp.code.index import Index
 from fachwerk_mcp.code.pyast import structure_diff
@@ -119,10 +118,6 @@ SOURCES = {
     "tests/test_services.py": TEST_SERVICES,
     "notes.txt": "plain text\n",
 }
-#: the adapters most tests use: formatting, safe import fixes and the built-in lint (fast, no type checker)
-FAST = ("black_api", "isort_api", "ast_check")
-#: the same plus mypy before the write
-WITH_MYPY = (*FAST, "mypy_api")
 HEADLINE = '''    def headline(self, width: int = 30) -> str:
         """Return the title cut at `width` characters."""
         return self.title[:width]
@@ -131,30 +126,6 @@ SHOUT = '''    def shout(self) -> str:
         """Return the title in capitals."""
         return self.title.upper()
 '''
-
-
-class Refusing(Adapter):
-    """A lint adapter that finds an undefined name (a finding that blocks a write) in the file `rel` as soon as the text contains `marker`."""
-
-    name = "refusing"
-    roles = ("lint",)
-
-    def __init__(self, gate: CodeGate, rel: str, marker: str) -> None:
-        """Take the file and the text that makes it refuse."""
-        super().__init__(gate.project)
-        self.rel = rel
-        self.marker = marker
-
-    def lint(self, rel: str, text: str) -> StepResult:
-        """Answer with one blocking finding for the file and marker of this adapter."""
-        if rel == self.rel and self.marker in text:
-            line = next(
-                n for n, row in enumerate(text.split("\n"), 1) if self.marker in row
-            )
-            return StepResult(
-                findings=[Finding(line, "F821", "Undefined name `refused`", "name")],
-            )
-        return StepResult()
 
 
 def build_project(root: Path, extra: dict[str, str] | None = None) -> Path:
@@ -199,25 +170,14 @@ class Box(Writing, Renaming, ReferenceTools, ToolboxSurface):
 
 def make_box(
     root: Path,
-    steps: tuple[str, ...] = FAST,
     *,
     hub: LspHub | None = None,
-    mode: str = "normal",
 ) -> Box:
-    """Return a toolbox over a project folder whose gate uses only the named adapters (in the order of the gate)."""
-    gate = CodeGate.from_config(root, sys.executable, None, hub)
-    gate.mode = mode
-    gate.adapters = [a for a in gate.adapters if a.name in steps]
+    """Return a toolbox over a project folder with the default gate."""
+    gate = CodeGate.from_config(root, None)
     index = Index(root)
     index.build()
     return Box(FileAccess(root), index, gate, python=sys.executable, lsp=hub)
-
-
-def refusing_box(root: Path, rel: str, marker: str) -> Box:
-    """Return a toolbox whose gate also refuses the file `rel` once it contains `marker`."""
-    box = make_box(root)
-    box.gate.adapters.append(Refusing(box.gate, rel, marker))
-    return box
 
 
 def snapshot(root: Path) -> dict[str, bytes]:

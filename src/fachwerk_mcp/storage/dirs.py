@@ -58,13 +58,12 @@ class Dirs:
         return self.cache / self._digest(root)
 
     def project_state(self, root: Path) -> Path:
-        """Return the state directory of one project root (notes, undo history, call log)."""
+        """Return the state directory of one project root (undo history, call log)."""
         return self.state / "projects" / self._digest(root)
 
-    @property
-    def global_state(self) -> Path:
-        """Return the state directory for data shared by all projects (global notes)."""
-        return self.state / "global"
+    def tool_versions_file(self, root: Path) -> Path:
+        """Return the record of the versions of the checking tools a project was last judged with (`projectconfig.tool_versions`)."""
+        return self.project_state(root) / "tool-versions.json"
 
     def project_config(self, root: Path) -> Path:
         """Return the configuration file of one project root (confirmed project settings)."""

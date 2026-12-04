@@ -12,6 +12,9 @@ from fachwerk_mcp.access import AccessMiddleware, ToolLevels
 from fachwerk_mcp.auth import Principal
 from fachwerk_mcp.server import build_server
 from fachwerk_mcp.settings import Settings
+from tests.toolsets.support import text_of
+
+pytestmark = pytest.mark.usefixtures("ty_ready")
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -23,7 +26,7 @@ async def _text(
     client: Client, name: str, arguments: dict[str, object]
 ) -> tuple[bool, str]:
     result = await client.call_tool(name, arguments)
-    return result.is_error, result.content[0].text  # type: ignore[union-attr]
+    return result.is_error, text_of(result)
 
 
 @pytest.mark.anyio
@@ -112,3 +115,21 @@ async def test_an_undeclared_tool_is_refused(dirs: Dirs, project: Path) -> None:
     async with Client(server) as client:
         failed, _ = await _text(client, "forgotten", {})
     assert failed
+
+
+@pytest.mark.anyio
+async def test_the_instructions_tell_the_client_to_write_python_only_through_the_tools(
+    dirs: Dirs, project: Path
+) -> None:
+    server = build_server(Settings(roots=(project,)), dirs)
+    async with Client(server) as client:
+        text = client.instructions
+    assert text
+    assert len(text) < 1000
+    assert "only .py and .pyi files" in text
+    assert "must use the code_* write tools" in text[:200]
+    assert "Do not change Python files with other tools" in text[:400]
+    assert "Fix findings first; ignore one only if it cannot be fixed" in text
+    assert "setup_status" in text
+    assert "do not silently fall back" in text
+    assert "Exception: files that are not Python" in text

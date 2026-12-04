@@ -12,6 +12,7 @@ from __future__ import annotations
 import ast
 from typing import TYPE_CHECKING
 
+from fachwerk_mcp.code.insert import comment_block_start, remove_lines
 from fachwerk_mcp.code.pyast import (
     find_definition,
     find_variable,
@@ -23,7 +24,6 @@ from fachwerk_mcp.code.rename import refs_to_notes, split_by_sureness
 from fachwerk_mcp.code.toolbox.constants import (
     IMPORT_CHECK_FILES,
     IMPORT_PROBLEMS_SHOWN,
-    MAX_HISTORY,
     STILL_FILES,
 )
 from fachwerk_mcp.code.toolbox.helpers import (
@@ -264,9 +264,9 @@ class Deleting(ToolboxSurface):
                     + more
                 )
         lines = before.splitlines()
-        after = "\n".join([*lines[: start - 1], *lines[end:]]) + (
-            "\n" if before.endswith("\n") else ""
-        )
+        first = comment_block_start(lines, start - 1, node.col_offset) + 1
+        kept = remove_lines(lines, first, end, node.col_offset)
+        after = "\n".join(kept) + ("\n" if before.endswith("\n") else "")
         text = self.write(rel, before, after, None, {})
         still = self._still_used(rel, wanted.rsplit(".", 1)[-1].split("#")[0])
         if still:
@@ -279,22 +279,23 @@ class Deleting(ToolboxSurface):
         return text
 
     def delete_file(self, path: str) -> str:
-        """Delete a file of the project (undo_changes brings it back) and name the files that import it.
+        """Delete a Python file (.py, .pyi) of the project (undo_changes brings it back) and name the files that import it; a deletion that breaks the types of a file that uses it is refused.
 
         Folders are not deleted. Files that look like credentials are never touched.
 
         Args:
-            path: the file, relative to the project
+            path: the Python file, relative to the project
 
         """
         rel = self.files.rel(path)
         if self.files.is_dir(rel):
             return f"{rel} is a folder; folders are not deleted. Nothing was changed. Delete the files in it one by one with delete_file."
-        if not self.files.exists(rel):
-            return f"{rel} does not exist. Nothing was changed. list_files shows the existing paths."
         if self.files.is_secret(rel):
             msg = f"{rel} looks like a secret and is not touched. Continue without this file; the user changes it themselves."
             raise ToolError(msg)
+        self._require_python(rel, "delete_file")
+        if not self.files.exists(rel):
+            return f"{rel} does not exist. Nothing was changed. outline of a folder shows the existing paths."
         before = self.files.read(rel)
         indexed = rel in self.index.files
         importers = self.index.importers(rel) if indexed else []
@@ -302,16 +303,16 @@ class Deleting(ToolboxSurface):
         self.files.delete(rel)
         self._tell_servers([rel], deleted=True)
         self.version += 1
-        self.history.append([(rel, before, None)])
+        self._push_history([(rel, before, None)])
         self.changes.append(Change(rel, before, None, f"deleted: {rel}"))
-        del self.history[:-MAX_HISTORY]
         if rel.endswith(".py"):
             self.index.refresh(rel)
         if not importers:
             return f"{rel} deleted."
         shown = importers[:STILL_FILES]
         return (
-            f"{rel} deleted.\nWarning: imported by {len(importers)} files: "
+            f"{rel} deleted."
+            f"\nWarning: imported by {len(importers)} files: "
             + ", ".join(shown)
             + (
                 f" (+{len(importers) - len(shown)} more)"

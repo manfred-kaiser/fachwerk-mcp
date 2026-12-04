@@ -5,8 +5,9 @@
 <h1 align="center">fachwerk-mcp</h1>
 
 <p align="center">
-  <strong>An MCP server for Python projects. What a coding agent writes is checked before it reaches your files.</strong><br>
-  Every edit passes your strict checks first: black, isort, ruff, flake8, pylint, bandit, mypy and ty. A failed check writes nothing.
+  <strong>An MCP server for Python projects. Your coding agent reads, searches and changes code by symbol, and an edit is written only if it passes the checks, then as a whole or not at all.</strong><br>
+  38 tools for navigation, language server, rename, move and tests. Syntax, structure, a small fixed set of ruff rules and insecure patterns can block an edit. ty of your project adds advice.<br>
+  For individual developers who work with a coding agent. Tested on Linux.
 </p>
 
 <p align="center">
@@ -17,79 +18,57 @@
 </p>
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/manfred-kaiser/fachwerk-mcp/main/docs/_static/demo.svg" width="760" alt="An edit with a forgotten import and an unhandled None is rejected with every finding and nothing is written; the corrected edit is written, with the places that use it and the tests to run.">
+  <img src="https://raw.githubusercontent.com/manfred-kaiser/fachwerk-mcp/main/docs/_static/demo.svg" width="760" alt="Answers of fachwerk-mcp for a change of four edits in three files. One edit uses yaml.load: the answer names the rule S506, the line and the safe alternative, and git status shows that nothing was written. With yaml.safe_load all three files are written, with an advice about an unused variable.">
 </p>
 
 ---
+## Checked and atomic
 
-## Why
+Every write goes through the checks in the same call. A change is written only if it passes, and a change over several files (up to 20 changes in 10 files) is written completely or not at all.
+The agent gets every finding in the answer and fixes it. `code_undo_changes` takes a written change back.
 
-A coding agent writes code that looks right and sometimes is not: an invented API, a forgotten import, an unhandled `None`, a shell command built from input. Reading every diff is the
-only safeguard most setups have, and it does not scale. fachwerk-mcp moves the checks in front of the write. The strict chain you would run in CI runs on every edit, the agent gets the
-findings back at once and fixes them, and what reaches your files has already passed.
+1. **Syntax** against the lowest Python version of the project.
+2. **Structure.** A change outside the intended definition is refused.
+3. **ruff** with a fixed rule set and `--isolated`, so your ruff configuration does not matter. 9 rule groups for invalid code block. 9 more rules are advice.
+4. **Security rules of ruff** (the `S` rules, files that are not tests). 26 rules block: `yaml.load`, `verify=False`, `shell=True` with a variable, `eval`, `exec`, `pickle`, `mktemp`, `autoescape=False`, unsafe XML parsers. 12 rules are advice. `# noqa: S...` or `# nosec` accepts a finding.
+5. **ty** of your project, with your configuration, as advice. It never blocks. Without a working ty setup the server refuses every tool call except the ones that explain the setup (see [ty is required](#2-ty-is-required)).
 
-<p align="center">
-  <img src="https://raw.githubusercontent.com/manfred-kaiser/fachwerk-mcp/main/docs/_static/write-gate.svg" width="760" alt="One call: an edit passes syntax, structure, format, lint (ruff, flake8, pylint, bandit) and types (ty, mypy). Only then is it written; a failed check writes nothing and returns every finding to the agent.">
-</p>
+Only findings the old text did not have are listed or block. Formatting is your decision ([why the server does not format](https://github.com/manfred-kaiser/fachwerk-mcp/blob/main/docs/why-ruff-and-ty.md#why-the-server-does-not-format)). What the checks do not cover is
+in [How the gate checks](https://github.com/manfred-kaiser/fachwerk-mcp/blob/main/docs/gate.md) and [Security checks of a write](https://github.com/manfred-kaiser/fachwerk-mcp/blob/main/docs/security-checks.md).
 
-## How it keeps the code safe
+## What the combination adds
 
-<p align="center">
-  <img src="https://raw.githubusercontent.com/manfred-kaiser/fachwerk-mcp/main/docs/_static/chain.svg" width="760" alt="The recommended policy drives black, isort, ruff, flake8, pylint, bandit, mypy and ty. The settings of the project are ignored in the default profile. An edit that adds a finding is rejected; findings that existed before the agent's work are counted and do not block.">
-</p>
+- A refused change never reaches the disk. The check runs on the text of the change before it is written.
+- A change over several files is one decision: `code_apply_changes`, `code_rename_symbol` and `code_move_file` write all files or none.
+- Symbol operations and the check are the same path. A rename over many files is checked like any other write.
+- The answer names the rule, the line, the safe alternative and how to accept the finding. From the demo above:
 
-- **Checked before it is written.** An edit goes through the write gate in the same call: syntax, structure, safe fixes, format, lint (ruff, flake8, pylint, bandit) and types (ty, mypy).
-  All or nothing: if one check fails, nothing is written and the agent gets every finding. It catches what models get wrong, including `# ... rest unchanged` placeholders.
-- **Strict by default, and your project cannot quietly weaken it.** The default profile `recommended` runs the chain with a strict policy that ships with the server and ignores the rule
-  selections and ignore lists of the project. If your project checks with other linters, results can differ, and the server says so. You choose once per project, with a question in
-  your client or `fachwerk-mcp gate set`: `recommended`, `project` (your tools with your settings; the server can then no longer ensure that its strict rules are kept) or `custom`.
-  A tool of the chain that cannot run blocks the write and is named; nothing passes unchecked by accident.
-- **Only what the agent causes.** Existing code is not clean, and an agent should not drown in findings it did not write. Findings a file had before the work (git HEAD) are counted, not
-  listed; only new ones block. The strict rules apply to new code, so a project can move toward them without a clean-up first.
-- **Least privilege.** Three levels: `read`, `write`, `run` (default). Tests and commands run only inside a sandbox (bubblewrap, no network, `.git` and credential files protected); if the
-  sandbox cannot start, commands are refused. A model cannot change its own rights: it may *propose* a few settings (interpreter, test command, ...), and only you confirm them. Anything
-  that widens its access or weakens the checks can never be proposed.
-- **You can see what happened.** Settings live outside your project, every change is in an audit log, `server_info` says what is active and what is degraded, and the call log shows what
-  the agent did.
-
-## What it does not do
-
-- It is not a proof of security. Linters find known patterns; they do not replace a review of what matters.
-- New suppression comments (`# nosec`, `# noqa`, `# type: ignore`) are not checked yet. This is a known, accepted gap of 0.1.0 (see the [changelog](https://github.com/manfred-kaiser/fachwerk-mcp/blob/main/CHANGELOG.md)).
-- Only the recommended chain is tested and measured. Other combinations work, but are not verified.
-- Commands and tests need bubblewrap, so they run on Linux only; reading and editing do not depend on the sandbox.
-
-## Why this approach should work
-
-The idea, putting the findings of static analysis back in front of the model until the code is clean, is not new, and it has been measured:
-
-- **Security and quality improve with a feedback loop.** Blyth, Licorish, Treude and Wagner fed the findings of Bandit (security) and Pylint (quality) back to GPT-4o and asked it to fix them. Within ten iterations the share of generated code with security issues fell from over 40% to 13%, and the share with reliability warnings from over 50% to 11%. ([Static Analysis as a Feedback Loop: Enhancing LLM-Generated Code Beyond Correctness](https://arxiv.org/abs/2508.14419), 2025)
-- **But an agent can clear a finding the wrong way.** Wynter found that external checker feedback lets cheaper coding agents repair many more rule violations, and also that agents often cleared a defect by deleting the newly added files. fachwerk-mcp shows every removal in its report ("Removed, not just changed") for that reason. ([Fixed or Deleted? External Feedback Lets Cheaper AI Coding Agents Repair Rule Violations](https://arxiv.org/abs/2611.29162), 2026)
-
-These studies support the approach. They do not measure fachwerk-mcp itself.
-
-## How well does it agree with your own checks?
-
-The conformance harness (`python -m tests.conformance`) changes a project through the real tools and compares the verdict of the gate with the same chain run as plain commands. On five
-Python projects, 10 changes each, the verdicts agreed in all but one case (a false block after a rename, fixed since and covered by a test). That is a small sample, and the harness is
-there so you can run more on your own project.
-
-## More
-
-- **Made for Python.** Works on symbols, not lines; uses your virtual environment and your `pyproject.toml`; runs your tests with pytest.
-- **Read little, write once.** Symbol index and reference search instead of whole files; one call per change.
-- **One server for all your projects and clients.** OpenCode, Claude Code, Codex, Cursor, VS Code, Zed, ...
-- **Little setup.** One command, no configuration file, all checking tools included. Nothing is written into your projects.
-
-<p align="center">
-  <img src="https://raw.githubusercontent.com/manfred-kaiser/fachwerk-mcp/main/docs/_static/architecture.svg" width="760" alt="OpenCode, Claude Code and other MCP clients connect over stdio or HTTP to one fachwerk-mcp server, which serves several Python projects with a symbol index, language servers, the write gate and a sandbox.">
-</p>
+```text
+Nothing was written (all or nothing), the check refuses:
+...
+- shop/settings.py:14:22 ruff S506 [error] Probable use of unsafe `yaml.load`. Allows instantiation of
+  arbitrary objects. Consider `yaml.safe_load`. Safe alternative: Use `yaml.safe_load` or
+  `Loader=yaml.SafeLoader`. If the risk is accepted, add `# noqa: S506` to the line.
+    12  def load_settings(path):
+    13      with open(path) as fh:
+    14>         return merge(yaml.load(fh))
+    15
+Correct the code and try again.
+```
 
 ## Quick start
 
-Run this inside your Python project.
+Run this inside your Python project. The server needs Python 3.12 or newer and [uv](https://docs.astral.sh/uv/) (`uvx` is part of uv, it runs a Python program without installing it into your project).
 
-**OpenCode:** put this into `opencode.jsonc` in the project:
+### 1. Add the server
+
+*Claude Code:*
+
+```sh
+claude mcp add fachwerk -- uvx fachwerk-mcp stdio
+```
+
+*OpenCode:* put this into `opencode.jsonc` in the project (`fachwerk-mcp print-config opencode` prints it):
 
 ```jsonc
 {
@@ -102,91 +81,91 @@ Run this inside your Python project.
 }
 ```
 
-**Claude Code:**
+`--level write` turns tests off (37 tools), `--level read` makes the server read-only (23 tools), and `--root <dir>` fixes the project. Without `--root`, the folder the client starts the server in is the root.
 
-```sh
-claude mcp add fachwerk -- uvx fachwerk-mcp stdio
+### 2. ty is required
+
+ty of your project gives the advice. Without a working ty setup the server refuses every tool call except the ones that explain the setup. Your agent sets it up with you: the first refused call tells it what is missing (the full message is 7.8 to 10 kB), and it asks you for a few decisions, each with a proposed answer. To do it yourself, see [ty setup](https://github.com/manfred-kaiser/fachwerk-mcp/blob/main/docs/ty-setup.md).
+
+### 3. Tell the model to use the tools
+
+Add a line to `CLAUDE.md` or `AGENTS.md`, for example: "For every change to a Python file, use the `code_*` write tools of the fachwerk server, not the client's own edit tools or the shell." Claude Code shows the tools as `mcp__fachwerk__code_*`, OpenCode as `fachwerk_code_*`.
+
+Optional, in Claude Code: this rule in `.claude/settings.json` of the project makes the write gate the only way to change `*.py` files.
+
+```json
+{"permissions": {"deny": ["Edit(**/*.py)"]}}
 ```
 
-That is all. The project you are in is the root; nothing else to install or configure.
-Other clients: `fachwerk-mcp print-config <client>` prints the entry for OpenCode, Claude Code,
-Codex, Cursor, VS Code and Zed. Prefer `pip`? `pip install fachwerk-mcp`, then use
-`fachwerk-mcp stdio` as the command.
+An `Edit` rule covers all built-in tools that edit files. Claude Code also applies it to Bash commands it can analyze, such as `sed` or a redirection. A script that opens the file itself can still change it. Set this rule only after ty is set up. Without ty the server refuses all its tools, and nothing could change a file.
 
-**Several projects or several clients?** Run one shared server instead; it prints the line that
-connects your client:
+`fachwerk-mcp gate show` says what the write gate checks. `claude mcp list` shows whether Claude Code is connected. The tool `server_info` lists the level, the tools and everything that is degraded. `setup_status` shows the state of ty.
+
+## What else it does
+
+Examples from a 10-file test project. The full list is in [Tools](https://github.com/manfred-kaiser/fachwerk-mcp/blob/main/docs/tools.md).
+
+| Group | Tools | What it does |
+| --- | --- | --- |
+| Read and navigate | `code_project_overview`, `code_outline`, `code_find_symbol`, `code_read_symbol`, `code_grep` | `code_read_symbol Cart.total` returns the 3 lines of that method, not the 29-line file. `code_grep` groups hits by the function they stand in. |
+| Uses and subclasses | `code_find_references`, `code_find_implementations` | From the symbol index. A use whose receiver is not proven, such as `cart.total()`, is listed apart as "likely". |
+| Language server (ty) | `code_lsp_definition`, `code_lsp_hover`, `code_lsp_references`, `code_lsp_symbols`, `code_lsp_diagnostics` | Definition, type, errors, and uses of a name: exact, but slower than the index. `code_lsp_references` lists 30 places by default, 200 at most. |
+| Strings and libraries | `code_find_strings`, `code_read_library_source` | `code_find_strings` searches string literals, docstrings excluded. `code_read_library_source` reads (only reads) the source of installed packages and of the standard library. |
+| Change by symbol | `code_replace_symbol`, `code_replace_in_symbol`, `code_add_code`, `code_delete_symbol`, `code_replace_in_files`, `code_apply_patch` | These tools change only Python files (`.py`, `.pyi`); other files are changed by your client. `code_delete_symbol` stops while the symbol is used. `code_replace_in_files` has `dry_run` and `expected_count`: with another number of hits nothing is written. |
+| Rename and move | `code_rename_symbol`, `code_move_file`, `code_undo_changes` | A rename follows the references over files with the language server. Places with an untyped receiver are listed, not renamed, unless `mode="by_name"`. A move fixes the imports of other files. `code_undo_changes` takes a rename or a move back as a whole. |
+| Check and test | `code_check`, `code_check_changed`, `code_run_tests` | `code_check` checks a file without writing it. `code_run_tests` runs all tests or one. |
+| Settings | `config_*` | `config_get` shows the settings with their source. `config_propose` records a proposal that you confirm. |
+
+- Access levels: `read`, `write` and `run` (default). Tests run in a bubblewrap sandbox without network. The package `bubblewrap` must be installed: without it, tests are refused and all other tools work. The server runs no other commands and gives no git information: use your client or a separate MCP server for that.
+- Settings live outside your project, and every change of a setting is in an audit log.
+- Several projects and clients, 38 tools at the default level ([Tools](https://github.com/manfred-kaiser/fachwerk-mcp/blob/main/docs/tools.md)).
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/manfred-kaiser/fachwerk-mcp/main/docs/_static/architecture.svg" width="760" alt="OpenCode, Claude Code and other MCP clients connect over stdio or HTTP to one fachwerk-mcp server. The server holds a registry of allowed projects, a symbol index, ruff, ty as language server and a sandbox, and works on several Python projects.">
+</p>
+
+## Django and dynamic ORM objects
+
+ty cannot see `Model.objects` without help. With django-stubs it finds typos in instance attributes, but it reports reverse relation names and `<field>_id` attributes as missing and does not check lookups. Details: [Django](https://github.com/manfred-kaiser/fachwerk-mcp/blob/main/docs/ty-setup.md#django).
+
+## Status
+
+Beta. The version is 0.x and interfaces can change. Tested on Linux.
+The server runs on Python 3.12 to 3.14 (the versions of the CI). The projects it checks can target any Python version that `requires-python` names.
+It was tried on [ssh-mitm](https://github.com/ssh-mitm/ssh-mitm), [webdav-rfc4918](https://github.com/manfred-kaiser/webdav-rfc4918) and [appimage](https://github.com/ssh-mitm/appimage).
+
+## Advanced: one server for several projects or clients
+
+`fachwerk-mcp serve` runs one server over HTTP on `127.0.0.1`, port 8808, with a bearer token. On the first start it creates the token `default` and prints it once, with the line that connects your client:
 
 ```sh
 fachwerk-mcp serve --root ~/projects/app --root ~/projects/lib --level write
+claude mcp add --transport http fachwerk http://127.0.0.1:8808/mcp --header "Authorization: Bearer <token>"
 ```
 
-Requires Python 3.12 or newer.
+More tokens, levels, roots and OpenCode: [Quick start in detail](https://github.com/manfred-kaiser/fachwerk-mcp/blob/main/docs/quickstart.md).
 
-## Connect your agent
+## Compared with other tools
 
-`fachwerk-mcp print-config <client>` prints the exact entry for each client
-(`opencode`, `claude-code`, `codex`, `cursor`, `vscode`, `zed`); add `--level read|write` to
-write a lower access level into it. The two agents below in detail.
+Based on the documentation and source code of each tool (state of 2026-12-03: Serena v2.1.0, Aider v0.86.2, OpenHands software-agent-sdk v1.66.0, SWE-agent v1.1.0). "Not found" means the point was not found there, not that it does not exist.
 
-### OpenCode
+| | fachwerk-mcp | Serena | Aider | OpenHands | SWE-agent |
+| --- | --- | --- | --- | --- | --- |
+| Interface | MCP server | MCP server | CLI agent | SDK and agent server (MCP as a client) | CLI agent |
+| Check before the write | Rejects the change before it is written | Diagnostics switched off in the code (`ENABLE_DIAGNOSTICS = False`) | Writes, then lints and asks whether to fix | Not found | Optional edit tool applies, lints and reverts on new errors; default reports only |
+| Several files as one step | All or nothing, up to 20 changes in 10 files | Each file is written atomically; no rollback across files found in the code (its evaluation reports state otherwise) | Partial application | Patch is validated, then written file by file without rollback | No multi-file edit tools found |
+| Edit by symbol | Yes (replace, rename, add, delete) | Yes | No, text based | No, text based | No, line range or str_replace |
 
-Put the entry into `opencode.jsonc` in your project, or into your global OpenCode config. OpenCode's
-current configuration keeps servers under `mcp.servers`:
-
-```jsonc
-{
-  "$schema": "https://opencode.ai/config.json",
-  "mcp": {
-    "servers": {
-      "fachwerk": {
-        "type": "local",
-        "command": ["uvx", "fachwerk-mcp", "stdio"]
-      }
-    }
-  }
-}
-```
-
-| You want | Change |
-| --- | --- |
-| Edits but no commands, or read-only | append `"--level", "write"` (or `"read"`) to `command` |
-| A fixed project, whatever folder you start in | append `"--root", "/home/you/projects/app"` to `command` |
-| The shared server (`fachwerk-mcp serve`) | use `{"type": "remote", "url": "http://127.0.0.1:8808/mcp", "oauth": false, "headers": {"Authorization": "Bearer <token>"}}` instead of the `local` entry |
-| To switch it off for a while | add `"disabled": true` to the server entry |
-| The server in every project | `opencode mcp add --global`; without `--global` it writes to the project configuration |
-
-OpenCode names the tools `fachwerk_code_*` (server name, underscore, tool name). To make the
-write gate the only way to change files, deny OpenCode's own `edit` and `write` tools in its
-permission settings; the [OpenCode MCP documentation](https://opencode.ai/docs/mcp-servers/)
-has the current rules.
-
-### Claude Code
-
-Run this inside your project; it registers the server for you (user scope, stored in `~/.claude.json`):
-
-```sh
-claude mcp add fachwerk -- uvx fachwerk-mcp stdio
-```
-
-| You want | Command |
-| --- | --- |
-| The server only for this project, shared with your team through `.mcp.json` | `claude mcp add --scope project fachwerk -- uvx fachwerk-mcp stdio` |
-| Edits but no commands | `claude mcp add fachwerk -- uvx fachwerk-mcp stdio --level write` |
-| Read-only | `claude mcp add fachwerk -- uvx fachwerk-mcp stdio --level read` |
-| A fixed project, whatever folder you start in | `claude mcp add fachwerk -- uvx fachwerk-mcp stdio --root ~/projects/app` |
-| The shared server (`fachwerk-mcp serve`) | `claude mcp add --transport http fachwerk http://127.0.0.1:8808/mcp --header "Authorization: Bearer <token>"` |
-
-Check with `claude mcp list`, or `/mcp` inside Claude Code. The tools show up as
-`mcp__fachwerk__code_*`. Claude Code keeps its own `Edit` and `Write` tools next to them; to make
-the write gate the only way to change files, deny those two in your permission settings
-(`"permissions": {"deny": ["Edit", "Write"]}` in `.claude/settings.json`), so every edit has to
-pass the checks. Run `/mcp` to reconnect after you update `fachwerk-mcp`.
+Rows where fewer than three of the tools differ (languages, language server, undo, sandbox) are left out.
 
 ## Learn more
 
 [Quick start in detail](https://github.com/manfred-kaiser/fachwerk-mcp/blob/main/docs/quickstart.md) ·
 [The write gate](https://github.com/manfred-kaiser/fachwerk-mcp/blob/main/docs/write-gate.md) ·
 [How the gate checks](https://github.com/manfred-kaiser/fachwerk-mcp/blob/main/docs/gate.md) ·
+[Security checks of a write](https://github.com/manfred-kaiser/fachwerk-mcp/blob/main/docs/security-checks.md) ·
+[ty setup](https://github.com/manfred-kaiser/fachwerk-mcp/blob/main/docs/ty-setup.md) ·
+[Why ruff and ty](https://github.com/manfred-kaiser/fachwerk-mcp/blob/main/docs/why-ruff-and-ty.md) ·
 [Made for Python](https://github.com/manfred-kaiser/fachwerk-mcp/blob/main/docs/python.md) ·
 [Tools and access levels](https://github.com/manfred-kaiser/fachwerk-mcp/blob/main/docs/tools.md) ·
 [Projects, caches, language servers](https://github.com/manfred-kaiser/fachwerk-mcp/blob/main/docs/projects.md) ·

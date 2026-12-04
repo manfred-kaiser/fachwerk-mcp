@@ -16,8 +16,8 @@ Security fixes go into the latest release only. There are no maintenance branche
 ## Scope
 
 An MCP server gives an agent (and whoever steers it) access to files and, at higher
-levels, to commands. In scope: reading or writing outside the allowed project roots
-(links, `..`, secret files, `.git`), a command running outside the sandbox or with
+levels, to test runs. In scope: reading or writing outside the allowed project roots
+(links, `..`, secret files, `.git`), a test run outside the sandbox or with
 network access, a token or other secret leaking into a result, a log or a file, a web
 page reaching the HTTP endpoint (DNS rebinding, missing Origin or Host checks), a token
 used beyond its scope or after revocation or expiry, unbounded memory, time or output

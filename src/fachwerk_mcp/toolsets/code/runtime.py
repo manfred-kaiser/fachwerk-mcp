@@ -24,7 +24,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from fachwerk_mcp.auth import current_principal
 from fachwerk_mcp.calls import log, toolbase
 from fachwerk_mcp.calls.monitor import MONITOR
-from fachwerk_mcp.code import profiles, project_settings, workers
+from fachwerk_mcp.code import profiles, project_settings, timing
 from fachwerk_mcp.code.abort import CallCancelledError, call_scope
 from fachwerk_mcp.code.env import project_environment
 from fachwerk_mcp.code.gate import CodeGate
@@ -35,10 +35,17 @@ from fachwerk_mcp.code.toolbox import ToolError as ToolboxError
 from fachwerk_mcp.code.toolbox.constants import LSP_TOOLS, WRITE_TOOLS
 from fachwerk_mcp.code.toolbox.helpers import clip
 from fachwerk_mcp.code.toolbox.running import SandboxSetup
+from fachwerk_mcp.code.ty_advice import TyAdvice
+from fachwerk_mcp.code.ty_guide import (
+    blocked_state,
+    first_message,
+    short_message,
+)
+from fachwerk_mcp.code.ty_setup import TyCache
 from fachwerk_mcp.concurrency import run_cancellable
 from fachwerk_mcp.lsp import config as lsp_config
-from fachwerk_mcp.lsp.hub import LspHub
-from fachwerk_mcp.projectconfig import effective, store
+from fachwerk_mcp.lsp.hub import ROLE_TYPES, LspHub
+from fachwerk_mcp.projectconfig import effective, store, tool_versions
 from fachwerk_mcp.projects.paths import DEFAULT_PROTECTED
 from fachwerk_mcp.projects.registry import ProjectError
 from fachwerk_mcp.sandbox import config as sandbox_config
@@ -51,8 +58,8 @@ if TYPE_CHECKING:
     from fachwerk_mcp.auth import Principal
     from fachwerk_mcp.calls.monitor import Monitor
     from fachwerk_mcp.code.abort import CallState
+    from fachwerk_mcp.code.ty_setup import TySetup
     from fachwerk_mcp.projects.registry import Project
-    from fachwerk_mcp.sandbox import access as sandbox_access
     from fachwerk_mcp.state import AppState
 
 logger = logging.getLogger(__name__)
@@ -75,6 +82,12 @@ ASSUMING: Final = {
     "check_changed": ("python", "source_roots"),
     "run_tests": ("python", "test_runner"),
 }
+#: the tools that show the state of the tool versions themselves: they do not carry the once-per-session warning
+SHOWS_VERSIONS: Final = frozenset({"server_info"})
+#: the tools that work without ty: the ones that tell what is missing and the ones that set up the interpreter (`fachwerk_info` is not run per project at all)
+WITHOUT_TY: Final = frozenset(
+    {"server_info", "setup_status", "config_get", "config_status", "config_propose"}
+)
 
 
 class CallFailedError(Exception):
@@ -109,7 +122,7 @@ class Caller:
             )
         )
 
-    def permit(self, short: str, level: str, *, memory: bool = False) -> None:
+    def permit(self, short: str, level: str, *, proposal: bool = False) -> None:
         """Refuse (`CallFailedError`) a tool that the profile or the settings of the project switch off; the level of the caller was checked before."""
         rights = self.rights
         if short in rights.excluded:
@@ -117,14 +130,14 @@ class Caller:
             raise CallFailedError(REFUSED, msg)
         allowed = {
             "read": True,
-            "write": rights.memory_write if memory else rights.write,
+            "write": rights.propose if proposal else rights.write,
             "run": rights.run,
         }[level]
         if not allowed:
             what = (
-                "writing notes"
-                if memory
-                else "changing code" if level == "write" else "running commands"
+                "proposing settings"
+                if proposal
+                else "changing code" if level == "write" else "running tests"
             )
             notes = " ".join(rights.notes)
             msg = f"The tool {short} is not available: the profile and settings of this project ({rights.name}) do not allow {what}. {notes}".rstrip()
@@ -137,15 +150,20 @@ class Work:
 
     state: CallState | None = None
     changed: bool | None = None
+    #: the seconds per step of the call (see `fachwerk_mcp.code.timing`)
+    timings: timing.Timings | None = None
 
 
 def normalize_arguments(short: str, arguments: dict[str, object]) -> dict[str, object]:
     """Return the arguments the toolbox expects: `apply_changes` takes the names of its tools without the prefix `code_` (a model often writes it)."""
     raw = arguments.get("changes")
-    if short != "apply_changes" or not isinstance(raw, str):
+    if short != "apply_changes" or raw is None:
         return arguments
+    if not isinstance(raw, str):
+        arguments = {**arguments, "changes": json.dumps(raw, default=str)}
+        raw = arguments["changes"]
     try:
-        data = json.loads(raw)
+        data = json.loads(str(raw))
     except ValueError:
         return arguments
     if not isinstance(data, list):
@@ -175,10 +193,15 @@ class CodeRuntime:
         """Take the state of the server; `hub` is the language-server hub (default: the servers of the configuration, under the budget of the settings)."""
         self.state = state
         settings = state.settings
+        #: the ty of each project (`fachwerk_mcp.code.ty_setup`), looked at again when one of its files changes
+        self.ty_cache = TyCache()
+        #: per (project, caller): the blocked state whose full message was given in this session (memory only)
+        self.blocked_seen: dict[tuple[Path, str], tuple[str, ...]] = {}
         self.hub = hub or LspHub(
             lsp_config.load(state.dirs.config_file),
             max_servers=settings.max_language_servers,
             idle_seconds=settings.language_server_idle_seconds,
+            server_for=self._project_server,
         )
         self.monitor = MONITOR if monitor is None else monitor
         self.call_seconds = CALL_SECONDS if call_seconds is None else call_seconds
@@ -187,8 +210,28 @@ class CodeRuntime:
         self.prints: dict[tuple[Path, str], str] = {}
         #: the tools the server offers and the level each needs (filled by the registration)
         self.tools: dict[str, str] = {}
-        state.on_close.append(workers.close_shared)
+        #: the warning about a changed version of the checking tool, once per session for each project and caller
+        self.versions = tool_versions.SessionWarnings(state.dirs)
         state.on_close.append(self.hub.close)
+
+    # -- ty, the requirement ------------------------------------------------------
+
+    def ty_setup(self, root: Path) -> TySetup:
+        """Return what the project has of the requirement (ty program, configuration, environment, rules)."""
+        dirs = self.state.dirs
+        env = project_environment(
+            root, global_file=dirs.config_file, project_file=dirs.project_config(root)
+        )
+        return self.ty_cache.get(root, env)
+
+    def _project_server(self, root: Path, role: str) -> lsp_config.LspConfig | None:
+        """Return the type server of a project: the ty set up there (the hub asks for it before it uses the configured one)."""
+        if role != ROLE_TYPES:
+            return None
+        setup = self.ty_setup(root)
+        if not setup.program:
+            return None
+        return lsp_config.project_server(setup.program, setup.version)
 
     # -- who and what ------------------------------------------------------------
 
@@ -223,12 +266,14 @@ class CodeRuntime:
         """Return the toolbox of (project, caller): built on the first call, set to the rights of this call, in sync with the disk."""
         key = (caller.project.root, caller.principal.name)
         found = self.boxes.get(key)
-        if found is not None and self.prints.get(key) != caller.fingerprint:
+        stamp = caller.fingerprint + repr(self.ty_setup(caller.project.root))
+        if found is not None and self.prints.get(key) != stamp:
             found = None  # a setting changed (a confirmed proposal, a hand edit): build again from the new settings
         if found is None:
-            found = self._build(caller)
+            with timing.step("toolbox build"):
+                found = self._build(caller)
             self.boxes[key] = found
-            self.prints[key] = caller.fingerprint
+            self.prints[key] = stamp
         found.test_override = caller.applied.test_command
         found.can_write = caller.rights.write
         found.line_tools = self.state.settings.line_tools and caller.rights.write
@@ -259,13 +304,14 @@ class CodeRuntime:
             root, global_file=config_file, project_file=project_file
         ).python
         hub = self.hub if caller.applied.language_server else None
+        setup = self.ty_setup(root)
+        ty = (
+            TyAdvice(hub, setup, root)
+            if hub is not None and setup.ready and not hub.problem(ROLE_TYPES, root)
+            else None
+        )
         gate = CodeGate.from_config(
-            root,
-            python,
-            config_file,
-            lsp=hub,
-            overrides=caller.settings.code_gate,
-            cache_dir=caller.project.cache_dir,
+            root, config_file, overrides=caller.settings.code_gate, ty=ty
         )
         box = Toolbox(files, index, gate, python=python, lsp=hub)
         box.sandbox = SandboxSetup(
@@ -291,6 +337,7 @@ class CodeRuntime:
         queued = time.monotonic()
         kind, message, text = ERROR, "", ""
         waited = seconds_run = 0.0
+        record = Work()
         with anyio.move_on_after(LOCK_SECONDS) as scope:
             await project.lock.acquire()
         if scope.cancelled_caught:
@@ -299,8 +346,7 @@ class CodeRuntime:
                 name,
                 project.root,
                 arguments,
-                "busy",
-                msg,
+                ("busy", msg),
                 0,
                 (time.monotonic() - queued, 0.0),
             )
@@ -309,7 +355,7 @@ class CodeRuntime:
         ident = self.monitor.begin(name, project.name)
         started = time.monotonic()
         try:
-            text = await self._in_thread(name, work)
+            text = await self._in_thread(name, work, record)
             kind = "ok"
             return clip(text, toolbase.max_chars())
         except CallFailedError as failure:
@@ -326,10 +372,10 @@ class CodeRuntime:
                 name,
                 project.root,
                 arguments,
-                kind,
-                message,
+                (kind, message),
                 len(text),
                 (waited, seconds_run),
+                record.timings,
             )
 
     def _finish(
@@ -337,12 +383,13 @@ class CodeRuntime:
         name: str,
         root: Path | str,
         arguments: Mapping[str, object],
-        kind: str,
-        message: str,
+        ending: tuple[str, str],
         result_chars: int,
         times: tuple[float, float],
+        timings: timing.Timings | None = None,
     ) -> None:
-        """Write the call log line of a call (sizes and a reason code, never contents); `times` is (seconds waited, seconds run)."""
+        """Write the call log line of a call (sizes and a reason code, never contents); `ending` is (how it ended, message), `times` (seconds waited, seconds run), `timings` the steps of the call."""
+        kind, message = ending
         waited, seconds = times
         log.record(
             name,
@@ -354,20 +401,21 @@ class CodeRuntime:
                 args_chars=sum(len(str(value)) for value in arguments.values()),
                 result_chars=result_chars,
                 args_key=log.args_digest(arguments),
+                steps=timings.logged(seconds) if timings is not None else None,
             ),
             state_dir=self.state.dirs.state,
             root=root,
         )
 
     async def _in_thread(
-        self, name: str, work: Callable[[threading.Event, Work], str]
+        self, name: str, work: Callable[[threading.Event, Work], str], record: Work
     ) -> str:
         """Run the work in a worker thread under the call scope and the time limit; map what it raises to `CallFailedError`."""
-        record = Work()
 
         def job(cancel: threading.Event) -> str:
-            with call_scope(cancel, name) as state:
+            with call_scope(cancel, name) as state, timing.scope() as timings:
                 record.state = state
+                record.timings = timings
                 return work(cancel, record)
 
         with anyio.move_on_after(self.call_seconds) as scope:
@@ -398,7 +446,7 @@ class CodeRuntime:
         state = record.state
         short = toolbase.scrub(str(error))[:MESSAGE_LIMIT]
         if state is not None and state.committing:
-            msg = f"The tool failed after it had written ({type(error).__name__}); the change is already on the disk. Check with code_git_diff, take it back with code_undo_changes."
+            msg = f"The tool failed after it had written ({type(error).__name__}); the change is already on the disk. Check with code_check_changed, take it back with code_undo_changes."
         else:
             msg = f"The tool failed unexpectedly ({type(error).__name__}: {short}). The details are in the log of the server."
         return CallFailedError(ERROR, msg)
@@ -413,7 +461,7 @@ class CodeRuntime:
         arguments: Mapping[str, object],
         make_work: Callable[[Caller], Callable[[threading.Event, Work], str]],
         *,
-        memory: bool = False,
+        proposal: bool = False,
     ) -> str:
         """Run the tool `name` for a project: find the caller, check what the settings of the project allow, then run `make_work(caller)` as one call (see `execute`)."""
         try:
@@ -422,11 +470,52 @@ class CodeRuntime:
             self._log_refusal(name, str(error), project=None)
             raise
         try:
-            caller.permit(name.removeprefix("code_"), level, memory=memory)
+            caller.permit(name.removeprefix("code_"), level, proposal=proposal)
         except CallFailedError as failure:
             self._log_refusal(name, failure.message, project=caller.project)
             raise ToolError(failure.message) from None
-        return await self.execute(name, caller, arguments, make_work(caller))
+        manual_setup = (
+            name == "fachwerk_info"
+            and str(arguments.get("topic", "")).strip().lower() == "setup"
+        )
+        if name not in WITHOUT_TY and not manual_setup:
+            setup = self.ty_setup(caller.project.root)
+            key = (caller.project.root, caller.principal.name)
+            if setup.ready:
+                self.blocked_seen.pop(key, None)
+            else:
+                state = blocked_state(setup)
+                full = self.blocked_seen.get(key) != state
+                self.blocked_seen[key] = state
+                text = first_message(setup) if full else short_message(setup)
+                self._log_refusal(name, "ty is not set up", project=caller.project)
+                raise ToolError(text)
+        work = make_work(caller)
+        if name not in SHOWS_VERSIONS:
+            work = self._with_version_warning(caller, work)
+        return await self.execute(name, caller, arguments, work)
+
+    def _with_version_warning(
+        self, caller: Caller, work: Callable[[threading.Event, Work], str]
+    ) -> Callable[[threading.Event, Work], str]:
+        """Return the work with the warning about changed tool versions in front of its answer (also of a refusal), when this session has not shown it yet."""
+        root, who = caller.project.root, caller.principal.name
+
+        def warned(cancel: threading.Event, record: Work) -> str:
+            note = self.versions.pending(root, who)
+            if not note:
+                return work(cancel, record)
+            try:
+                text = work(cancel, record)
+            except CallFailedError as failure:
+                self.versions.shown(root, who)
+                raise CallFailedError(
+                    failure.kind, f"{note}\n\n{failure.message}"
+                ) from None
+            self.versions.shown(root, who)
+            return f"{note}\n\n{text}"
+
+        return warned
 
     async def call_tool(
         self,
@@ -434,27 +523,19 @@ class CodeRuntime:
         level: str,
         project: str,
         arguments: dict[str, object],
-        ask: Callable[[sandbox_access.Outside, str], str | None] | None = None,
     ) -> str:
-        """Run the tool `short` of the toolbox for a project and return its text.
-
-        `ask` answers the question about a path outside the sandbox (the user's answer, fetched before the call; `None`: nothing outside is shown).
-        """
+        """Run the tool `short` of the toolbox for a project and return its text."""
         wanted = normalize_arguments(short, arguments)
 
         def make_work(caller: Caller) -> Callable[[threading.Event, Work], str]:
             def work(_cancel: threading.Event, record: Work) -> str:
                 box = self.box(caller)
-                if ask is not None and box.sandbox is not None:
-                    box.sandbox.ask = ask
                 version = box.version
                 try:
                     text = str(getattr(box, short)(**wanted))
                     record.changed = bool(box.changes) or box.version != version
                 finally:
                     box.changes.clear()
-                    if box.sandbox is not None:
-                        box.sandbox.ask = None
                 if (
                     short in WRITE_TOOLS
                     and not record.changed
@@ -495,8 +576,7 @@ class CodeRuntime:
                 name,
                 "-",
                 arguments,
-                kind,
-                "",
+                (kind, ""),
                 len(text),
                 (0.0, time.monotonic() - started),
             )

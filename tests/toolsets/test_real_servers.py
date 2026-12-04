@@ -13,8 +13,12 @@ import pytest
 from mcp.client import Client
 
 from fachwerk_mcp.lsp import config as lsp_config
-from tests.lsp.support import real_hub
-from tests.toolsets.support import call, make_server, replace_net
+from tests.lsp.support import real_hub, ty_program
+from tests.toolsets.support import (
+    call,
+    make_server,
+    write_type_error_and_diagnose,
+)
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -22,7 +26,7 @@ if TYPE_CHECKING:
     from fachwerk_mcp.storage.dirs import Dirs
 
 pytestmark = pytest.mark.skipif(
-    lsp_config.bundled("ty") is None or lsp_config.bundled("ruff") is None,
+    ty_program() is None or lsp_config.bundled("ruff") is None,
     reason="ty and ruff are not installed next to the interpreter or on PATH",
 )
 TYPE_ERROR_NET = 'def net(gross: int, rate: int = 20) -> int:\n    """Return the net price."""\n    return "a"\n'
@@ -37,15 +41,7 @@ async def test_real_servers_start_on_demand_and_find_a_type_error(
         _, text = await call(client, "server_info")
         assert "Language server for types (ty " in text
         assert "ready, starts at the first use" in text
-        failed, text = await replace_net(client, TYPE_ERROR_NET)
-        assert not failed, text
-        assert "types: 1 open (ty)" in text
-        assert "invalid-explicit-return" in text
-        failed, text = await call(
-            client, "code_lsp_diagnostics", path="shop/pricing.py"
-        )
-        assert not failed
-        assert "1 error" in text
+        text = await write_type_error_and_diagnose(client, TYPE_ERROR_NET)
         assert "net (lines 4-6)" in text
         _, text = await call(client, "server_info")
         assert "Language server for types (ty " in text
@@ -65,5 +61,4 @@ async def test_the_real_servers_report_a_clean_file_clean(
         assert "no errors or warnings" in text
         failed, text = await call(client, "code_check", path="shop/pricing.py")
         assert not failed
-        assert "types: 0 open" in text
-        assert "lint: 0 open" in text
+        assert "universal lint: 0 new findings" in text

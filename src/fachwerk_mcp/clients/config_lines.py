@@ -3,8 +3,8 @@
 
 Two ways to connect:
 
-* **stdio**: the client starts `uvx fachwerk-mcp stdio` itself (`stdio_config`). The default level `run` needs no flag; `--level <x>` is added only when
-  it differs.
+* **stdio**: the client starts `uvx fachwerk-mcp stdio` itself (`stdio_config`); without `uvx` on the PATH the entry uses the absolute path of the
+  `fachwerk-mcp` script of this installation instead (`launcher`). The default level `run` needs no flag; `--level <x>` is added only when it differs.
 * **HTTP**: a running `fachwerk-mcp serve` (`http_config`); the client sends a bearer token. The functions take the token as an argument and write a
   placeholder when none is given, so a token never ends up in a file by accident.
 
@@ -15,6 +15,9 @@ from __future__ import annotations
 
 import json
 import shlex
+import shutil
+import sys
+from pathlib import Path
 from typing import Final
 
 SERVER_KEY: Final = "fachwerk"
@@ -50,9 +53,26 @@ def _literal(value: object) -> str:
     return json.dumps(value)
 
 
+def launcher() -> list[str]:
+    """Return the words that start the server: `uvx fachwerk-mcp` when `uvx` is on the PATH, else the absolute path of the `fachwerk-mcp` script of this installation (the one next to the running interpreter, else the first on the PATH)."""
+    if shutil.which(PROGRAM):
+        return [PROGRAM, PACKAGE]
+    own = Path(sys.executable).parent / PACKAGE
+    found = shutil.which(PACKAGE)
+    if own.is_file() or not found:
+        return [str(own)]
+    return [str(Path(found).absolute())]
+
+
+def launcher_note() -> str:
+    """Return the line that says why the entry does not use `uvx` (empty when it does)."""
+    command = launcher()
+    return "" if command[0] == PROGRAM else f"{PROGRAM} not found, using {command[0]}"
+
+
 def stdio_command(level: str = DEFAULT_LEVEL) -> list[str]:
     """Return the command a client runs to start the server over stdio."""
-    command = [PROGRAM, PACKAGE, "stdio"]
+    command = [*launcher(), "stdio"]
     if level != DEFAULT_LEVEL:
         command += ["--level", level]
     return command

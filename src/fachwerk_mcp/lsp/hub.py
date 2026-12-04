@@ -43,7 +43,8 @@ Key = tuple[Path, str]
 class LspHub:
     """Hands out the clients of the projects and keeps them within the budget."""
 
-    def __init__(
+    def __init__(  # noqa: PLR0913  # pylint: disable=too-many-arguments
+        # the limits and hooks of the hub are all keyword options
         self,
         configs: Mapping[str, lsp_config.LspConfig] | None = None,
         *,
@@ -52,12 +53,14 @@ class LspHub:
         tick_seconds: float = DEFAULT_TICK_SECONDS,
         limits: Limits | None = None,
         python_for: Callable[[Path], str] | None = None,
+        server_for: Callable[[Path, str], lsp_config.LspConfig | None] | None = None,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         """Take the configured servers (default: the ones of the package, see `fachwerk_mcp.lsp.config.load`) and the limits.
 
         `idle_seconds` applies to the servers of the package; a table of the user configuration that sets `idle_stop_seconds` keeps its own value.
         `python_for(root)` names the interpreter of a project (default: `fachwerk_mcp.lsp.interpreter.resolve`, which also looks at the main worktree).
+        `server_for(root, role)` names the server of a role for a project when it differs from the configured one (the ty of the project); None: the configured one.
         """
         self.configs = dict(lsp_config.load() if configs is None else configs)
         self.max_servers = max_servers
@@ -65,6 +68,7 @@ class LspHub:
         self.tick_seconds = tick_seconds
         self.limits = limits or Limits()
         self.python_for = python_for or self._resolve_python
+        self.server_for = server_for
         self.clock = clock
         self._clients: dict[Key, LspClient] = {}
         self._lock = threading.RLock()
@@ -72,6 +76,7 @@ class LspHub:
         self._stop_timer = threading.Event()
         self._timer: threading.Thread | None = None
         self._closed = False
+        self._told: set[Key] = set()
         self.hooks = Hooks(self._admit, self._released)
 
     # -- configuration ---------------------------------------------------------------
@@ -81,13 +86,23 @@ class LspHub:
         """Return the interpreter of a project (its environment, else the one of the main worktree)."""
         return interpreter.resolve(root).python
 
-    def configured(self, role: str) -> bool:
-        """Tell whether there is a server for a role."""
-        return lsp_config.for_role(self.configs, role) is not None
+    def server(
+        self, role: str, root: Path | None = None
+    ) -> lsp_config.LspConfig | None:
+        """Return the server of a role (for a project: the one the project names, else the configured one), None when there is none."""
+        if root is not None and self.server_for is not None:
+            named = self.server_for(Path(root).resolve(), role)
+            if named is not None:
+                return named
+        return lsp_config.for_role(self.configs, role)
 
-    def problem(self, role: str) -> str:
+    def configured(self, role: str, root: Path | None = None) -> bool:
+        """Tell whether there is a server for a role."""
+        return self.server(role, root) is not None
+
+    def problem(self, role: str, root: Path | None = None) -> str:
         """Return why the server of a role cannot be used (empty when it can): not set up, program not found."""
-        server = lsp_config.for_role(self.configs, role)
+        server = self.server(role, root)
         if server is None:
             return (
                 f"no language server for the role `{role}`: {lsp_config.setup_hint()}"
@@ -111,10 +126,10 @@ class LspHub:
 
         The same object comes back for the same (folder, role); the interpreter is looked up again each time, so a new virtual environment is noticed.
         """
-        reason = self.problem(role)
+        reason = self.problem(role, root)
         if reason:
             raise LspUnavailableError(reason)
-        server = lsp_config.for_role(self.configs, role)
+        server = self.server(role, root)
         if server is None:  # pragma: no cover - `problem` has checked
             msg = f"no language server for the role `{role}`"
             raise LspUnavailableError(msg)
@@ -143,6 +158,20 @@ class LspHub:
                 self._ensure_timer()
             found.python = python
             return found
+
+    def tell_once(self, root: Path, role: str = ROLE_TYPES) -> bool:
+        """Return True the first time it is called for a project and role (until `told_over`): the caller says the whole message then and a short one afterwards."""
+        key = (Path(root).resolve(), role)
+        with self._lock:
+            if key in self._told:
+                return False
+            self._told.add(key)
+            return True
+
+    def told_over(self, root: Path, role: str = ROLE_TYPES) -> None:
+        """Forget that a message was told, because the server works again: the next failure gets the whole message."""
+        with self._lock:
+            self._told.discard((Path(root).resolve(), role))
 
     def operations(self, root: Path, role: str = ROLE_TYPES) -> Operations:
         """Return the operations on the server of a project and a role."""

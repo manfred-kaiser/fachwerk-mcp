@@ -35,7 +35,7 @@ def level_rank(level: str) -> int:
 
 @dataclass(frozen=True)
 class Settings:
-    """Everything configurable. The defaults need no setup: edits go through the write gate, tests and commands run in a sandbox."""
+    """Everything configurable. The defaults need no setup: edits go through the write gate, tests run in a sandbox."""
 
     roots: tuple[Path, ...] = ()
     level: str = "run"

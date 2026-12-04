@@ -1,8 +1,8 @@
 # Copyright 2026 The Fachwerk authors. Released under the MIT license.
-"""The Python environment of a project: the interpreter that mypy and the language server use to find the packages of the project.
+"""The Python environment of a project: the interpreter that the language server uses to find the packages of the project.
 
 The environment is found by files and folders only. No command of the project is run (not `poetry`, not `pipenv`, not `conda`): a project must not be able to start
-a program just by being opened. The order is: the setting of the project, `FACHWERK_MCP_PYTHON`, a virtual environment in the project (`.venv`, `venv`, `env`,
+a program just by being opened. The order is: the setting of the project, `FACHWERK_MCP_PYTHON`, the activated virtual environment (`VIRTUAL_ENV`, unless it is the one of the server itself), a virtual environment in the project (`.venv`, `venv`, `env`,
 `.conda`, also in the two folders above), then the places where poetry, pipenv, conda and pyenv keep their environments for the project, last the `python3` of
 the search path.
 """
@@ -15,6 +15,7 @@ import hashlib
 import os
 import re
 import shutil
+import sys
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
@@ -36,6 +37,7 @@ NAME_QUOTE = re.compile(r"[ $`!*@\"\\\r\n\t]")
 KIND_NAMES = {
     "setting": "setting of the project",
     "forced": "FACHWERK_MCP_PYTHON",
+    "activated": "activated virtual environment (VIRTUAL_ENV)",
     "given": "given when the server started",
     "venv": "virtual environment in the project",
     "uv": "uv (environment in the project)",
@@ -236,6 +238,30 @@ def _pyenv(root: Path, environ: Mapping[str, str], home: Path) -> str:
     return interpreter_in(newest) if newest else ""
 
 
+def _activated(environ: Mapping[str, str], notes: list[str]) -> str:
+    """Return the interpreter of the activated virtual environment (`VIRTUAL_ENV`), or an empty string.
+
+    The environment of the server itself does not count: a server started from its own virtual environment says nothing about the project.
+    """
+    value = environ.get("VIRTUAL_ENV", "")
+    if not value:
+        return ""
+    try:
+        folder = Path(value).resolve()
+        own = folder == Path(sys.prefix).resolve()
+    except (OSError, RuntimeError, ValueError):
+        own = False
+        folder = Path(value)
+    if own:
+        return ""
+    found = interpreter_in(Path(value))
+    if not found:
+        notes.append(
+            f"VIRTUAL_ENV names no environment with an interpreter ({value}), ignored."
+        )
+    return found
+
+
 def find_environment(
     root: Path,
     *,
@@ -255,6 +281,9 @@ def find_environment(
             return PythonEnv(value, kind)
         if value:
             notes.append(f"{KIND_NAMES[kind]} names no file ({value}), ignored.")
+    found = _activated(env, notes)
+    if found:
+        return PythonEnv(found, "activated", tuple(notes))
     found, kind = _in_project(root)
     if found:
         return PythonEnv(found, kind, tuple(notes))

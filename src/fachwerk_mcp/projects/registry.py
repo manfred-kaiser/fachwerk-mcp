@@ -107,5 +107,10 @@ class ProjectRegistry:
             git.common_dir(root) == shared for root in allowed
         ):
             return candidate
-        msg = f"{candidate} is not an allowed project"
+        roots = ", ".join(str(root) for root in allowed) or "none"
+        msg = (
+            f"{candidate} is not an allowed project. allowed projects: {roots}. "
+            "Start the server with --root <path> (repeatable) to allow another project, "
+            "or start your client in the project folder."
+        )
         raise ProjectError(msg)

@@ -7,7 +7,7 @@ test doubles that follow the real ones (they write through the gate of the proje
 
 # ruff: noqa: ARG002, FBT001, FBT002
 # The doubles repeat the signatures of the real methods; their bodies use not every argument.
-# pylint: disable=abstract-method,unused-argument  # the stubs of ToolboxSurface that no tool of these mixins calls stay unimplemented
+# pylint: disable=abstract-method,unused-argument,duplicate-code  # the two doubles repeat the same few methods; the stubs of ToolboxSurface that no tool of these mixins calls stay unimplemented
 
 from __future__ import annotations
 
@@ -21,7 +21,6 @@ from typing import TYPE_CHECKING
 import pytest
 
 from fachwerk_mcp.code.index import Index
-from fachwerk_mcp.code.toolbox.constants import MAX_HISTORY
 from fachwerk_mcp.code.toolbox.deleting import Deleting
 from fachwerk_mcp.code.toolbox.files import FileAccess
 from fachwerk_mcp.code.toolbox.git_tools import GitTools
@@ -136,8 +135,7 @@ class Harness(GitTools, Deleting, Moving, Running):
         after = verdict.text
         self.files.write(rel, after)
         self.version += 1
-        self.history.append([(rel, before or None, after)])
-        del self.history[:-MAX_HISTORY]
+        self._push_history([(rel, before or None, after)])
         self.changes.append(Change(rel, before or None, after, verdict.summary))
         if rel.endswith(".py"):
             self.index.refresh(rel)
@@ -223,6 +221,7 @@ class Harness(GitTools, Deleting, Moving, Running):
     def _target_places(
         self,
         target: RefTarget,
+        seconds: float | None = None,
     ) -> tuple[list[Place], bool, dict[str, str]]:
         """Return every place of a definition, whether its name is defined once in the project, and the texts that were read."""
         return target_places(self.files, self.index, target, self._family(target))
@@ -237,7 +236,7 @@ def build(root: Path, extra: dict[str, str] | None = None) -> Harness:
         FileAccess(root),
         index,
         python=sys.executable,
-        overrides={"steps": ["ast_check"]},
+        overrides={"profile": "recommended", "steps": ["ast_check"]},
     )
 
 

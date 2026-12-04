@@ -220,6 +220,8 @@ class Answer[T]:
     value: T
     unavailable: str = ""
     degraded: bool = field(default=False, compare=False)
+    #: the state of the server when it could not answer (`Cause` of `fachwerk_mcp.lsp.client`: timeout, crashed, switched off, not available); empty when it answered
+    cause: str = field(default="", compare=False)
 
     @property
     def ok(self) -> bool:

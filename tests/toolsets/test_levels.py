@@ -18,14 +18,13 @@ if TYPE_CHECKING:
 
 EXTRAS = {
     "read": {
-        "memory_list",
-        "memory_read",
         "server_info",
+        "setup_status",
         "fachwerk_info",
         "config_get",
         "config_status",
     },
-    "write": {"memory_write", "memory_edit", "memory_delete", "config_propose"},
+    "write": {"config_propose"},
 }
 
 
@@ -42,7 +41,7 @@ async def test_level_run_lists_every_tool(dirs: Dirs, shop: Path) -> None:
     async with Client(make_server(dirs, shop, level="run")) as client:
         listed = await names(client)
     assert set(listed) == expected("run")
-    assert {"code_run_tests", "code_run_command", "code_replace_symbol"} <= set(listed)
+    assert {"code_run_tests", "code_replace_symbol"} <= set(listed)
 
 
 @pytest.mark.anyio
@@ -52,13 +51,11 @@ async def test_level_write_has_no_run_tools_and_refuses_a_direct_call(
 ) -> None:
     async with Client(make_server(dirs, shop, level="write")) as client:
         listed = await names(client)
-        failed, text = await call(client, "code_run_command", command="true")
-        tests_failed, _ = await call(client, "code_run_tests")
+        failed, text = await call(client, "code_run_tests")
     assert set(listed) == expected("write")
     assert "code_run_tests" not in listed
     assert failed
     assert "needs level run" in text
-    assert tests_failed
 
 
 @pytest.mark.anyio
@@ -76,11 +73,9 @@ async def test_level_read_lists_only_read_tools_and_refuses_writes(
             symbol="net",
             new_source="def net() -> int:\n    return 1\n",
         )
-        note_failed, _ = await call(client, "memory_write", name="x", text="y")
     assert set(listed) == expected("read")
     assert failed
     assert "needs level write" in text
-    assert note_failed
     assert (shop / "shop" / "pricing.py").read_text() == before
 
 

@@ -10,6 +10,7 @@ and return values; the toolbox classes and `FileAccess` build on them.
 from __future__ import annotations
 
 import ast
+import configparser
 import contextlib
 import difflib
 import errno
@@ -24,7 +25,7 @@ import tomllib
 from typing import TYPE_CHECKING, Any
 
 from fachwerk_mcp.code.import_edits import parse_with_lines
-from fachwerk_mcp.code.pyast import child_bodies, head_dump, line_opcodes
+from fachwerk_mcp.code.pyast import child_bodies, head_dump
 from fachwerk_mcp.code.toolbox.constants import (
     BATCH_TOOLS,
     MAX_BATCH_CHARS,
@@ -32,6 +33,7 @@ from fachwerk_mcp.code.toolbox.constants import (
     MAX_LIMIT,
     MAX_OUTPUT,
     NOTHING_WRITTEN_TEXT,
+    READ_LINES,
 )
 
 if TYPE_CHECKING:
@@ -40,6 +42,13 @@ if TYPE_CHECKING:
 
 class ToolError(ValueError):
     """A tool cannot do what was asked: the text goes to the model as the answer (never a crash of the call)."""
+
+
+def read_window(total: int, offset: int, limit: int) -> tuple[int, int]:
+    """Return the first line (from 1) and the number of lines of a read: a negative `offset` counts from the end (-50: the last 50 lines); no `limit` means `READ_LINES`."""
+    if offset < 0:
+        return max(total + offset + 1, 1), limit or -offset
+    return max(offset, 1), limit or READ_LINES
 
 
 def output_limit(max_chars: int, default: int = MAX_OUTPUT) -> int:
@@ -110,47 +119,11 @@ def tolerant_matches(text: str, wanted: str) -> list[tuple[int, int]]:
 
 
 def missing_text_hint(text: str, wanted: str) -> str:
-    """Return what to tell the model when the text it wants to replace is not in `text`: the formatter of the gate changes spaces, indentation and line breaks, so a text that differs only in those is named as such; else the most similar lines."""
+    """Return what to tell the model when the text it wants to replace is not in `text`: a text that differs only in those is named as such; else the most similar lines."""
     squash = re.compile(r"\s+")
     if wanted.strip() and squash.sub("", wanted) in squash.sub("", text):
-        return " The text is in the file, but with different spaces, indentation or line breaks (the formatter changes them): read the current version with read_symbol and give it exactly like that."
+        return " The text is in the file, but with different spaces, indentation or line breaks (compare them exactly): read the current version with read_symbol and give it exactly like that."
     return similar_lines(text, wanted)
-
-
-def format_changes(submitted: str, final: str, limit: int = 8) -> str:
-    """Return the lines that the gate changed (formatter, safe fixes) in the text a tool handed in, as `Line N: before -> after`, at most `limit`: the model needs them to give a text exactly as it stands now."""
-    old_lines, new_lines = submitted.splitlines(), final.splitlines()
-    rows = []
-    for tag, i_start, i_end, j_start, j_end in line_opcodes(submitted, final):
-        if tag == "equal":
-            continue
-        if tag == "replace" and i_end - i_start == j_end - j_start:
-            pairs = [
-                (i, j, i + 1, j + 1)
-                for i, j in zip(
-                    range(i_start, i_end),
-                    range(j_start, j_end),
-                    strict=True,
-                )
-            ]
-        else:
-            pairs = [(i_start, j_start, i_end, j_end)]
-        for first_old, first_new, last_old, last_new in pairs:
-            old_part = old_lines[first_old:last_old]
-            new_part = new_lines[first_new:last_new]
-            old = " / ".join(s.strip() for s in old_part)[:90]
-            new = " / ".join(s.strip() for s in new_part)[:90]
-            if old_part and new_part and old == new:
-                continue  # only the indentation differs: the tools indent themselves
-            if not old_part:
-                what = f"inserted: {new}" if new.strip(" /") else "blank line inserted"
-            elif not new_part:
-                what = f"removed: {old}" if old.strip(" /") else "blank line removed"
-            else:
-                what = f"{old or '(empty)'} -> {new or '(empty)'}"
-            rows.append(f"Line {first_new + 1}: {what}")
-    more = f"\n(+{len(rows) - limit} more changes)" if len(rows) > limit else ""
-    return "\n".join(rows[:limit]) + more
 
 
 def parts_of(symbol: str) -> list[str]:
@@ -172,17 +145,93 @@ def intended_heads(code: str, container: str = "") -> dict[str, str]:
     }
 
 
-def test_command(root: Path) -> str:
-    """Return the command that runs tests in this project (`pytest`, `python manage.py test`), or an empty string when it is not known."""
+#: the command assumed for a project that has a test folder but no pytest setting
+GUESSED_TEST_COMMAND = "python -m pytest"
+TEST_FOLDERS = ("tests", "test")
+
+
+def _has_section(path: Path, section: str) -> bool:
+    """Tell whether an ini style file (`setup.cfg`, `tox.ini`) has the section."""
+    parser = configparser.RawConfigParser(strict=False)
+    try:
+        parser.read_string(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, configparser.Error):
+        return False
+    return parser.has_section(section)
+
+
+def _names_pytest(root: Path) -> bool:
+    """Tell whether the project configures pytest: `[tool.pytest]` or `[tool.pytest.ini_options]` in `pyproject.toml`, `pytest.ini`, `[tool:pytest]` in `setup.cfg` or `[pytest]` in `tox.ini`."""
     tool: dict[str, Any] = {}
     with contextlib.suppress(OSError, ValueError):
         tool = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8")).get(
             "tool",
             {},
         )
-    if "pytest" in tool or (root / "pytest.ini").is_file():
+    return (
+        "pytest" in tool
+        or (root / "pytest.ini").is_file()
+        or _has_section(root / "setup.cfg", "tool:pytest")
+        or _has_section(root / "tox.ini", "pytest")
+    )
+
+
+def test_command_is_guessed(root: Path) -> bool:
+    """Tell whether `test_command` is only a guess: no pytest setting and no `manage.py`, but a test folder."""
+    return (
+        not _names_pytest(root)
+        and not (root / "manage.py").is_file()
+        and any((root / name).is_dir() for name in TEST_FOLDERS)
+    )
+
+
+def test_command(root: Path) -> str:
+    """Return the command that runs tests in this project (`pytest`, `python manage.py test`, or the guess `python -m pytest` for a project with a test folder), or an empty string when it is not known."""
+    if _names_pytest(root):
         return "pytest"
-    return "python manage.py test" if (root / "manage.py").is_file() else ""
+    if (root / "manage.py").is_file():
+        return "python manage.py test"
+    return GUESSED_TEST_COMMAND if test_command_is_guessed(root) else ""
+
+
+#: folders of a project that hold no importable source
+NOT_SOURCE_FOLDERS = frozenset(
+    {
+        "tests",
+        "test",
+        "docs",
+        "doc",
+        "build",
+        "dist",
+        "scripts",
+        "examples",
+        "venv",
+        "env",
+        "node_modules",
+    },
+)
+
+
+def source_packages(root: Path) -> dict[Path, list[str]]:
+    """Return the folders of the project that hold its own packages (`src`, then the project folder), each with the names of the packages in it."""
+    found: dict[Path, list[str]] = {}
+    for folder in (root / "src", root):
+        try:
+            entries = sorted(folder.iterdir())
+        except OSError:
+            continue
+        names = [
+            entry.name
+            for entry in entries
+            if entry.is_dir()
+            and entry.name.isidentifier()
+            and not entry.name.startswith("_")
+            and entry.name not in NOT_SOURCE_FOLDERS
+            and (entry / "__init__.py").is_file()
+        ]
+        if names:
+            found[folder] = names
+    return found
 
 
 def is_pytest(command: str) -> bool:
@@ -359,7 +408,10 @@ def load_changes(raw: object) -> list[object]:
             )
             raise ToolError(msg) from None
     if not isinstance(raw, list) or not 1 <= len(raw) <= MAX_CHANGES:
-        msg = f"changes must be a list of 1 to {MAX_CHANGES} changes. {NOTHING_WRITTEN_TEXT}"
+        msg = (
+            f"changes must be a list of 1 to {MAX_CHANGES} changes, for example "
+            f'[{{"tool": "replace_symbol", "path": "a.py", "symbol": "A.f", "new_source": "..."}}]. {NOTHING_WRITTEN_TEXT}'
+        )
         raise ToolError(msg)
     return raw
 

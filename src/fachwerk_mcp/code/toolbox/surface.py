@@ -18,14 +18,12 @@ Rules for the topic agents:
 
 from __future__ import annotations
 
-from contextlib import contextmanager
 from typing import TYPE_CHECKING
 
 from fachwerk_mcp.code.toolbox.base import ToolboxBase
 from fachwerk_mcp.code.toolbox.constants import MAX_OUTPUT
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
 
     from fachwerk_mcp.code.gate_verdict import Verdict
     from fachwerk_mcp.code.refs import RefTarget
@@ -107,11 +105,15 @@ class ToolboxSurface(ToolboxBase):  # pylint: disable=too-many-public-methods
 
     # --- renaming (owner: renaming.py) ---
 
+    #: files the last `_target_places` did not scan because of its time limit
+    places_skipped: int = 0
+
     def _target_places(
         self,
         target: RefTarget,
+        seconds: float | None = None,
     ) -> tuple[list[Place], bool, dict[str, str]]:
-        """Owner: renaming.py. The places a rename of the target touches."""
+        """Owner: renaming.py. The places a rename of the target touches (`seconds`: stop scanning files after this time, `places_skipped` says how many were left)."""
         raise unwired()
 
     # --- language server (owner: lsp_tools.py) ---
@@ -129,8 +131,6 @@ class ToolboxSurface(ToolboxBase):  # pylint: disable=too-many-public-methods
         after: str,
         expect: tuple[str, str] | None = None,
         intended: dict[str, str] | None = None,
-        *,
-        prepared: bool = False,
     ) -> str:
         """Owner: writing.py. Check and write one file through the gate; return the report."""
         raise unwired()
@@ -151,7 +151,6 @@ class ToolboxSurface(ToolboxBase):  # pylint: disable=too-many-public-methods
         self,
         path: str,
         all_findings: bool = False,
-        existing: bool = False,
     ) -> str:
         """Owner: writing.py. Check a file without changing it."""
         raise unwired()
@@ -256,16 +255,9 @@ class ToolboxSurface(ToolboxBase):  # pylint: disable=too-many-public-methods
         item: dict[str, str],
         *,
         fresh: bool,
-        prepared: set[str] | None = None,
     ) -> str:
         """Owner: batch.py."""
         raise unwired()
-
-    @contextmanager
-    def _planned_texts(self, texts: dict[str, str]) -> Iterator[None]:
-        """Owner: batch.py. Show the planned texts to the language servers while the context is open."""
-        raise unwired()
-        yield  # pragma: no cover
 
     def _batch_verdicts(
         self,
@@ -273,7 +265,6 @@ class ToolboxSurface(ToolboxBase):  # pylint: disable=too-many-public-methods
         original: dict[str, str],
         texts: dict[str, str],
         intended: dict[str, dict[str, str]] | None = None,
-        prepared: set[str] | None = None,
     ) -> dict[str, Verdict]:
         """Owner: batch.py."""
         raise unwired()

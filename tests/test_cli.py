@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 import tomllib
 from typing import TYPE_CHECKING
 
@@ -12,13 +13,13 @@ import pytest
 from fachwerk_mcp import __version__
 from fachwerk_mcp.calls import log as call_log
 from fachwerk_mcp.cli import build_parser, main, prepare_serve
-from fachwerk_mcp.code.baseline import Baseline, ResultCache
 from fachwerk_mcp.settings import SettingsError
-from fachwerk_mcp.storage.dirs import Dirs
 
 if TYPE_CHECKING:
     import argparse
     from pathlib import Path
+
+    from fachwerk_mcp.storage.dirs import Dirs
 
 
 @pytest.fixture(autouse=True)
@@ -76,8 +77,12 @@ def test_serve_refuses_a_public_bind_without_allowed_hosts(
 @pytest.mark.parametrize("client", ["claude-code", "codex", "cursor", "vscode", "zed"])
 @pytest.mark.parametrize("level", ["run", "read"])
 def test_print_config_for_every_client(
-    client: str, level: str, capsys: pytest.CaptureFixture[str]
+    client: str,
+    level: str,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    monkeypatch.setattr(shutil, "which", lambda name: f"/usr/bin/{name}")
     argv = ["print-config", client, "--level", level]
     assert main(argv) == 0
     captured = capsys.readouterr()
@@ -184,20 +189,3 @@ def test_calls_reads_a_named_file(
     named.write_text('{"tool":"code_grep","ok":true,"kind":"ok","sec":0.1}\nbroken\n')
     assert main(["calls", "--file", str(named)]) == 0
     assert "1 calls, 1 without error" in capsys.readouterr().out
-
-
-def test_baseline_clear_removes_the_cached_results_and_snapshots(
-    capsys: pytest.CaptureFixture[str], tmp_path: Path
-) -> None:
-    project = tmp_path / "project"
-    project.mkdir()
-    folder = Dirs.from_environment(
-        {"XDG_CACHE_HOME": str(tmp_path / "cache")}
-    ).project_cache(project)
-    ResultCache(folder).put(("k",), [])
-    Baseline(project, folder).touch("a.py", "x = 1\n")
-    assert main(["baseline", "clear", "--project", str(project)]) == 0
-    assert "baseline cleared: 2 files removed" in capsys.readouterr().out
-    assert ResultCache(folder).get(("k",)) is None
-    assert main(["baseline", "clear"]) == 0
-    assert "0 files removed" in capsys.readouterr().out

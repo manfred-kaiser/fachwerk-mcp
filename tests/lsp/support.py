@@ -3,7 +3,9 @@
 
 from __future__ import annotations
 
+import importlib.metadata
 import json
+import shutil
 import subprocess
 import sys
 import time
@@ -11,7 +13,13 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from fachwerk_mcp.lsp.client import Limits, LspClient
-from fachwerk_mcp.lsp.config import SOURCE_BUNDLED, SOURCE_USER, LspConfig
+from fachwerk_mcp.lsp.config import (
+    SOURCE_BUNDLED,
+    SOURCE_USER,
+    LspConfig,
+    project_server,
+)
+from fachwerk_mcp.lsp.config import load as lsp_load
 from fachwerk_mcp.lsp.hub import LspHub
 
 if TYPE_CHECKING:
@@ -81,9 +89,19 @@ def missing_server_hub(python_for: Callable[[Path], str] | None = None) -> LspHu
     )
 
 
+def ty_program() -> str | None:
+    """Return the ty of the environment that runs the tests (the one a project would have set up), None when there is none."""
+    return shutil.which("ty", path=str(Path(sys.executable).parent))
+
+
 def real_hub(python_for: Callable[[Path], str] | None = None) -> LspHub:
-    """Return a hub over the real servers with the longer limits they need (no idle timer that could fire during a test)."""
+    """Return a hub over the real servers (the ruff of the package, the ty of this environment as the project's own) with the longer limits they need (no idle timer that could fire during a test)."""
+    configs = lsp_load()
+    program = ty_program()
+    if program is not None:
+        configs["ty"] = project_server(program, importlib.metadata.version("ty"))
     return LspHub(
+        configs,
         limits=small_limits(
             request=30.0, start=30.0, diagnostic=30.0, registration=15.0
         ),

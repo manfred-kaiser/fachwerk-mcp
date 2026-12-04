@@ -2,16 +2,9 @@
 """Which paths of a command lie outside the sandbox: the program (`argv[0]`) and every argument that is an absolute or a `~/` path.
 
 The sandbox shows the project folder, the system folders (read only, as the standard binding has them), and what `[sandbox]` adds (`config.py`).
-The home folder, `/tmp` and `/run` are empty. Before a command runs, `inspect` looks at what it names; something outside is asked about
-(`OutsideGate`), never shown silently:
-
-- "no": the command does not run.
-- "once": the path is shown read only for this command.
-- "session": read only for every later command of this session.
-- "always": the caller writes it to `[sandbox]` (`paths_ro`, or `programs` for a program) after the confirmation of the user.
-
-A secret place, the home folder itself and `/` are refused without a question. Write access is never given by the question (`paths_rw` stands in the
-configuration only). What cannot be seen in advance (a script that opens another path itself) fails inside the sandbox; `outside_hint` then names
+The home folder, `/tmp` and `/run` are empty. Before a command runs, `inspect` looks at what it names; something outside is refused
+(`OutsideGate`), never shown silently. The user shares a place by listing it in `[sandbox]` (`paths_ro`, `paths_rw`, or `programs` for a program).
+What cannot be seen in advance (a script that opens another path itself) fails inside the sandbox; `outside_hint` then names
 the path in the error text. Standard library only.
 """
 
@@ -21,7 +14,7 @@ import os
 import re
 import shlex
 import shutil
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -35,13 +28,6 @@ if TYPE_CHECKING:
 MAX_CANDIDATES = 40
 MAX_HINTS = 3
 PATH_IN_TEXT = re.compile(r"(?:~|/)[\w@%+=:,.~/-]{2,300}")
-#: the answers of a question: (code, label, kind of the answer for a client)
-OPTIONS = (
-    ("no", "No", "reject_once"),
-    ("once", "Allow once (this command only)", "allow_once"),
-    ("session", "Allow for this session", "allow_always"),
-    ("always", "Always allow (store in the configuration)", "allow_setting"),
-)
 
 
 @dataclass(frozen=True)
@@ -58,18 +44,6 @@ class Outside:
         Path,
         ...,
     ] = ()  # what to mount read only so that the path is visible (the environment of a program)
-
-
-@dataclass
-class Grants:
-    """What the user allowed for this session (`session`) and for the running command (`once`): folders and files shown read only."""
-
-    session: list[Path] = field(default_factory=list)
-    once: list[Path] = field(default_factory=list)
-
-    def paths(self) -> list[Path]:
-        """Return everything granted now."""
-        return list(dict.fromkeys([*self.session, *self.once]))
 
 
 def expand_tilde(argv: Sequence[str], home: Path | None = None) -> list[str]:
@@ -218,55 +192,29 @@ def refusal_text(outside: Outside, home: Path | None = None) -> str:
     return f"Access to {shown_path(outside.path, home)} is not possible: {outside.refused} The command was not run."
 
 
-def question_text(
-    outside: Outside,
-    command: str,
-    home: Path | None = None,
-) -> tuple[str, str]:
-    """Return the title and the effect text of the question about an access outside the sandbox."""
-    place = shown_path(outside.path, home)
-    if outside.role == "program":
-        folders = ", ".join(shown_path(f, home) for f in outside.folders) or place
-        what = f"The program {place} lies outside the sandbox. If allowed, it is shown read only together with its environment (folder {folders}) and can then run."
-    else:
-        what = f"The path {place} lies outside the sandbox. If allowed, it is shown read only; nothing is ever written there."
-    return (
-        f"Access outside the sandbox: {place}",
-        f"{what} Command: {command}"[:300],
-    )
-
-
 class OutsideGate:  # pylint: disable=too-few-public-methods
-    """The check before a command: what lies outside, the question to the user and the answer.
+    """The check before a command: what lies outside the sandbox and is therefore refused.
 
-    `ask(outside, command)` returns `no`, `once`, `session` or `always` (or None: nobody to ask, which is `no`). The gate keeps the grants
-    of the session (`grants`) and hands the answer "always" to `remember` (which stores it and returns a problem text or an empty string).
     `paths` returns the stored `[sandbox]` lists at each call, so a change of the configuration is seen at once.
 
     `python` is the interpreter of the project: programs are looked up on the `PATH` of the command (`interpreter.command_environment`, the folder
     of its virtual environment first), not on the `PATH` of the server, and what the sandbox shows for the interpreter
-    (`interpreter.interpreter_grants`) is not asked about.
+    (`interpreter.interpreter_grants`) is not refused.
     """
 
     def __init__(
         self,
         spec: SandboxSpec,
-        ask: Callable[[Outside, str], str | None] | None,
         paths: Callable[[], config.SandboxPaths] = config.SandboxPaths,
-        grants: Grants | None = None,
         *,
         python: str = "",
         environ: Mapping[str, str] | None = None,
-        remember: Callable[[Outside], str] | None = None,
     ) -> None:
-        """Take the sandbox (its project folder, home and protected places), the question (None: nothing outside is ever shown), the source of the lists, the grants, the interpreter of the project with the environment of the server (its `PATH` is where programs are looked up), and the writer of "always"."""
+        """Take the sandbox (its project folder, home and protected places), the source of the lists, the interpreter of the project with the environment of the server (its `PATH` is where programs are looked up)."""
         self.workdir = spec.work_dir
         self.home = spec.home
         self.protected = spec.protected
-        self.ask = ask
         self.paths = paths
-        self.grants = grants if grants is not None else Grants()
-        self.remember = remember
         self.interpreter = interpreter.interpreter_grants(
             python,
             spec.home,
@@ -274,43 +222,23 @@ class OutsideGate:  # pylint: disable=too-few-public-methods
         )
         self.search_path = interpreter.command_environment(python, environ).get("PATH")
 
-    def check(self, command: str) -> tuple[str, list[Path]]:
-        """Return `("", paths_for_this_command)` when the command may run, or `(text_for_the_model, [])` when not. Asks once per path outside."""
+    def check(self, command: str) -> str:
+        """Return an empty string when the command may run, or the text for the model when it names a place outside the sandbox."""
         outside = inspect(
             command,
             self.workdir,
             self.paths(),
-            [*self.grants.paths(), *self.interpreter.folders],
+            self.interpreter.folders,
             home=self.home,
             search_path=self.search_path,
             protected=self.protected,
         )
-        once: list[Path] = []
         for item in outside:
             if item.refused:
-                return refusal_text(item, self.home), []
-            answer = self.ask(item, command) if self.ask else None
-            if answer not in ("once", "session", "always"):
-                where = shown_path(item.path, self.home)
-                return (
-                    f"The user did not allow access to {where} outside the sandbox. The command was not run; the user can share the path in the configuration.",
-                    [],
-                )
-            folders = list(item.folders)
-            if answer == "session":
-                self.grants.session.extend(folders)
-            else:
-                once.extend(
-                    folders,
-                )  # "always" also holds for this command: the setting is stored, a toolset that is running was built before
-            if answer == "always" and self.remember is not None:
-                problem = self.remember(item)
-                if problem:
-                    return (
-                        f"The entry in the configuration is not possible: {problem} The command was not run.",
-                        [],
-                    )
-        return "", list(dict.fromkeys([*self.grants.session, *once]))
+                return refusal_text(item, self.home)
+            where = shown_path(item.path, self.home)
+            return f"{where} lies outside the sandbox. The command was not run; the user can share the path in the configuration."
+        return ""
 
 
 def outside_hint(

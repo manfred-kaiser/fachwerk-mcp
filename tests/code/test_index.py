@@ -188,7 +188,14 @@ def test_a_byte_order_mark_is_not_code(tmp_path: Path) -> None:
 def test_sentences_are_not_sql_but_queries_are() -> None:
     assert not is_sql_text("Select a plugin from the list below")
     assert not is_sql_text("Select all from the menu")
+    assert not is_sql_text("[dim]Select a plugin from the tree on the left.[/dim]")
+    assert not is_sql_text("delete from the cache when it is stale")
+    assert not is_sql_text("Create table of contents")
+    assert not is_sql_text("drop table of contents")
     for text in (
+        "DROP TABLE items",
+        "drop table if exists items",
+        "DELETE FROM the_items",
         "SELECT id, name FROM items WHERE id = ?",
         "select * from items",
         "INSERT INTO items (a) VALUES (1)",
@@ -211,6 +218,12 @@ def test_execute_counts_only_on_a_cursor_or_connection() -> None:
     assert call("connection.cursor().execute('x')") == "execute"
     assert call("executor.execute('x')") == ""
     assert call("items.execute('x')") == ""
+    assert call("self._registered_subcommands[name].execute(args)") == ""
+    assert call("self._store.execute('SELECT id FROM items')") == "execute"
+    assert call("runner.executemany(f'INSERT INTO {table} VALUES (?)', rows)") == (
+        "executemany"
+    )
+    assert call("runner.execute('Select a plugin from the tree')") == ""
     assert call("Model.objects.filter(a=1)") == "filter"
 
 

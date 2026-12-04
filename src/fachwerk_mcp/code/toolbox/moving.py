@@ -69,7 +69,7 @@ class Moving(ToolboxSurface):
         if self.files.is_secret(old) or self.files.is_secret(new):
             raise ToolError(NOT_TOUCHED)
         if not self.files.exists(old) or self.files.is_dir(old):
-            return f"{old} does not exist or is a folder. Nothing was changed. list_files shows the paths."
+            return f"{old} does not exist or is a folder. Nothing was changed. outline of a folder shows the paths."
         old_text = self.files.read(old)
         new_text = self.files.read(new) if self.files.exists(new) else ""
         old_name, new_name = module_name(old), module_name(new)
@@ -137,7 +137,7 @@ class Moving(ToolboxSurface):
         if not (old.endswith(".py") and new.endswith(".py")):
             return "Only Python files (.py) can be moved. Nothing was changed. Create other files anew with write_file and delete the old ones with delete_file."
         if not self.files.exists(old) or self.files.is_dir(old):
-            return f"{old} does not exist or is a folder. Nothing was changed. list_files shows the paths."
+            return f"{old} does not exist or is a folder. Nothing was changed. outline of a folder shows the paths."
         if old.endswith("__init__.py") or new.endswith("__init__.py"):
             return "The __init__.py of a package is not moved (the imports of the package cannot be adjusted safely). Nothing was changed. Adjust the imports by hand with edit_file."
         if self.files.exists(new):
@@ -191,10 +191,10 @@ class Moving(ToolboxSurface):
                 "\n".join(blocked),
                 BLOCKED_LIMIT,
             )
-        mark = len(self.history)
+        mark = self._history_mark()
         self.files.delete(old)
         self._tell_servers([old], deleted=True)
-        self.history.append([(old, text, None), (new, None, moved)])
+        self._push_history([(old, text, None), (new, None, moved)])
         self.changes.append(Change(old, text, None, f"moved to {new}"))
         self.changes.append(Change(new, None, moved, f"moved from {old}"))
         reports = [
@@ -236,11 +236,9 @@ class Moving(ToolboxSurface):
         blocked = ["(check aborted)"]
         verdicts: dict[str, Verdict] = {}
         try:
-            with self._planned_texts(
-                {rel: after for rel, (_before, after) in rewritten.items()},
-            ):
+            with self.gate.bundle(rewritten) as overlay:
                 verdicts = {
-                    rel: self.gate.check(rel, before, after)
+                    rel: self.gate.check(rel, before, after, overlay=overlay)
                     for rel, (before, after) in rewritten.items()
                 }
             blocked = [

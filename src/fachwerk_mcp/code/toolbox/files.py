@@ -149,7 +149,7 @@ class FileAccess:
         """Return the text of a file (`ToolError` when it is missing or no UTF-8 text); its content hash is remembered for the write."""
         path = self.absolute(rel)
         if not path.is_file():
-            msg = f"{rel} is not a file. list_files shows what is at this place."
+            msg = f"{rel} is not a file. outline of its folder shows what is at this place."
             raise ToolError(msg)
         try:
             data = path.read_bytes()
@@ -190,16 +190,6 @@ class FileAccess:
         """Remove a file again (a refused new file)."""
         with contextlib.suppress(OSError):
             self.absolute(rel).unlink()
-
-    def list_dir(self, rel: str) -> list[tuple[str, bool]]:
-        """Return (name, is folder) of the entries of a folder, folders first."""
-        folder = self.absolute(rel)
-        entries = sorted(folder.iterdir(), key=lambda item: (item.is_file(), item.name))
-        return [
-            (e.name, e.is_dir())
-            for e in entries
-            if e.name not in self.hidden and not e.is_symlink()
-        ]
 
     def walk(self, start: str, pattern: str) -> list[str]:
         """Return the files below `start` (a folder or one file) whose name matches the pattern, without hidden folders and links."""

@@ -4,7 +4,7 @@
 A tool is a public method of `Toolbox`: the name is the method name with the prefix `code_`, the parameters (names, types, defaults) are those of the method, the
 descriptions of the parameters come from the `Args:` section of its docstring, and the description is the first paragraph of the docstring. A method whose
 docstring has no `Args:` section explains its parameters in the later paragraphs; then the description is the whole text, so that no parameter is left without a word. Nothing is written by hand a second
-time. The level of a tool comes from the name tables of the toolbox (`READ_ONLY_TOOLS`, `WRITE_TOOLS`); the two tools that run commands need `run`.
+time. The level of a tool comes from the name tables of the toolbox (`READ_ONLY_TOOLS`, `WRITE_TOOLS`); the tool that runs the tests needs `run`.
 
 A public method that is not a tool is listed in `EXCLUDED` with the reason. A test fails when a public method is neither a tool nor excluded, or when a tool
 has no level, so a new method cannot be forgotten or exposed by accident.
@@ -15,7 +15,7 @@ from __future__ import annotations
 import inspect
 import re
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Annotated, Final
+from typing import TYPE_CHECKING, Annotated, Any, Final
 
 from pydantic import Field
 
@@ -30,16 +30,16 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
 PREFIX: Final = "code_"
-RUN_TOOLS: Final = ("run_tests", "run_command")
+RUN_TOOLS: Final = ("run_tests",)
 #: public methods of the toolbox that are not tools, each with the reason
 EXCLUDED: Final[dict[str, str]] = {
     "file_outline": "helper of `outline`",
     "follow_up": "text appended to the report of a change, not a request",
     "changed_units": "helper of the report of a change",
     "write": "writes one file through the gate; the write tools call it",
-    "git": "internal read-only git runner behind the git tools",
+    "git": "internal read-only git runner behind `check_changed`",
     "sync_with_disk": "the runtime calls it before every call",
-    "note": "a note a client cannot read back; `memory_*` keeps notes",
+    "note": "a note of a run that a client cannot read back",
     "notes_text": "the notes for an agent's own prompt",
     "reads_summary": "a summary for an agent's own report",
     "tool_names": "the list of tools for a level (the table this module follows)",
@@ -114,6 +114,11 @@ def _parameters(
     result = []
     for parameter in list(signature.parameters.values())[1:]:
         annotation = parameter.annotation
+        if (
+            getattr(method, "__name__", "") == "apply_changes"
+            and parameter.name == "changes"
+        ):
+            annotation = Any  # a list or its JSON text: the tool answers a wrong value with a message and an example, not a schema error
         if parameter.name in docs:
             annotation = Annotated[annotation, Field(description=docs[parameter.name])]
         result.append(parameter.replace(annotation=annotation))

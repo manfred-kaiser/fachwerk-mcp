@@ -12,13 +12,13 @@ def test_the_level_alone() -> None:
     read = profiles.effective("read")
     write = profiles.effective("write")
     run = profiles.effective("run")
-    assert (read.write, read.run, read.memory_write) == (False, False, False)
-    assert (write.write, write.run, write.memory_write) == (True, False, True)
-    assert (run.write, run.run, run.memory_write) == (True, True, True)
+    assert (read.write, read.run, read.propose) == (False, False, False)
+    assert (write.write, write.run, write.propose) == (True, False, True)
+    assert (run.write, run.run, run.propose) == (True, True, True)
     assert not run.quiet
     assert read.name == "read"
     assert write.name == "edit"
-    assert run.name == "edit + commands"
+    assert run.name == "edit + tests"
     assert not read.notes
 
 
@@ -29,7 +29,7 @@ def test_the_unsandboxed_level_allows_what_run_allows() -> None:
 
 def test_an_unknown_level_allows_nothing() -> None:
     rights = profiles.effective("bogus")
-    assert (rights.write, rights.run, rights.memory_write) == (False, False, False)
+    assert (rights.write, rights.run, rights.propose) == (False, False, False)
     assert rights.name == "bogus"
 
 
@@ -49,10 +49,10 @@ def test_the_auto_profile_is_quiet_only_when_it_may_run() -> None:
     assert not profiles.effective("write", profile="auto").quiet
 
 
-def test_plan_writes_memories_but_no_code() -> None:
+def test_plan_proposes_settings_but_changes_no_code() -> None:
     rights = profiles.effective("run", profile="plan")
-    assert (rights.write, rights.run, rights.memory_write) == (False, False, True)
-    assert not profiles.effective("run", profile="read").memory_write
+    assert (rights.write, rights.run, rights.propose) == (False, False, True)
+    assert not profiles.effective("run", profile="read").propose
 
 
 def test_an_unknown_profile_is_named_and_ignored() -> None:
@@ -77,9 +77,9 @@ def test_read_only_adds_no_note_when_nothing_was_narrowed() -> None:
 
 def test_excluded_names_lose_the_prefix() -> None:
     rights = profiles.effective(
-        "write", exclude=frozenset({"code_move_file", "memory_delete"})
+        "write", exclude=frozenset({"code_move_file", "code_delete_file"})
     )
-    assert rights.excluded == frozenset({"move_file", "memory_delete"})
+    assert rights.excluded == frozenset({"move_file", "delete_file"})
 
 
 def test_names_and_aliases() -> None:

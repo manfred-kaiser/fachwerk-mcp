@@ -17,7 +17,6 @@ from fachwerk_mcp import settings as settings_module
 from fachwerk_mcp.auth import TokenStore
 from fachwerk_mcp.calls import log as call_log
 from fachwerk_mcp.clients import config_lines
-from fachwerk_mcp.code.baseline import Baseline
 from fachwerk_mcp.projectconfig import commands as settings_commands
 from fachwerk_mcp.server import build_server
 from fachwerk_mcp.settings import LEVELS, SettingsError
@@ -42,7 +41,7 @@ def _add_common(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--level",
         choices=LEVELS,
-        help="access level: run (default; edits through the write gate, tests and commands in a sandbox), write (no commands) or read (no edits)",
+        help="access level: run (default; edits through the write gate, tests in a sandbox), write (no tests) or read (no edits)",
     )
 
 
@@ -99,21 +98,6 @@ def build_parser() -> argparse.ArgumentParser:
     actions.add_parser("list", help="list token names and levels")
     revoke = actions.add_parser("revoke", help="remove a token")
     revoke.add_argument("name")
-
-    baseline = commands.add_parser(
-        "baseline",
-        help="the baseline of the write gate (which findings existed before your work)",
-    )
-    baseline_actions = baseline.add_subparsers(dest="action", required=True)
-    clear = baseline_actions.add_parser(
-        "clear",
-        help="forget the cached results and the first-look snapshots of projects (the next check starts from git HEAD or from the state it then sees)",
-    )
-    clear.add_argument(
-        "--project",
-        type=Path,
-        help="only this project folder (default: every project of the server)",
-    )
 
     calls = commands.add_parser(
         "calls",
@@ -223,6 +207,9 @@ def _run_serve(dirs: Dirs, args: argparse.Namespace) -> int:
 
 def _print_config(args: argparse.Namespace) -> int:
     print(config_lines.stdio_config(args.client, args.level))
+    note = config_lines.launcher_note()
+    if note:
+        print(note, file=sys.stderr)
     print(config_lines.destination(args.client), file=sys.stderr)
     return 0
 
@@ -245,18 +232,6 @@ def _token(dirs: Dirs, args: argparse.Namespace) -> int:
             if not store.revoke(args.name):
                 print(f"no token named {args.name!r}", file=sys.stderr)
                 return 1
-    return 0
-
-
-def _baseline(dirs: Dirs, args: argparse.Namespace) -> int:
-    """Forget the baseline data of one project (`--project`) or of all; print how many files were removed."""
-    if args.project:
-        root = args.project.resolve()
-        folders = [dirs.project_cache(root)]
-    else:
-        folders = [path for path in dirs.cache.glob("*") if path.is_dir()]
-    removed = sum(Baseline(Path(), folder).clear() for folder in folders)
-    print(f"baseline cleared: {removed} files removed")
     return 0
 
 
@@ -301,7 +276,6 @@ def main(argv: Sequence[str] | None = None) -> int:
             "calls": _calls,
             "config": settings_commands.run_config,
             "gate": settings_commands.run_gate,
-            "baseline": _baseline,
             "stdio": _run_stdio,
         }.get(args.command, _run_serve)
         return handler(dirs, args)

@@ -14,7 +14,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
 from fachwerk_mcp.code import env
-from fachwerk_mcp.code.project_settings import GATE_MODES
 from fachwerk_mcp.projectconfig import effective, keys, proposals, store
 from fachwerk_mcp.storage.audit import AuditLog
 
@@ -248,15 +247,9 @@ def warnings_for(root: Path, values: Mapping[str, keys.Value | None]) -> list[st
         out.append(
             "Note: this interpreter lies in the project folder and is started for the checks, which is only fine for a project you trust.",
         )
-    mode = values.get("gate_mode")
-    if isinstance(mode, str) and mode in GATE_MODES and mode != "strict":
-        out.append(
-            f"Note: gate mode {mode} makes the write gate check "
-            + ("only syntax and structure." if mode == "off" else "less than strict."),
-        )
     if values.get("language_server") is False:
         out.append(
-            "Note: without the language server the type checks of the gate rely on mypy alone.",
+            "Note: without the language server the code_lsp_* tools are not available.",
         )
     command = values.get("test_command")
     if isinstance(command, str):

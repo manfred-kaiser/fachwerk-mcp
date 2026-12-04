@@ -65,8 +65,7 @@ def test_replace_symbol_changes_only_the_definition_and_reports(
     answer = box.replace_symbol("pkg/models.py", "Article.headline", HEADLINE)
     after = text(root, "pkg/models.py")
     assert answer.startswith("pkg/models.py written.")
-    assert "formatted: yes (black" in answer
-    assert "changed: Article.headline" in answer
+    assert "Checks: syntax ok" in answer
     assert "def headline(self, width: int = 30) -> str:" in after
     assert "def publish" in after
     assert after.replace(HEADLINE, "") != before  # something was replaced
@@ -80,7 +79,7 @@ def test_a_write_is_bookkept(root: Path, box: Box) -> None:
     assert box.version == 1
     assert [c.rel for c in box.changes] == ["pkg/models.py"]
     assert "Article.headline" in box.changes[0].summary
-    assert box.changes[0].check.startswith("Checks: formatted")
+    assert box.changes[0].check.startswith("Checks: syntax ok")
     assert box.changes[0].before is not None
     assert [[entry[0] for entry in group] for group in box.history] == [
         ["pkg/models.py"]
@@ -95,16 +94,13 @@ def test_a_write_is_bookkept(root: Path, box: Box) -> None:
     assert "width: int=30" in signature
 
 
-def test_the_gate_formats_and_says_what_it_changed_in_the_text(
+def test_the_gate_writes_the_text_as_submitted_without_formatting_it(
     root: Path, box: Box
 ) -> None:
-    answer = box.replace_symbol(
-        "pkg/services.py",
-        "slugify_title",
-        "def slugify_title(title:str)->str:\n  '''Return a slug.'''\n  return title.lower()",
-    )
-    assert "def slugify_title(title: str) -> str:" in text(root, "pkg/services.py")
-    assert "formatted: yes" in answer
+    submitted = "def slugify_title(title:str)->str:\n  '''Return a slug.'''\n  return title.lower()"
+    answer = box.replace_symbol("pkg/services.py", "slugify_title", submitted)
+    assert "def slugify_title(title:str)->str:" in text(root, "pkg/services.py")
+    assert "formatted" not in answer
 
 
 def test_a_definition_that_is_already_like_this_is_no_change(box: Box) -> None:
@@ -187,7 +183,7 @@ def test_a_missing_symbol_points_to_outline(box: Box) -> None:
 def test_other_files_than_python_are_refused(box: Box) -> None:
     message = refused(box, lambda: box.replace_symbol("notes.txt", "x", HEADLINE))
     assert "understands only Python files" in message
-    assert "edit_file" in message
+    assert "tools of your client" in message
 
 
 def test_a_name_defined_twice_is_told_apart_by_an_ordinal(root: Path, box: Box) -> None:
@@ -266,7 +262,7 @@ def test_add_code_without_a_symbol_goes_below_the_imports_or_to_the_end(
     written = text(root, "pkg/services.py")
     assert written.index("from pkg.models import") < written.index("import json")
     assert written.index("import json") < written.index("def published_titles")
-    assert written.rstrip().endswith('return json.loads("1")')
+    assert written.rstrip().endswith("return json.loads('1')")
     assert "\n\n\ndef last()" in written
 
 
@@ -330,7 +326,7 @@ def test_add_code_next_to_a_variable_leaves_no_blank_lines(root: Path) -> None:
     build_project(root, {"consts.py": "LIMIT = 10\n"})
     box = make_box(root)
     box.add_code("consts.py", "NAME = 'a'", "LIMIT", "after")
-    assert text(root, "consts.py") == 'LIMIT = 10\nNAME = "a"\n'
+    assert text(root, "consts.py") == "LIMIT = 10\nNAME = 'a'\n"
 
 
 def test_add_code_in_a_class_indented_with_tabs_is_refused(
@@ -479,7 +475,7 @@ def test_check_reports_without_changing_anything(root: Path, box: Box) -> None:
     before = snapshot(root)
     answer = box.check("pkg/services.py")
     assert answer.startswith("pkg/services.py: Checks:")
-    assert "lint: 0 open" in answer
+    assert "universal lint: 0 new findings" in answer
     assert snapshot(root) == before
     assert (box.version, box.changes, box.history) == (0, [], [])
 
@@ -488,27 +484,21 @@ def test_check_caps_the_findings_and_gives_the_rest_on_request(root: Path) -> No
     many = "".join(f"import mod{i}\n" for i in range(15))
     build_project(root, {"many.py": many + "\n\ndef f() -> int:\n    return 1\n"})
     box = make_box(root)
-    assert "15 existing findings" in box.check(
-        "many.py"
-    )  # not under git: the state at the first look is the baseline
-    answer = box.check("many.py", existing=True)
+    answer = box.check("many.py")
+    assert "15 advice" in answer
     assert answer.count("F401 [") == 10
     assert (
         "(+5 more findings, by rule: F401 (5x); `check` with all_findings=true shows all)"
         in answer
     )
-    everything = box.check("many.py", all_findings=True, existing=True)
+    everything = box.check("many.py", all_findings=True)
     assert everything.count("F401 [") == 15
     assert "more findings" not in everything
 
 
-def test_check_says_when_the_file_differs_from_the_formatter(
-    root: Path, box: Box
-) -> None:
+def test_check_names_the_interpreter(root: Path, box: Box) -> None:
     build_project(root, {"loose.py": "def f( x:int )->int:\n    return x\n"})
-    answer = box.check("loose.py")
-    assert "differs from the formatter of the project" in answer
-    assert "Interpreter:" in answer
+    assert "Interpreter:" in box.check("loose.py")
 
 
 def test_check_refuses_a_path_outside_the_project(box: Box) -> None:
@@ -539,3 +529,88 @@ def test_a_character_that_splitlines_breaks_at_does_not_shift_the_edit(
     assert written.count("def ") == (4 if kind == "form feed" else 3)
     assert ("\x0c" in written) == (kind == "form feed")
     assert ("\u2028" in written) == (kind == "line separator")
+
+
+def test_the_first_write_names_the_target_version_and_later_writes_do_not(
+    box: Box,
+) -> None:
+    first = box.add_code("pkg/models.py", "FIRST = 1\n")
+    assert "Syntax checked against Python " in first
+    assert "set requires-python in pyproject.toml to pin it" in first
+    second = box.add_code("pkg/models.py", "SECOND = 2\n")
+    assert "Syntax checked against" not in second
+
+
+# -- add_code: imports go to the import block of the file
+IMPORT_FILES = {
+    "plain": "import os\nimport re\n\n\ndef f() -> int:\n    return os.getpid()\n",
+    "doc": '"""Doc."""\n\nimport os\n\n\ndef f() -> int:\n    return os.getpid()\n',
+    "future": '"""Doc."""\n\nfrom __future__ import annotations\n\nimport os\n\n\ndef f() -> int:\n    return os.getpid()\n',
+    "none": "def f() -> int:\n    return 1\n",
+    "none_doc": '"""Doc."""\n\n\ndef f() -> int:\n    return 1\n',
+    "header": "#!/usr/bin/env python3\n# Copyright\n\n\ndef f() -> int:\n    return 1\n",
+}
+
+
+@pytest.fixture
+def import_root(tmp_path: Path) -> Path:
+    files = {f"{name}.py": body for name, body in IMPORT_FILES.items()}
+    return build_project(tmp_path / "imp", files)
+
+
+@pytest.mark.parametrize(
+    ("name", "above"),
+    [
+        ("plain", "import re\nimport sys\n\n\ndef f"),
+        ("doc", '"""Doc."""\n\nimport os\nimport sys\n\n\ndef f'),
+        (
+            "future",
+            "from __future__ import annotations\n\nimport os\nimport sys\n\n\ndef f",
+        ),
+        ("none", "import sys\n\ndef f"),
+        ("none_doc", '"""Doc."""\n\nimport sys\n\n\ndef f'),
+        ("header", "# Copyright\n\nimport sys\n\n\ndef f"),
+    ],
+)
+@pytest.mark.parametrize("where", ["after", "end", "start"])
+def test_add_code_puts_an_import_into_the_import_block(
+    import_root: Path, name: str, above: str, where: str
+) -> None:
+    box = make_box(import_root)
+    box.add_code(f"{name}.py", "import sys", "", where)
+    written = text(import_root, f"{name}.py")
+    assert above in written
+    assert written.count("import sys") == 1
+    assert written.rstrip().endswith(("return os.getpid()", "return 1"))
+
+
+def test_add_code_puts_a_future_import_above_the_other_imports(
+    import_root: Path,
+) -> None:
+    box = make_box(import_root)
+    box.add_code("doc.py", "from __future__ import annotations")
+    assert text(import_root, "doc.py").startswith(
+        '"""Doc."""\n\nfrom __future__ import annotations\n\nimport os\n'
+    )
+    box.add_code("future.py", "from __future__ import division")
+    assert "annotations\nfrom __future__ import division\n\nimport os" in text(
+        import_root, "future.py"
+    )
+
+
+def test_add_code_does_not_repeat_an_import_that_is_there(import_root: Path) -> None:
+    box = make_box(import_root)
+    answer = box.add_code("plain.py", "import os")
+    assert "already imported" in answer
+    assert text(import_root, "plain.py") == IMPORT_FILES["plain"]
+    box.add_code("plain.py", "from os import path, sep\nimport os")
+    assert "from os import path, sep\n" in text(import_root, "plain.py")
+    box.add_code("plain.py", "from os import path, getcwd")
+    assert "from os import getcwd\n" in text(import_root, "plain.py")
+    assert text(import_root, "plain.py").count("path") == 1
+
+
+def test_add_code_with_an_import_and_code_goes_to_the_end(import_root: Path) -> None:
+    box = make_box(import_root)
+    box.add_code("plain.py", "import sys\nX = sys.argv")
+    assert text(import_root, "plain.py").rstrip().endswith("X = sys.argv")

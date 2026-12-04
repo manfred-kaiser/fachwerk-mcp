@@ -1,5 +1,5 @@
 # Copyright 2026 The Fachwerk authors. Released under the MIT license.
-"""The language servers: the two that come with the package (`ty`, `ruff`) and the `[lsp.<name>]` tables of the user configuration.
+"""The language servers: `ruff` (comes with the package), `ty` (the one the user set up in the project) and the `[lsp.<name>]` tables of the user configuration.
 
 The configuration is a parameter: the parsed document as a mapping, or the path of a TOML file. The command comes from that configuration only, never from a
 request and never from a folder of a project. Example of a table:
@@ -17,8 +17,8 @@ request and never from a folder of a project. Example of a table:
 
 Servers are looked up by *role*, not by name: `types` (navigation and type diagnostics, `ty`) and `lint` (lint, fixes and format, `ruff`).
 
-Without a table of the same name the package uses its own servers (`bundled`): the `ty` and `ruff` programs in the scripts folder next to the interpreter
-that runs the package (the folder where `pip` or `uv` put them), or else on `PATH`. A table of the user always wins completely (nothing is merged).
+Without a table of the same name the package uses its own `ruff` (`bundled`: the program in the scripts folder next to the interpreter that runs the package, or else on `PATH`).
+`ty` is not bundled: the server needs the ty the user set up in the project (`fachwerk_mcp.code.ty_setup`, `project_server`). A table of the user always wins completely (nothing is merged).
 """
 
 from __future__ import annotations
@@ -46,20 +46,20 @@ MAX_EXTENSION = 16
 MAX_ENV_VALUE = 4096
 SOURCE_USER = "user"
 SOURCE_BUNDLED = "bundled"
+SOURCE_PROJECT = "project"
 ROLE_TYPES = "types"
 ROLE_LINT = "lint"
 #: the servers of the package: name -> (role, program, arguments)
 BUNDLED_SERVERS: dict[str, tuple[str, str, tuple[str, ...]]] = {
-    "ty": (ROLE_TYPES, "ty", ("server",)),
     "ruff": (ROLE_LINT, "ruff", ("server",)),
 }
 BUNDLED_NAMES = tuple(BUNDLED_SERVERS)
 DEFAULT_LANGUAGE = "python"
 #: roles of servers whose name is the one of the package
-DEFAULT_ROLES = {name: spec[0] for name, spec in BUNDLED_SERVERS.items()}
+DEFAULT_ROLES = {"ty": ROLE_TYPES, "ruff": ROLE_LINT}
 SETUP_HINT = (
-    "No language server is available. `ty` and `ruff` are installed together with fachwerk-mcp; "
-    "check that the scripts folder of the Python environment that runs it (or PATH) contains them."
+    "No language server is available. `ruff` is installed together with fachwerk-mcp (check the scripts folder of the Python environment that runs it, or PATH); "
+    "`ty` is the one set up in the project (`setup_status` shows what is missing)."
 )
 
 
@@ -139,6 +139,19 @@ def bundled(
         extensions=DEFAULT_EXTENSIONS[DEFAULT_LANGUAGE],
         source=SOURCE_BUNDLED,
         version=_distribution_version(program),
+    )
+
+
+def project_server(program: str, version: str = "") -> LspConfig:
+    """Return the type server of a project: the ty the user set up there (`<program> server`)."""
+    return LspConfig(
+        name="ty",
+        command=(program, "server"),
+        role=ROLE_TYPES,
+        language=DEFAULT_LANGUAGE,
+        extensions=DEFAULT_EXTENSIONS[DEFAULT_LANGUAGE],
+        source=SOURCE_PROJECT,
+        version=version,
     )
 
 

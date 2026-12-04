@@ -12,7 +12,13 @@ import pytest
 from mcp.client import Client
 
 from tests.lsp.support import make_hub, missing_server_hub
-from tests.toolsets.support import call, make_project, make_server, replace_net
+from tests.toolsets.support import (
+    call,
+    make_project,
+    make_server,
+    replace_net,
+    write_type_error_and_diagnose,
+)
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -23,21 +29,12 @@ TYPE_ERROR_NET = 'def net(gross: int, rate: int = 20) -> int:\n    """Return the
 
 
 @pytest.mark.anyio
-async def test_the_language_server_reports_what_the_gate_and_the_tool_both_see(
+async def test_the_language_server_tools_report_diagnostics_and_hover(
     dirs: Dirs, shop: Path
 ) -> None:
     hub = make_hub()
     async with Client(make_server(dirs, shop, hub=hub)) as client:
-        failed, text = await replace_net(client, TYPE_ERROR_NET)
-        assert not failed, text
-        # ruff runs as a program now (the fake ruff server no longer answers for it), so the one finding is ty's alone
-        assert "types: 1 open (ty)" in text
-        assert 'value = "TYPE_ERROR"' in text
-        failed, text = await call(
-            client, "code_lsp_diagnostics", path="shop/pricing.py"
-        )
-        assert not failed
-        assert "1 error" in text
+        text = await write_type_error_and_diagnose(client, TYPE_ERROR_NET)
         assert "net (lines 4-7)" in text
         failed, text = await call(
             client, "code_lsp_hover", path="shop/pricing.py", line=4, column=5

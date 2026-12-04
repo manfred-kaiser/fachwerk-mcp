@@ -18,6 +18,7 @@ from mcp.client.stdio import StdioServerParameters, stdio_client
 from mcp.client.streamable_http import streamable_http_client
 
 from fachwerk_mcp.auth import TokenStore
+from tests.toolsets.support import text_of
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -31,12 +32,12 @@ WRITE_OR_RUN = {
     "code_write_file",
     "code_edit_file",
     "code_run_tests",
-    "code_run_command",
 }
 
 
 def _environment(dirs: Dirs) -> dict[str, str]:
     env = {k: v for k, v in os.environ.items() if not k.startswith("XDG_")}
+    env["FACHWERK_MCP_PYTHON"] = sys.executable
     env.update(
         XDG_CONFIG_HOME=str(dirs.config.parent),
         XDG_STATE_HOME=str(dirs.state.parent),
@@ -65,10 +66,10 @@ async def test_stdio_uses_the_working_directory_as_the_project(
         overview = await client.call_tool("code_project_overview", {})
         read = await client.call_tool("code_read_file", {"path": "tests/test_demo.py"})
         secret = await client.call_tool("code_read_file", {"path": ".env"})
-    assert "pyproject: demo" in overview.content[0].text  # type: ignore[union-attr]
-    assert "def test_it" in read.content[0].text  # type: ignore[union-attr]
+    assert "pyproject: demo" in text_of(overview)
+    assert "def test_it" in text_of(read)
     assert secret.is_error
-    assert "SECRET=1" not in secret.content[0].text  # type: ignore[union-attr]
+    assert "SECRET=1" not in text_of(secret)
 
 
 @contextmanager
@@ -140,7 +141,7 @@ async def test_http_needs_a_valid_token_and_honours_its_level(
         assert "code_project_overview" in names
         assert "code_read_file" in names
         assert not [n for n in names if n in WRITE_OR_RUN]
-        assert "def test_it" in result.content[0].text  # type: ignore[union-attr]
+        assert "def test_it" in text_of(result)
         assert refused.is_error
         assert not (project / "new.py").exists()
         store.revoke("reader")

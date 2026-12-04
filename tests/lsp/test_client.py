@@ -15,9 +15,16 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from fachwerk_mcp.code.abort import CallCancelledError, call_scope
-from fachwerk_mcp.lsp.client import LspClient, LspUnavailableError, selector_matches
+from fachwerk_mcp.lsp.client import (
+    Cause,
+    Limits,
+    LspClient,
+    LspUnavailableError,
+    selector_matches,
+)
 from fachwerk_mcp.lsp.config import LspConfig
-from fachwerk_mcp.lsp.process import LspError, LspErrorKind
+from fachwerk_mcp.lsp.process import LspError, LspErrorKind, LspProcess
+from fachwerk_mcp.toolsets.code.runtime import CALL_SECONDS
 from tests.lsp.support import make_client, methods, read_log, small_limits, wait_for
 
 if TYPE_CHECKING:
@@ -329,7 +336,10 @@ def test_a_crash_is_restarted_once_and_the_second_crash_switches_the_checks_off(
         diagnostics(client, "a.py", "x = 1\n")
     assert degraded.value.degraded
     assert "language-server checks unavailable" in degraded.value.text()
-    assert "boom" in degraded.value.text()
+    assert (
+        "boom" not in degraded.value.text()
+    ), "the text is short, the details are in the status"
+    assert len(degraded.value.text()) < 250
     assert not client.live, "nothing is started while the checks are off"
 
 
@@ -420,22 +430,83 @@ def test_a_server_that_is_killed_from_outside_is_started_again(
     assert not client.degraded
 
 
-def test_requests_without_an_answer_make_a_hung_server_after_two_in_a_row(
+def test_requests_without_an_answer_do_not_condemn_a_server_that_answers_a_probe(
+    clients: list[LspClient], root: Path, tmp_path: Path
+) -> None:
+    log = tmp_path / "log.jsonl"
+    client = start(clients, root, FAKE_HANG_ON="hang.py", FAKE_LOG=str(log))
+    client.limits.diagnostic = 0.3
+    client.limits.request = 0.3
+    diagnostics(client, "a.py", "x = 1\n")
+    old = client.process
+    assert old is not None
+    for _ in range(4):
+        with pytest.raises(LspUnavailableError) as raised:
+            diagnostics(client, "hang.py", "x = 1\n")
+        assert raised.value.cause == Cause.TIMEOUT
+        assert not raised.value.retry
+    assert client.process is old, "a server that answers the probe is only slow"
+    assert old.running
+    assert client.crash_count == 0
+    assert not client.degraded
+    assert not old._pending, "a request that timed out is forgotten"
+    assert methods(log).count("$/cancelRequest") == 4, "each one is cancelled"
+    assert diagnostics(client, "a.py", "bad = TYPE_ERROR\n")
+
+
+def test_a_server_that_answers_nothing_is_replaced_and_that_is_no_crash(
     clients: list[LspClient], root: Path
 ) -> None:
     client = start(clients, root, FAKE_HANG_ON="hang.py")
     client.limits.diagnostic = 0.3
     client.limits.request = 0.3
+    client.limits.probe = 0.3
     diagnostics(client, "a.py", "x = 1\n")
     old = client.process
+    assert old is not None
+    assert old.proc is not None
+    os.killpg(old.proc.pid, signal.SIGSTOP)
     with pytest.raises(LspUnavailableError):
-        diagnostics(client, "hang.py", "x = 1\n")
+        diagnostics(client, "a.py", "x = 2\n")
     assert client.process is old, "one timeout does not condemn the server"
-    with pytest.raises(LspUnavailableError):
-        diagnostics(client, "hang.py", "x = 1\n")
-    assert wait_for(lambda: client.process is not old)
-    assert client.crash_count == 1
-    assert diagnostics(client, "a.py", "x = 1\n") == []
+    with pytest.raises(LspUnavailableError) as raised:
+        diagnostics(client, "a.py", "x = 3\n")
+    assert raised.value.cause == Cause.TIMEOUT
+    assert client.process is None
+    assert not old.running
+    assert "probe" in client.last_restart_reason
+    assert client.crash_count == 0
+    assert not client.degraded
+    assert diagnostics(client, "a.py", "bad = TYPE_ERROR\n")
+    assert client.process is not old
+
+
+def test_the_cool_down_ends_the_switching_off(
+    clients: list[LspClient], root: Path, tmp_path: Path
+) -> None:
+    client = start(clients, root, **crash_env(tmp_path, 2))
+    client.limits.cooldown = 0.4
+    for _ in range(2):
+        with pytest.raises(LspUnavailableError):
+            diagnostics(client, "crash.py", "x = 1\n")
+        wait_for(lambda: not client.live)
+    assert wait_for(lambda: client.degraded)
+    with pytest.raises(LspUnavailableError) as off:
+        diagnostics(client, "a.py", "x = 1\n")
+    assert off.value.cause == Cause.SWITCHED_OFF
+    assert len(off.value.text()) < 250
+    assert "boom" not in off.value.text()
+    assert wait_for(lambda: not client.degraded)
+    assert not client.degraded_reason
+    assert diagnostics(client, "a.py", "bad = TYPE_ERROR\n")
+    assert client.live
+
+
+def test_the_request_limits_stay_below_the_limit_of_a_call() -> None:
+    limits = Limits()
+    assert limits.request < CALL_SECONDS
+    assert limits.diagnostic * limits.cold_factor < CALL_SECONDS
+    assert limits.probe < limits.request
 
 
 def test_a_program_that_cannot_start_is_a_message(tmp_path: Path, root: Path) -> None:
@@ -590,3 +661,24 @@ def test_settle_gives_up_after_the_timeout(
     client.settle(timeout=0.1)
     assert time.monotonic() - started < 2
     client._settling = 0
+
+
+def test_a_virtual_environment_of_the_project_is_handed_to_the_server(
+    root: Path, tmp_path: Path
+) -> None:
+    venv = tmp_path / "venv"
+    (venv / "bin").mkdir(parents=True)
+    (venv / "bin" / "python").write_text("", encoding="utf-8")
+    (venv / "pyvenv.cfg").write_text("home = /usr/bin\n", encoding="utf-8")
+    client = make_client(root, python=str(venv / "bin" / "python"))
+    assert client._environment()["VIRTUAL_ENV"] == str(venv)
+
+
+def test_a_project_without_a_virtual_environment_gets_none(
+    root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("VIRTUAL_ENV", "/server/venv")
+    for python in ("", "/usr/bin/python3"):
+        client = make_client(root, python=python)
+        assert "VIRTUAL_ENV" not in client._environment()
+        assert "VIRTUAL_ENV" not in LspProcess.filtered_env(client._environment())

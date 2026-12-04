@@ -20,7 +20,7 @@ from fachwerk_mcp.lsp.process import group_rss_kb
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
-    from fachwerk_mcp.code.adapter_base import Finding
+    from fachwerk_mcp.code.findings import Finding
     from fachwerk_mcp.code.index import Record
     from fachwerk_mcp.lsp.client import LspClient
     from fachwerk_mcp.lsp.models import Location
@@ -281,3 +281,33 @@ def group_report(
             f"(+{len(rest)} more findings in: {top}; `{tool}` with all_findings=true shows all)",
         )
     return lines
+
+
+def stdlib_dirs(python: str) -> list[Path]:
+    """Return the folders of the standard library of an interpreter (`lib/python3.x`), found by looking at the folders: the base interpreter of a virtual environment (`pyvenv.cfg`) and the prefix itself."""
+    if not python:
+        return []
+    base = Path(python).absolute().parent.parent
+    prefixes = [base]
+    config = base / "pyvenv.cfg"
+    try:
+        for row in config.read_text(encoding="utf-8").splitlines():
+            key, _, value = row.partition("=")
+            if key.strip() == "home" and value.strip():
+                prefixes.insert(0, Path(value.strip()).parent)
+    except OSError:
+        pass
+    found: list[Path] = []
+    for prefix in prefixes:
+        for pattern in ("lib/python3.*", "lib64/python3.*"):
+            found.extend(
+                folder
+                for folder in sorted(prefix.glob(pattern))
+                if folder.is_dir() and re.fullmatch(r"python3\.\d+", folder.name)
+            )
+    return list(dict.fromkeys(found))
+
+
+def library_roots(python: str) -> list[Path]:
+    """Return the folders whose source `read_library_source` may read: the installed packages and the standard library of the interpreter of the project (nothing else)."""
+    return list(dict.fromkeys([*site_dirs(python), *stdlib_dirs(python)]))

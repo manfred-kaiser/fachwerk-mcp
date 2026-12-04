@@ -1,5 +1,5 @@
 # Copyright 2026 The Fachwerk authors. Released under the MIT license.
-"""The configuration tools `config_get`, `config_propose` and `config_status`, and the first-use question.
+"""The configuration tools `config_get`, `config_propose` and `config_status`.
 
 The model reads what the server found (`config_get`: each setting with its source, the open questions with candidates and evidence, what is missing), proposes a change
 (`config_propose`) and reads the state of its proposals (`config_status`). **The user confirms, never the model**: there is no tool that approves.
@@ -8,8 +8,6 @@ The model reads what the server found (`config_get`: each setting with its sourc
   (one round trip of its own with the 2026 protocol, a request in the middle of the call before), the tool body only receives the answer. This is how `outside.py` asks about
   a place outside the sandbox. Accepted: the change is applied at once. Declined: the proposal is rejected and the model is not asked again in this session.
 - A client that cannot show a form gets no question: the proposal stays pending and the user decides with `fachwerk-mcp config approve <id>` on the command line.
-
-The first-use question (`ask_first_use`) goes the same way: a resolver on the first tools a conversation calls, once per project.
 """
 
 from __future__ import annotations
@@ -33,8 +31,7 @@ from pydantic import BaseModel, Field
 
 from fachwerk_mcp.code.project_settings import GateSettings
 from fachwerk_mcp.lsp import config as lsp_config
-from fachwerk_mcp.projectconfig import effective, first_use, keys, store
-from fachwerk_mcp.projectconfig.first_use import NotAsked, ProfileAnswer
+from fachwerk_mcp.projectconfig import effective, keys, store
 from fachwerk_mcp.projectconfig.service import (
     ELICITATION,
     ConfigError,
@@ -47,13 +44,12 @@ from fachwerk_mcp.toolsets.code.runtime import REFUSED, CallFailedError
 if TYPE_CHECKING:
     import threading
     from collections.abc import Awaitable, Callable
-    from pathlib import Path
 
     from fachwerk_mcp.toolsets.base import Toolkit
     from fachwerk_mcp.toolsets.code.runtime import Caller, CodeRuntime, Work
 
 USER: Final = "user (through the client)"
-#: the tools and the level each needs (a proposal is not a change of code: the notes' right is enough, see `Caller.permit`)
+#: the tools and the level each needs (a proposal is not a change of code: the right to propose settings is enough, see `Caller.permit`)
 LEVELS: Final = {
     "config_get": "read",
     "config_propose": "write",
@@ -74,6 +70,14 @@ class Confirm(BaseModel):
         default=True,
         description="apply this change to the settings of the project",
     )
+
+
+class NotAsked:
+    """Marker: the question was not put to the user (no form, or nothing to ask)."""
+
+    def __init__(self, reason: str = "") -> None:
+        """Keep the reason."""
+        self.reason = reason
 
 
 def can_ask(ctx: Context) -> bool:
@@ -120,14 +124,12 @@ def _signature(
 
 
 class ConfigTools:
-    """The configuration tools and the two questions to the user (a proposal, the first use)."""
+    """The configuration tools and the question to the user (a proposal)."""
 
     def __init__(self, runtime: CodeRuntime) -> None:
         """Bind the runtime; the proposals and the audit log live in the state folder of the server."""
         self.runtime = runtime
         self.service = ConfigService(runtime.state.dirs)
-        #: projects whose first-use question was declined or cancelled in this session (not asked again)
-        self.declined: set[Path] = set()
 
     def gate_table(self, caller: Caller) -> dict[str, Any]:
         """Return the `code_gate` table in force for the caller's project (global table of the user, the project's own keys on top)."""
@@ -147,7 +149,7 @@ class ConfigTools:
             return NotAsked("the client cannot ask")
         try:
             caller = self.runtime.caller(project)
-            caller.permit("config_propose", "write", memory=True)
+            caller.permit("config_propose", "write", proposal=True)
             checked = self.service.check(caller.project.root, parse_changes(changes))
         except (
             ToolError,
@@ -164,55 +166,6 @@ class ConfigTools:
             reason,
         )
         return Elicit(text, Confirm)
-
-    async def ask_first_use(
-        self,
-        project: str,
-        ctx: Context,
-    ) -> Elicit[ProfileAnswer] | NotAsked:
-        """Ask the user how the write gate should check this project (the resolver of the first-use question); once per project, only when the client can show a form."""
-        if not can_ask(ctx):
-            return NotAsked("the client cannot ask")
-        try:
-            caller = self.runtime.caller(project)
-        except ToolError:  # the call itself reports the unknown project
-            return NotAsked("no project")
-        root = caller.project.root
-        if (
-            GateSettings.from_table(self.gate_table(caller)).chosen
-            or root in self.declined
-        ):
-            return NotAsked("answered")
-        facts = await anyio.to_thread.run_sync(
-            first_use.gather_facts,
-            root,
-            self.gate_table(caller),
-        )
-        return Elicit(first_use.question_text(root.name, facts), ProfileAnswer)
-
-    async def settle_first_use(self, project: str, outcome: object) -> str:
-        """Store the answer to the first-use question (or remember that it was declined); returns a sentence for the answer of the tool, empty when nothing was asked."""
-        if getattr(outcome, "action", None) is None:
-            return ""
-        try:
-            root = self.runtime.caller(project).project.root
-        except ToolError:
-            return ""
-        data = getattr(outcome, "data", None)
-        if isinstance(data, ProfileAnswer):
-            await anyio.to_thread.run_sync(
-                lambda: first_use.choose(
-                    self.service,
-                    root,
-                    data.choice,
-                    via=ELICITATION,
-                ),
-            )
-            return f"The user chose the gate profile {data.choice} for this project."
-        if isinstance(data, NotAsked):
-            return ""
-        self.declined.add(root)
-        return "The user did not answer the question about the gate profile; the default (recommended) applies and the question is not asked again in this session."
 
     # -- the tools -------------------------------------------------------------------------
 
@@ -263,7 +216,7 @@ class ConfigTools:
             project,
             arguments,
             make_work,
-            memory=True,
+            proposal=True,
         )
 
     # -- the work of the tools (blocking: a worker thread) ----------------------------------
@@ -280,12 +233,12 @@ class ConfigTools:
             "Propose with config_propose(changes, reason); keys: "
             + ", ".join(keys.NAMES)
             + ". "
-            "The user confirms. Never proposable: the access level, allowed roots, the sandbox, commands outside it, the gate profile and its per-tool switches (only the user sets them).",
+            "The user confirms. Never proposable: the access level, allowed roots, the sandbox, the gate profile and its per-tool switches (only the user sets them).",
         )
         return "\n".join(lines)
 
     def missing(self, caller: Caller) -> list[str]:
-        """Return what cannot work as it should: no sandbox, no project interpreter, a language server that is missing, a gate profile nobody confirmed, proposals that wait."""
+        """Return what cannot work as it should: no sandbox, no project interpreter, a language server that is missing, gate settings that do not exist (any more), proposals that wait."""
         runtime = self.runtime
         dirs = runtime.state.dirs
         out: list[str] = []
@@ -293,7 +246,7 @@ class ConfigTools:
         state = bwrap.probe(enabled=paths.enabled)
         if not state.available:
             out.append(
-                f"sandbox: {state.reason or bwrap.NOT_USABLE}; run_tests and run_command refuse to run",
+                f"sandbox: {state.reason or bwrap.NOT_USABLE}; run_tests refuses to run",
             )
         report = effective.compute(caller.project.root, dirs)
         python = report.value_of("python")
@@ -304,12 +257,10 @@ class ConfigTools:
         out.extend(
             f"language server for {role}: {problem}"
             for role in (lsp_config.ROLE_TYPES, lsp_config.ROLE_LINT)
-            if (problem := runtime.hub.problem(role))
+            if (problem := runtime.hub.problem(role, caller.project.root))
         )
-        if not GateSettings.from_table(self.gate_table(caller)).chosen:
-            out.append(
-                "gate profile: the default (recommended) applies; the user has not confirmed it (fachwerk-mcp gate set ...)",
-            )
+        gate = GateSettings.from_table(self.gate_table(caller))
+        out.extend(f"gate settings: {problem}" for problem in gate.problems)
         pending = self.service.pending_count(caller.project.root)
         if pending:
             out.append(f"{pending} proposal(s) wait for the user (config_status)")
@@ -369,7 +320,7 @@ def pending_text(ident: str, *, asked: bool) -> str:
 
 
 def register_config(kit: Toolkit, runtime: CodeRuntime) -> ConfigTools:
-    """Register `config_get`, `config_propose` and `config_status`; returns the object that holds the questions (the registration of the toolbox uses it for the first use)."""
+    """Register `config_get`, `config_propose` and `config_status`; returns the object that holds the question."""
     tools = ConfigTools(runtime)
     project = inspect.Parameter(
         "project",
@@ -378,20 +329,9 @@ def register_config(kit: Toolkit, runtime: CodeRuntime) -> ConfigTools:
         annotation=str,
     )
     keyword = inspect.Parameter.KEYWORD_ONLY
-    first_use_parameter = inspect.Parameter(
-        "first_use",
-        keyword,
-        annotation=Annotated[
-            ElicitationResult[ProfileAnswer],
-            Resolve(tools.ask_first_use),
-        ],
-    )
 
-    async def get(**arguments: object) -> str:
-        project_name = str(arguments.get("project", ""))
-        note = await tools.settle_first_use(project_name, arguments.get("first_use"))
-        text = await tools.config_get(project_name)
-        return f"{note}\n{text}" if note else text
+    async def get(project: str = "") -> str:
+        return await tools.config_get(project)
 
     async def status(project: str = "") -> str:
         return await tools.config_status(project)
@@ -428,7 +368,7 @@ def register_config(kit: Toolkit, runtime: CodeRuntime) -> ConfigTools:
     built: dict[str, Callable[..., Awaitable[str]]] = {
         "config_get": _signature(
             get,
-            [project, first_use_parameter],
+            [project],
             "config_get",
             tools.config_get.__doc__ or "",
         ),

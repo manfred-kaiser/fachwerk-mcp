@@ -263,3 +263,8 @@ def test_dynamic_dependencies_are_counted_from_their_files(tmp_path: Path) -> No
         == "2 dependencies"
     )
     assert count_dependencies(tmp_path, {}) == "0 dependencies"
+    plugin = {"project": {"dynamic": ["dependencies"]}}
+    assert (
+        count_dependencies(tmp_path, plugin)
+        == "dependencies dynamic (source not recognized)"
+    )

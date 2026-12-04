@@ -2,25 +2,24 @@
 """Syntax helpers of the code tools: definitions with line ranges, the structure of a module and the structural comparison of two versions of a file.
 
 Standard library only (`ast`). The structural comparison is what keeps an edit honest: a tool that was meant to replace one function
-must not change anything else (a wrong indentation or a pasted block that does not fit shows up here), and a formatter must not change the syntax tree.
+must not change anything else (a wrong indentation or a pasted block that does not fit shows up here).
 """
 
 from __future__ import annotations
 
 import ast
 import copy
-import difflib
+import functools
 import re
-from typing import TYPE_CHECKING, Any
-
-if TYPE_CHECKING:
-    from collections.abc import Sequence
+from typing import Any
 
 type Definition = ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef
 type Diff = tuple[list[str], list[str], list[str]]
 
 MODULE_UNIT = "<module>"
 SHOWN_UNITS = 8
+#: how many texts the units are kept for: the original and every stage of a change over several files (the units are about three times the size of the text)
+UNIT_CACHE_SIZE = 32
 
 
 def short(node: ast.AST | None, limit: int = 80) -> str:
@@ -159,9 +158,12 @@ def find_variable(tree: ast.Module, parts: list[str]) -> ast.stmt | None:
 
 
 def normalized_dump(node: ast.AST) -> str:
-    """Return the syntax tree of a node as text without positions; docstrings are compared without differences in whitespace (formatters change them)."""
-    tree = copy.deepcopy(node)
-    for item in ast.walk(tree):
+    """Return the syntax tree of a node as text without positions; docstrings are compared without differences in whitespace.
+
+    The tree is not copied: the docstrings are normalized in place for the dump and put back before the function returns.
+    """
+    docstrings: list[tuple[ast.Constant, str]] = []
+    for item in ast.walk(node):
         if (
             isinstance(
                 item,
@@ -175,15 +177,27 @@ def normalized_dump(node: ast.AST) -> str:
                 and isinstance(first.value, ast.Constant)
                 and isinstance(first.value.value, str)
             ):
-                first.value.value = " ".join(first.value.value.split())
-    return ast.dump(tree)
+                docstrings.append((first.value, first.value.value))
+    try:
+        for constant, original in docstrings:
+            constant.value = " ".join(original.split())
+        return ast.dump(node)
+    finally:
+        for constant, original in docstrings:
+            constant.value = original
 
 
 def head_dump(node: Definition) -> str:
-    """Return the signature of a definition as text: name, decorators, arguments, return type, bases (the body does not count)."""
-    head = copy.deepcopy(node)
-    head.body = [ast.Pass()]
-    return ast.dump(head)
+    """Return the signature of a definition as text: name, decorators, arguments, return type, bases (the body does not count).
+
+    The node is not copied: its body is replaced for the dump and put back before the function returns.
+    """
+    body = node.body
+    node.body = [ast.Pass()]
+    try:
+        return ast.dump(node)
+    finally:
+        node.body = body
 
 
 class _Mask(ast.NodeTransformer):
@@ -222,8 +236,8 @@ class _Mask(ast.NodeTransformer):
         return self.take(node)
 
 
-def structure(tree: ast.Module) -> dict[str, str]:
-    """Split a module into units (the module code, every class without its members, every function or method): qualified name to normalized syntax tree text."""
+def _structure_of(tree: ast.Module) -> dict[str, str]:
+    """Return the units of a module like `structure`, but take the tree apart while doing so (the caller owns it and does not use it afterwards)."""
     units: dict[str, str] = {}
 
     def add(qual: str, text: str) -> None:
@@ -233,8 +247,7 @@ def structure(tree: ast.Module) -> dict[str, str]:
             key = f"{qual}#{number}"
         units[key] = text
 
-    def container(node: ast.Module | ast.ClassDef, qual: str) -> None:
-        masked = copy.deepcopy(node)
+    def container(masked: ast.Module | ast.ClassDef, qual: str) -> None:
         mask = _Mask(qual)
         body: list[ast.stmt] = []
         for stmt in masked.body:
@@ -252,9 +265,23 @@ def structure(tree: ast.Module) -> dict[str, str]:
     return units
 
 
+@functools.lru_cache(maxsize=UNIT_CACHE_SIZE)
+def _units_of_text(text: str) -> dict[str, str]:
+    """Return the units of a text (`SyntaxError` when it does not parse); the same text comes up several times in one call, the result is read only."""
+    return _structure_of(ast.parse(text))
+
+
+def structure(tree: ast.Module) -> dict[str, str]:
+    """Split a module into units (the module code, every class without its members, every function or method): qualified name to normalized syntax tree text.
+
+    The tree is left as it is (the work is done on a copy).
+    """
+    return _structure_of(copy.deepcopy(tree))
+
+
 def structure_diff(before: str, after: str) -> Diff:
     """Return (changed, added, removed) units between two versions of a Python file (`SyntaxError` when one of them does not parse)."""
-    old, new = structure(ast.parse(before)), structure(ast.parse(after))
+    old, new = _units_of_text(before), _units_of_text(after)
     return (
         sorted(q for q in old.keys() & new.keys() if old[q] != new[q]),
         sorted(set(new) - set(old)),
@@ -358,25 +385,6 @@ def imported_module(node: ast.ImportFrom, rel: str) -> str:
     package = rel.split("/")[:-1]
     base = package[: max(len(package) - (node.level - 1), 0)]
     return ".".join([*base, *([node.module] if node.module else [])])
-
-
-def line_opcodes(before: str, after: str) -> Sequence[tuple[str, int, int, int, int]]:
-    """Return the edit steps from the lines of `before` to the lines of `after` as `(tag, i1, i2, j1, j2)` (the opcodes of `difflib.SequenceMatcher`, without junk heuristics)."""
-    return difflib.SequenceMatcher(
-        None,
-        before.splitlines(),
-        after.splitlines(),
-        autojunk=False,
-    ).get_opcodes()
-
-
-def changed_lines(before: str, after: str) -> set[int]:
-    """Return the line numbers (from 1) of `after` that differ from `before`."""
-    changed: set[int] = set()
-    for tag, _i1, _i2, j1, j2 in line_opcodes(before, after):
-        if tag in {"replace", "insert"}:
-            changed.update(range(j1 + 1, j2 + 1))
-    return changed
 
 
 def name_positions(text: str, name: str) -> list[tuple[int, int]]:

@@ -8,17 +8,15 @@ from typing import TYPE_CHECKING
 import pytest
 
 from fachwerk_mcp.code import libs
-from fachwerk_mcp.code.adapter_base import Finding
+from fachwerk_mcp.code.findings import Finding
 from fachwerk_mcp.code.index import analyse_source
-from fachwerk_mcp.lsp import config as lsp_config
-from fachwerk_mcp.lsp.hub import LspHub
 from fachwerk_mcp.lsp.models import Location, Position, Range
-from tests.lsp.support import make_client, small_limits
+from tests.lsp.support import make_client, real_hub, small_limits, ty_program
 
 if TYPE_CHECKING:
     from pathlib import Path
 
-HAVE_TY = lsp_config.bundled("ty") is not None
+HAVE_TY = ty_program() is not None
 
 
 @pytest.fixture
@@ -315,13 +313,7 @@ def test_the_places_ty_gives_for_the_standard_library_are_recognized(
     root = tmp_path / "project"
     root.mkdir()
     (root / "t.py").write_text("import os\nx = os.path.join('a')\n")
-    with LspHub(
-        limits=small_limits(
-            request=30.0, start=30.0, diagnostic=30.0, registration=15.0
-        ),
-        python_for=lambda _root: "",
-        tick_seconds=3600,
-    ) as hub:
+    with real_hub() as hub:
         answer = hub.operations(root.resolve(), "types").definition(
             "t.py", 2, 13, include_external=True
         )

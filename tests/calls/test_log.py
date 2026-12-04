@@ -227,6 +227,9 @@ def test_the_log_is_rotated(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
         ("ruff found problems", "gate_lint"),
         ("mypy found problems", "gate_types"),
         ("The language server did not answer", "language_server"),
+        ("The change would also alter code outside of what was meant: f.", "structure"),
+        ("The change would also change code outside what was meant: f.", "structure"),
+        ("f is still used in 2 places; nothing was deleted.", "still_used"),
         ("completely unknown", "other"),
     ],
 )
@@ -275,3 +278,48 @@ def test_every_line_is_compact_json(tmp_path: Path) -> None:
     raw = (tmp_path / log.FILE_NAME).read_text(encoding="utf-8")
     assert raw.endswith("\n")
     assert json.loads(raw)["sec"] == 0.5
+
+
+def test_the_steps_of_a_call_are_logged_by_name_and_seconds_only(
+    tmp_path: Path,
+) -> None:
+    log.record(
+        "code_replace_in_symbol",
+        log.Outcome(
+            kind="ok",
+            seconds=21.0,
+            steps={"pylint": 6.8, "old pylint": 6.7, "rest": 1.0, LEAK: 9.0},
+        ),
+        state_dir=tmp_path,
+        root=tmp_path,
+    )
+    row = lines(tmp_path)[0]
+    assert row["steps"] == {"pylint": 6.8, "old pylint": 6.7, "rest": 1.0}
+    assert LEAK not in (tmp_path / log.FILE_NAME).read_text(encoding="utf-8")
+
+
+def test_a_call_without_steps_has_no_steps_field(tmp_path: Path) -> None:
+    log.record(
+        "code_grep",
+        log.Outcome(kind="ok", seconds=1.0),
+        state_dir=tmp_path,
+        root=tmp_path,
+    )
+    assert "steps" not in lines(tmp_path)[0]
+
+
+def test_slow_calls_name_the_three_longest_steps() -> None:
+    rows: list[dict[str, object]] = [
+        {
+            "t": "2026-12-03T10:00:00+0100",
+            "tool": "code_replace_in_symbol",
+            "sec": 21.0,
+            "wait": 0.0,
+            "kind": "ok",
+            "steps": {"pylint": 6.8, "old pylint": 6.7, "black": 2.0, "rest": 1.0},
+        },
+        {"t": "x", "tool": "code_grep", "sec": 9.0, "wait": 0.0, "kind": "ok"},
+    ]
+    text = log.slow_calls(rows)
+    assert "mostly: pylint 6.8 s, old pylint 6.7 s, black 2.0 s" in text
+    assert text.count("mostly:") == 1

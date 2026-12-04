@@ -10,6 +10,7 @@ from fachwerk_mcp.code.toolbox.file_edits import FileEdits
 from fachwerk_mcp.code.toolbox.files import FileAccess
 from fachwerk_mcp.code.toolbox.git_tools import GitTools
 from fachwerk_mcp.code.toolbox.helpers import ToolError
+from fachwerk_mcp.code.toolbox.library_tools import LibraryTools
 from fachwerk_mcp.code.toolbox.lsp_tools import LspTools
 from fachwerk_mcp.code.toolbox.moving import Moving
 from fachwerk_mcp.code.toolbox.notes import Notes
@@ -31,6 +32,7 @@ class Toolbox(  # pylint: disable=too-many-ancestors
     Moving,
     Running,
     LspTools,
+    LibraryTools,
     Notes,
     Writing,
     Renaming,

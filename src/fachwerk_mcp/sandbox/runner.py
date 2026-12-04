@@ -13,6 +13,7 @@ command fails on the read-only `.git` folder, the answer says so.
 
 from __future__ import annotations
 
+import os
 import re
 import shlex
 from dataclasses import replace
@@ -22,7 +23,7 @@ from typing import TYPE_CHECKING
 from fachwerk_mcp.sandbox import access, bwrap, interpreter
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Mapping, Sequence
 
     from fachwerk_mcp.sandbox.bwrap import RunLimits, SandboxSpec, SandboxState
 
@@ -138,12 +139,14 @@ def run_project_command(
     command: str,
     limits: RunLimits | None = None,
     environ: Mapping[str, str] | None = None,
+    pythonpath: Sequence[Path] = (),
 ) -> str:
     """Run one command without a shell in the project folder (`spec.work_dir`) in the sandbox; return how it ended and its output.
 
     `CommandError` for a bad command, a program that cannot be started or one the sandbox cannot show, `SandboxUnavailableError` when there is
     no sandbox (the command is not run). `spec.grants` are folders and files the user allowed for this command or session (shown read only, see
     `access.py`); what the interpreter `python` of the project needs is added here (`interpreter.interpreter_grants`).
+    `pythonpath` are folders of the project that come first on the import path, before an installed copy of the same package.
     """
     argv = _split(command)
     bwrap.build_command(state, spec, [])  # refuses early, before anything is prepared
@@ -158,6 +161,8 @@ def run_project_command(
     shown = interpreter.interpreter_grants(python, spec.home, spec.protected)
     full = with_grants(spec, list(shown.folders))
     environment = interpreter.command_environment(python, environ)
+    if pythonpath:
+        environment["PYTHONPATH"] = os.pathsep.join(str(item) for item in pythonpath)
     _refuse_unseen_program(argv, command, full, shown, environment.get("PATH"))
     argv = access.expand_tilde(argv, spec.home)
     try:

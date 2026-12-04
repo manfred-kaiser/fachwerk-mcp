@@ -5,6 +5,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from mcp.types import TextContent
+
 from fachwerk_mcp.lsp.hub import LspHub
 from fachwerk_mcp.server import build_server
 from fachwerk_mcp.settings import Settings
@@ -14,6 +16,7 @@ if TYPE_CHECKING:
 
     from mcp.client import Client
     from mcp.server.mcpserver import MCPServer
+    from mcp.types import CallToolResult
 
     from fachwerk_mcp.state import AppState
     from fachwerk_mcp.storage.dirs import Dirs
@@ -68,6 +71,9 @@ def make_project(parent: Path, name: str = "shop") -> Path:
         path = root / rel
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text, encoding="utf-8")
+    (root / "ty.toml").write_text(
+        '[rules]\nmissing-argument = "error"\n', encoding="utf-8"
+    )
     return root
 
 
@@ -78,17 +84,7 @@ def make_server(
     level: str = "run",
     line_tools: bool = False,
 ) -> MCPServer[AppState]:
-    """Return a server over the projects; without a hub, no language server is available.
-
-    These tests are about the tools and their plumbing on a toy project (`shop`), not about the strict recommended chain (pylint would call the unused argument of
-    the replacement in the tests of the edit tools a finding). So the gate runs the tools the project itself names, with its settings: the user configuration
-    of the test pins the profile `project` unless a test wrote its own file.
-    """
-    if not dirs.config_file.exists():
-        dirs.config.mkdir(parents=True, exist_ok=True)
-        dirs.config_file.write_text(
-            '[code_gate]\nprofile = "project"\nchosen = true\n', encoding="utf-8"
-        )
+    """Return a server over the projects; without a hub, no language server is available."""
     return build_server(
         Settings(roots=tuple(roots), level=level, line_tools=line_tools),
         dirs,
@@ -96,10 +92,19 @@ def make_server(
     )
 
 
+def text_of(result: CallToolResult) -> str:
+    """Return the text of the first part of an answer (the tools of the server answer in plain text)."""
+    part = result.content[0]
+    if not isinstance(part, TextContent):
+        msg = f"the answer is not text: {part!r}"
+        raise TypeError(msg)
+    return part.text
+
+
 async def call(client: Client, tool: str, /, **arguments: object) -> tuple[bool, str]:
     """Call a tool and return (failed, text)."""
     result = await client.call_tool(tool, arguments)
-    return result.is_error, result.content[0].text  # type: ignore[union-attr]
+    return result.is_error, text_of(result)
 
 
 async def names(client: Client) -> list[str]:
@@ -119,3 +124,14 @@ async def replace_net(
         new_source=source,
         project=project,
     )
+
+
+async def write_type_error_and_diagnose(client: Client, source: str) -> str:
+    """Write `source` (a `net` with a type error) into the shop (a write only reports on it) and check that `code_lsp_diagnostics` finds exactly one."""
+    failed, text = await replace_net(client, source)
+    assert not failed, text
+    assert "Checks: syntax ok" in text
+    failed, text = await call(client, "code_lsp_diagnostics", path="shop/pricing.py")
+    assert not failed
+    assert "1 error" in text
+    return text

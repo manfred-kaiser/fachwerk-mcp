@@ -1,0 +1,345 @@
+# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+"""The requirement of the server: ty, set up by the user in the project.
+
+The server works for a project only when ty is set up there: the program is in the environment of the project interpreter (else on `PATH`), the project configures it
+(`ty.toml` or `[tool.ty]` in `pyproject.toml`), ty finds the environment of the project and does not switch off the four rules the gate reports. The server ships
+no ty and no default configuration: which version runs and how it is configured is the decision of the user.
+
+`inspect_ty` looks at the files only (and asks the program for its version and its rule names, a few milliseconds); `blocker_message` is the text every tool answers with
+while something is missing, `status_text` the report of `setup_status`, `SETUP_GUIDE` the instructions for the language model (manual topic `setup`).
+"""
+
+from __future__ import annotations
+
+import functools
+import json
+import os
+import re
+import subprocess  # nosec B404
+import tomllib
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, Final
+
+from fachwerk_mcp.code import ty_probe
+from fachwerk_mcp.lsp.config import find_executable
+
+if TYPE_CHECKING:
+    from fachwerk_mcp.code.env import PythonEnv
+
+SECONDS: Final = 5.0
+PROJECT_ORIGIN: Final = "project interpreter"
+PATH_ORIGIN: Final = "PATH"
+#: the findings the gate passes on as advice: what kind of mistake -> the rule names of the ty versions that have it (a name the installed ty does not know is skipped)
+RULE_CONCEPTS: Final[dict[str, tuple[str, ...]]] = {
+    "attribute that does not exist": ("unresolved-attribute", "missing-attribute"),
+    "attribute of an optional value": ("missing-union-attribute",),
+    "name that is not in a module": ("missing-module-member",),
+    "missing argument": ("missing-argument",),
+    "too many arguments": ("too-many-positional-arguments",),
+    "keyword argument that does not exist": ("unknown-argument",),
+    "import that cannot be resolved": ("unresolved-import", "import-not-found"),
+}
+#: the concepts that may be switched off (they are reported when on); the others must be on for the server to be usable
+OPTIONAL_CONCEPTS: Final = frozenset(
+    {
+        "attribute of an optional value",
+        "name that is not in a module",
+        "keyword argument that does not exist",
+    }
+)
+IMPORT_RULES: Final = frozenset(RULE_CONCEPTS["import that cannot be resolved"])
+BLOCKED: Final = "fachwerk-mcp is not usable: ty is not set up for this project."
+#: the ty version this server was tested with (named in the instructions when the project has no ty yet)
+TESTED_TY: Final = "1.1.0"
+
+
+@dataclass(frozen=True)
+class TySetup:
+    """What the project has of the requirement."""
+
+    root: Path
+    #: the interpreter that was searched for the program (empty: none known)
+    searched: str = ""
+    #: the kind of environment the interpreter belongs to (`PythonEnv.kind`)
+    python_kind: str = ""
+    program: str = ""
+    origin: str = ""
+    version: str = ""
+    config: str = ""
+    environment: bool = False
+    #: the rules of `RULE_CONCEPTS` that the configuration switches off (concept names)
+    ignored: tuple[str, ...] = ()
+    #: the concepts that an `[[overrides]]` entry switches off for files other than tests
+    overridden: tuple[str, ...] = ()
+    #: the concepts for which the installed ty knows no rule name (empty: all seven are known)
+    unknown_concepts: tuple[str, ...] = ()
+    #: the installed ty told its rule names (`ty explain rule`)
+    names_known: bool = False
+    #: ty does not accept the configuration: its message, verbatim
+    config_error: str = ""
+    #: the site-packages folders ty chose when started in the project as the language server is (without `--python`)
+    uses: tuple[str, ...] = ()
+    #: the rule names of the installed ty that the gate reports
+    rules: tuple[str, ...] = ()
+    notes: tuple[str, ...] = field(default=())
+
+    def missing(self) -> list[str]:
+        """Return what is missing, one sentence each (empty: ty is set up)."""
+        out: list[str] = []
+        if not self.program:
+            where = (
+                f"the environment of the interpreter {self.searched}"
+                if self.searched
+                else "the environment of the project (no interpreter known)"
+            )
+            out.append(f"the ty program was not found (searched: {where}, then PATH)")
+        if not self.config:
+            out.append(
+                "no ty configuration (`ty.toml` or `[tool.ty]` in `pyproject.toml` of the project root)"
+            )
+        if not self.environment:
+            out.append(
+                "no environment (no project interpreter found, no `environment` in the ty configuration)"
+            )
+        if self.config_error:
+            out.append(f"ty does not accept the configuration:\n{self.config_error}")
+        out.extend(
+            f"the rule for the {name} is switched off in the ty configuration"
+            for name in self.ignored
+        )
+        out.extend(
+            f"the rule for the {name} is switched off by an `[[overrides]]` entry that is not limited to test files"
+            for name in self.overridden
+        )
+        return out
+
+    @property
+    def ready(self) -> bool:
+        """Tell whether ty is set up for the project."""
+        return not self.missing()
+
+    @property
+    def origin_text(self) -> str:
+        """Return `ty 1.1.0, project` for the answers (`PATH` for a program found there)."""
+        where = "project" if self.origin == PROJECT_ORIGIN else "PATH"
+        return f"ty {self.version or '(version unknown)'}, {where}"
+
+
+def _run(command: list[str]) -> str:
+    """Run a program of the project environment with a time limit and return its standard output (empty when it fails)."""
+    try:
+        done = subprocess.run(  # noqa: S603  # nosec B603 - the program was found in the environment of the project, arguments fixed
+            command,
+            timeout=SECONDS,
+            capture_output=True,
+            text=True,
+            check=False,
+            stdin=subprocess.DEVNULL,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return done.stdout if done.returncode == 0 else ""
+
+
+@functools.lru_cache(maxsize=32)
+def _version(program: tuple[str, float]) -> str:
+    """Return the version of a ty program (`1.1.0`); the key is the program and the time of its file, so a new version is noticed."""
+    words = _run([program[0], "--version"]).split()
+    return words[-1] if words else ""
+
+
+@functools.lru_cache(maxsize=32)
+def _rule_names(program: tuple[str, float]) -> frozenset[str]:
+    """Return the names of the rules the installed ty knows (the key as for `_version`)."""
+    try:
+        data = json.loads(
+            _run([program[0], "explain", "rule", "--output-format", "json"])
+        )
+    except ValueError:
+        return frozenset()
+    return frozenset(
+        str(item["name"]) for item in data if isinstance(item, dict) and "name" in item
+    )
+
+
+def _stamp(path: Path) -> float:
+    """Return the modification time of a file (0 when it is gone)."""
+    try:
+        return path.stat().st_mtime
+    except OSError:
+        return 0.0
+
+
+def _tables(root: Path) -> tuple[str, dict[str, Any]]:
+    """Return where the ty configuration of the project is (`ty.toml`, `pyproject.toml [tool.ty]`, empty for none) and its table."""
+    try:
+        data = tomllib.loads((root / "ty.toml").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        data = None
+    if data is not None:
+        return "ty.toml", data
+    try:
+        project = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return "", {}
+    table = project.get("tool", {}).get("ty")
+    return ("pyproject.toml [tool.ty]", table) if isinstance(table, dict) else ("", {})
+
+
+def _test_only(include: object) -> bool:
+    """Tell whether an `[[overrides]]` entry is limited to test files: it has `include` patterns and every one names tests."""
+    return (
+        isinstance(include, list)
+        and bool(include)
+        and all(isinstance(item, str) and "test" in item.lower() for item in include)
+    )
+
+
+def _after_overrides(levels: dict[str, Any], overrides: object) -> dict[str, Any]:
+    """Return the rule levels with the `[[overrides]]` entries applied that are not limited to test files (they hold for the code of the project)."""
+    out = dict(levels)
+    for entry in overrides if isinstance(overrides, list) else []:
+        if not isinstance(entry, dict) or _test_only(entry.get("include")):
+            continue
+        rules = entry.get("rules")
+        if not isinstance(rules, dict):
+            continue
+        if "all" in rules:
+            for candidates in RULE_CONCEPTS.values():
+                out.update(dict.fromkeys(candidates, rules["all"]))
+            out["all"] = rules["all"]
+        out.update(rules)
+    return out
+
+
+def _ignored(
+    table: dict[str, Any], names: frozenset[str]
+) -> tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]:
+    """Return the concepts whose every known rule is switched off, the rule names that are on, and the concepts that only an override for non-test files switches off."""
+    rules = table.get("rules")
+    levels = rules if isinstance(rules, dict) else {}
+    final = _after_overrides(levels, table.get("overrides"))
+    off: list[str] = []
+    overridden: list[str] = []
+    active: list[str] = []
+    for concept, candidates in RULE_CONCEPTS.items():
+        known = [name for name in candidates if not names or name in names]
+        on = [name for name in known if levels.get(name, levels.get("all")) != "ignore"]
+        still = [
+            name for name in known if final.get(name, final.get("all")) != "ignore"
+        ]
+        active.extend(on)
+        if known and concept not in OPTIONAL_CONCEPTS:
+            if not on:
+                off.append(concept)
+            elif not still:
+                overridden.append(concept)
+    return tuple(off), tuple(dict.fromkeys(active)), tuple(overridden)
+
+
+def inspect_ty(root: Path, env: PythonEnv) -> TySetup:
+    """Return what the project has of the requirement (nothing is run but `ty --version` and `ty explain rule`)."""
+    python = env.python if Path(env.python).is_absolute() else ""
+    program = (
+        find_executable("ty", python=python)
+        if python
+        else find_executable("ty", python="")
+    )
+    origin = ""
+    if program:
+        near = Path(python).parent if python else None
+        origin = (
+            PROJECT_ORIGIN
+            if near is not None and Path(program).parent == near
+            else PATH_ORIGIN
+        )
+    config, table = _tables(root)
+    stamp = _stamp(Path(program)) if program else 0.0
+    names = _rule_names((program, stamp)) if program else frozenset()
+    ignored, active, overridden = _ignored(table, names)
+    check = (
+        ty_probe.check_environment(program, root) if program else ty_probe.EnvCheck()
+    )
+    configured_env = isinstance(table.get("environment"), dict) and bool(
+        {"python", "root"} & set(table["environment"])
+    )
+    return TySetup(
+        root=root,
+        searched=python,
+        python_kind=env.kind,
+        program=program or "",
+        origin=origin,
+        version=_version((program, stamp)) if program else "",
+        config=config,
+        environment=env.found or configured_env,
+        ignored=ignored,
+        overridden=overridden,
+        unknown_concepts=tuple(
+            concept
+            for concept, candidates in RULE_CONCEPTS.items()
+            if names and not names.intersection(candidates)
+        ),
+        names_known=bool(names),
+        config_error=check.error,
+        uses=check.site_packages,
+        rules=(
+            tuple(name for name in active if not names or name in names)
+            if program and config
+            else ()
+        ),
+    )
+
+
+@dataclass
+class TyCache:
+    """The setup of each project, kept while nothing it was made from changed (`pyproject.toml`, `ty.toml`, the interpreter, the program)."""
+
+    found: dict[Path, tuple[tuple[object, ...], TySetup]] = field(default_factory=dict)
+
+    def get(self, root: Path, env: PythonEnv) -> TySetup:
+        """Return the setup of a project (looked at again after a change of one of the files)."""
+        program = (
+            find_executable(
+                "ty", python=env.python if Path(env.python).is_absolute() else ""
+            )
+            or ""
+        )
+        key = (
+            env.python,
+            env.found,
+            program,
+            _stamp(Path(program)) if program else 0.0,
+            _stamp(root / "pyproject.toml"),
+            _stamp(root / "ty.toml"),
+            _stamp(Path(env.python).parent.parent / "pyvenv.cfg"),
+        )
+        held = self.found.get(root)
+        if held is not None and held[0] == key:
+            return held[1]
+        setup = inspect_ty(root, env)
+        self.found[root] = (key, setup)
+        return setup
+
+
+DJANGO_DEPENDENCY: Final = re.compile(
+    r"(?im)^[^#\n]*[\"' ]django(?![\w-])\s*([=<>~!\[\"',]|$)"
+)
+DJANGO_FILES: Final = ("pyproject.toml", "setup.cfg", "tox.ini", "pytest.ini")
+
+
+def is_django(root: Path) -> bool:
+    """Tell whether the project looks like a Django project: `manage.py`, django in a dependency file, or `DJANGO_SETTINGS_MODULE` (environment or configuration)."""
+    if (root / "manage.py").is_file() or os.environ.get("DJANGO_SETTINGS_MODULE"):
+        return True
+    names = [*DJANGO_FILES, *(p.name for p in root.glob("requirements*.txt"))]
+    for name in names:
+        try:
+            text = (root / name).read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        if "DJANGO_SETTINGS_MODULE" in text:
+            return True
+        if name != "tox.ini" and DJANGO_DEPENDENCY.search(text):
+            return True
+    return False

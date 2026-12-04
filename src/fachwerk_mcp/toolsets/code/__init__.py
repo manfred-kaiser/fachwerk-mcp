@@ -1,5 +1,5 @@
 # Copyright 2026 The Fachwerk authors. Released under the MIT license.
-"""Tool set `code` (prefix `code_`): the tools of the code toolbox (overview, symbols, references, grep, reading, writing through the write gate, tests and commands) and the tools beside it (memories, server state, manual)."""
+"""Tool set `code` (prefix `code_`): the tools of the code toolbox (overview, symbols, references, grep, reading, writing through the write gate, and tests) and the tools beside it (settings, server state, manual)."""
 
 from __future__ import annotations
 
@@ -18,8 +18,8 @@ if TYPE_CHECKING:
 def register(kit: Toolkit, hub: LspHub | None = None) -> CodeRuntime:
     """Add the tools of this set to the server; `hub` is the language-server hub (default: the servers of the configuration). Returns the runtime that serves the calls."""
     runtime = CodeRuntime(kit.state, hub=hub)
-    config = register_config(kit, runtime)
-    for spec in register_toolbox(kit, runtime, config):
+    register_config(kit, runtime)
+    for spec in register_toolbox(kit, runtime):
         runtime.tools[spec.name] = spec.level
     register_extras(kit, runtime)
     return runtime

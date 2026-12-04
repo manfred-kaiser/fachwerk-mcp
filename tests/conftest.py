@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import sys
 from typing import TYPE_CHECKING
 
 import pytest
@@ -30,6 +31,16 @@ def dirs(tmp_path: Path) -> Dirs:
     )
 
 
+#: the ty configuration of the projects of the tests (the server needs one: the ty of the project, see `fachwerk_mcp.code.ty_setup`)
+TY_TOML = '[rules]\nmissing-argument = "error"\n'
+
+
+@pytest.fixture
+def ty_ready(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Name the interpreter of this suite as the interpreter of the projects: its environment has the ty program."""
+    monkeypatch.setenv("FACHWERK_MCP_PYTHON", sys.executable)
+
+
 @pytest.fixture
 def project(tmp_path: Path) -> Path:
     """Create a small Python project: `demo/` with a package, a test and a secret."""
@@ -42,4 +53,5 @@ def project(tmp_path: Path) -> Path:
     )
     (root / "pyproject.toml").write_text('[project]\nname = "demo"\n')
     (root / ".env").write_text("SECRET=1\n")
+    (root / "ty.toml").write_text(TY_TOML)
     return root

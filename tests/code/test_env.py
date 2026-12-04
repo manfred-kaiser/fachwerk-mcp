@@ -6,6 +6,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import os
+import sys
 from typing import TYPE_CHECKING
 
 import pytest
@@ -297,3 +298,59 @@ def test_project_environment_without_settings_looks_at_the_files(
 ) -> None:
     python = make_env(setup.root / ".venv")
     assert env.project_environment(setup.root, setup.environ).python == str(python)
+
+
+# -- the activated virtual environment (VIRTUAL_ENV) ------------------------------------------------------------
+
+
+def test_an_activated_environment_outside_of_the_project_is_found(setup: Setup) -> None:
+    python = make_env(setup.dir / "elsewhere" / "venv")
+    setup.environ["VIRTUAL_ENV"] = str(setup.dir / "elsewhere" / "venv")
+    found = setup.find()
+    assert (found.python, found.kind) == (str(python), "activated")
+    assert "activated virtual environment" in found.describe()
+
+
+def test_the_environment_of_the_server_itself_is_ignored(
+    setup: Setup, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    own = setup.dir / "server"
+    make_env(own)
+    monkeypatch.setattr(sys, "prefix", str(own))
+    setup.environ["VIRTUAL_ENV"] = str(own)
+    assert setup.find().kind == "path"
+    project = make_env(setup.root / ".venv")
+    assert setup.find().python == str(project)
+
+
+def test_the_setting_and_the_variable_win_over_the_activated_environment(
+    setup: Setup,
+) -> None:
+    make_env(setup.root / ".venv")
+    make_env(setup.dir / "active")
+    forced = make_env(setup.dir / "forced")
+    chosen = make_env(setup.dir / "chosen")
+    setup.environ["VIRTUAL_ENV"] = str(setup.dir / "active")
+    assert setup.find().kind == "activated"
+    setup.environ["FACHWERK_MCP_PYTHON"] = str(forced)
+    assert setup.find().kind == "forced"
+    assert setup.find(setting=str(chosen)).kind == "setting"
+
+
+def test_the_activated_environment_wins_over_the_one_in_the_project(
+    setup: Setup,
+) -> None:
+    make_env(setup.root / ".venv")
+    active = make_env(setup.dir / "active")
+    setup.environ["VIRTUAL_ENV"] = str(setup.dir / "active")
+    assert setup.find().python == str(active)
+
+
+def test_a_missing_activated_environment_is_named_and_the_search_goes_on(
+    setup: Setup,
+) -> None:
+    python = make_env(setup.root / ".venv")
+    setup.environ["VIRTUAL_ENV"] = str(setup.dir / "gone")
+    found = setup.find()
+    assert found.python == str(python)
+    assert "VIRTUAL_ENV names no environment" in found.describe()
