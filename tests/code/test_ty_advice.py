@@ -334,7 +334,7 @@ def reap(hub: LspHub, root: Path, kills: int, done: threading.Event) -> None:
     while seen < kills and not done.is_set():
         process = hub.client(root).process
         if process is None or not process.running or process.serial == last:
-            time.sleep(0.01)
+            time.sleep(0.001)
             continue
         last = process.serial
         assert process.proc is not None
@@ -376,6 +376,8 @@ def test_a_ty_that_dies_during_the_request_is_crashed(
     done = threading.Event()
     try:
         assert not advice.check("m.py", "", "y = 2\n").notice
+        # stop the running ty first: a warm ty answers within milliseconds, before the reaper has seen it
+        os.killpg(ty_group(made, root), signal.SIGSTOP)
         reaper = threading.Thread(target=reap, args=(made, root, 2, done))
         reaper.start()
         result = advice.check("m.py", "", "y = 3\n")
@@ -398,6 +400,8 @@ def test_a_ty_that_died_repeatedly_is_switched_off(
     done = threading.Event()
     try:
         assert not advice.check("m.py", "", "y = 2\n").notice
+        # stop the running ty first: a warm ty answers within milliseconds, before the reaper has seen it
+        os.killpg(ty_group(made, root), signal.SIGSTOP)
         reaper = threading.Thread(target=reap, args=(made, root, 2, done))
         reaper.start()
         first = advice.check("m.py", "", "y = 3\n")

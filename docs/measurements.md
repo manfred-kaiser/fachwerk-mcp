@@ -73,7 +73,7 @@ For these tasks the tests had to pass as well, and the new findings of `ty check
 ### What is counted
 
 - Turns: `num_turns` of the final result event of Claude Code. Seconds: its `duration_ms`. Output tokens: `usage.output_tokens`.
-- Context growth: the tokens of the context (uncached input, cache reads and cache writes) in the last model turn minus the first. The tool descriptions are in both and cancel out; what remains is what the work itself added.
+- Context growth: the tokens of the context (uncached input, cache reads and cache writes) in the last model turn minus the first. The tool descriptions are in both and cancel out; what remains is what the work itself added. The descriptions themselves are not free: the context of the first turn is about 9,100 tokens larger with the server (about 49,700 against 40,500, the same for all three models), because every tool description is in it.
 - Runs per cell: Opus 2, Haiku 3, Sonnet 2 (first set) and 4 (second set). One smoke-test run (`D`, `field`, Sonnet, number 0) is not counted.
 
 ## Results

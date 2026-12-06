@@ -5,7 +5,7 @@
 <h1 align="center">fachwerk-mcp</h1>
 
 <p align="center">
-  <strong>An MCP server that checks Python changes before your coding agent writes them.</strong><br>
+  <strong>Symbol tools for coding agents on Python projects. Finding callers took about half the turns or fewer, a rename a quarter to a third.</strong><br>
   Beta · tested on Linux
 </p>
 
@@ -16,92 +16,119 @@
   <a href="https://github.com/manfred-kaiser/fachwerk-mcp/blob/main/LICENSE"><img src="https://img.shields.io/github/license/manfred-kaiser/fachwerk-mcp" alt="License"></a>
 </p>
 
-<p align="center">
-  <img src="https://raw.githubusercontent.com/manfred-kaiser/fachwerk-mcp/main/docs/_static/demo.svg" width="760" alt="Demo: a change of four edits in three files uses yaml.load. The answer names the rule S506, the line and the safe alternative, and nothing is written. With yaml.safe_load all three files are written, with an advice about an unused variable.">
-</p>
+An MCP server that gives your agent an index of every function, class and method (every "symbol") in your Python project, so it looks things up by name instead of searching files. One call finds all callers of a function, reads one method instead of the whole file, or renames a function over many files. On a project of about 150 files, finding callers took 2 to 3 turns instead of 5 to 6, and a rename over three files 4 to 5 instead of 12 to 17.7, with every task solved. The write tools check each change with ruff (linter) and ty (type checker) before it is written.
 
 ## Quick start
 
-Needs Python 3.12+ and [uv](https://docs.astral.sh/uv/getting-started/installation/) (brings `uvx`), or `pip install fachwerk-mcp`. Your project needs its virtual environment with the dependencies installed (`.venv` in the project folder): ty reads your packages from there.
+Needs Python 3.12+ and [uv](https://docs.astral.sh/uv/getting-started/installation/) (brings `uvx`), or `pip install fachwerk-mcp`. Your project needs a virtual environment with its dependencies installed (a `.venv` in the project folder is found by itself): ty reads your packages from there.
 
-**1. Connect your client** from the project folder, before you start your agent (or restart it):
+**1. Connect your client.** Run this in the project folder, then start (or restart) your agent:
 
 ```sh
 uvx fachwerk-mcp init
 ```
 
-`init` finds the clients on your machine (Claude Code, Codex, OpenCode, Cursor, VS Code; Zed gets the entry printed), asks for each one whether to connect it, and writes nothing but the entry of that client. Name a client to skip the question (`uvx fachwerk-mcp init claude-code`), use `--all` to connect every client found without asking, or print the entry yourself (`uvx fachwerk-mcp print-config <client>`). Without a terminal (a script, an agent) and without a name it writes nothing and says what to name. Run it again whenever you like, an entry that exists stays.
+`init` finds the clients on your machine (Claude Code, Codex, OpenCode, Cursor, VS Code; for Zed it prints the entry) and asks for each one whether to connect it. It writes only that client's entry (for OpenCode, Cursor and VS Code a file in the project folder), and an entry that exists stays. Name a client to skip the question (`uvx fachwerk-mcp init claude-code`), use `--all` to connect every client found, or print an entry yourself (`uvx fachwerk-mcp print-config <client>`). For Claude Code the entry makes it load the tools from the first turn.
 
-**2. Check it** (optional): `uvx fachwerk-mcp doctor` checks the installation and the project, starts the server once the way a client does, and says what to do about each problem.
+**2. Check it** (optional): `uvx fachwerk-mcp doctor` checks the installation and the project, starts the server once as a client would, and says how to fix each problem.
 
-**3. Start working.** Nothing else has to be set up: ruff and ty are installed with the server, and ty needs no configuration. It is started with your project's `.venv`, so it knows the packages you installed there. A ty or a ty configuration your project has is respected. If something is really wrong (no environment found, a required ty rule switched off), the server answers with what and the command that fixes it, and `setup_status` lists it. More: [ty setup](https://github.com/manfred-kaiser/fachwerk-mcp/blob/main/docs/ty-setup.md), [Quick start in detail](https://github.com/manfred-kaiser/fachwerk-mcp/blob/main/docs/quickstart.md).
+**3. Start working.** ruff and ty come with the server and need no configuration; ty uses your ty configuration if you have one. If something is wrong (no environment found, a ty rule the checks depend on switched off), the server says what and gives the command that fixes it; `setup_status` lists the same. More: [ty setup](https://github.com/manfred-kaiser/fachwerk-mcp/blob/main/docs/ty-setup.md), [Quick start in detail](https://github.com/manfred-kaiser/fachwerk-mcp/blob/main/docs/quickstart.md).
+
+## Fewer turns
+
+Claude Code ran three tasks on a Python project of about 150 files ([ssh-mitm](https://github.com/ssh-mitm/ssh-mitm), commit d516621): name the callers of a function, rename a function over three files, and fix a seeded bug. A check after each run (the tests, or the list of callers against the real one) decided whether the task was solved. Every run in the table was solved. Each cell is the average of 2 runs (Opus, Sonnet) or 3 runs (Haiku). "Without" means the client's own search, read and edit tools; "with" means fachwerk-mcp loaded from the first turn.
+
+| Task | Model | Without fachwerk-mcp | With fachwerk-mcp |
+|---|---|---|---|
+| Callers of a function | Opus | 6 turns, 10 s | **3 turns, 5 s** |
+| | Sonnet | 6 turns, 9 s | **2 turns, 3 s** |
+| | Haiku | 5 turns, 8 s | **2.7 turns, 4 s** |
+| Rename over three files | Opus | 12 turns, 27 s | **4 turns, 15 s** |
+| | Sonnet | 15.5 turns, 28 s | **4 turns, 14 s** |
+| | Haiku | 17.7 turns, 27 s | **5 turns, 17 s** |
+| Fix a seeded bug | Opus | 9.5 turns, 20 s | 9 turns, 18 s |
+| | Sonnet | 8.5 turns, 14 s | 8.5 turns, 13 s |
+| | Haiku | 11 turns, 19 s | 11.3 turns, 18 s |
+
+Time fell with the turns: 4 to 6 s less for callers, 10 to 14 s less for a rename. The bug fix needed about the same number of turns with and without the tools. The tool descriptions add about 9,000 tokens to the first turn; the symbol tasks still needed half the turns or fewer. A second set of three tasks (change a signature, add a required field, rename a member shared by other classes) showed the same for Opus and Sonnet, averaged over the three: Opus 7 turns instead of 11.7, Sonnet 7.2 instead of 12.5. Haiku needed 10 either way.
+
+One project, six tasks, 2 or 3 runs each; the measurement covers turns and tokens, not code quality. [The full record](https://github.com/manfred-kaiser/fachwerk-mcp/blob/main/docs/measurements.md) has the setup, prompts, checks and data of every run, and `fachwerk-mcp measure` runs your own tasks on your own project with the same method.
+
+## Tools
+
+37 tools. The main ones are below; the [full list](https://github.com/manfred-kaiser/fachwerk-mcp/blob/main/docs/tools.md) describes each one. Access is `read` or `write` (default). The server gives the agent no shell and no test runner; it runs only ruff, ty and a read-only `git` (to find the files `code_check_changed` checks).
+
+- **Read and navigate:** `code_project_overview`, `code_outline`, `code_read_symbol` (one method, not the whole file), `code_grep` (hits grouped by the definition they are in), `code_read_library_source`
+- **Find and inspect:** `code_find_references`, `code_find_implementations` (from the index); `code_lsp_definition`, `code_lsp_hover`, `code_lsp_diagnostics` (ty)
+- **Change:** `code_rename_symbol`, `code_replace_symbol`, `code_replace_in_symbol`, `code_apply_changes`, `code_move_file`, `code_undo_changes`
+- **Check without writing:** `code_check`, `code_check_changed`
+
+How they behave:
+
+- **Rename by definition.** `code_rename_symbol` renames one definition with its overrides and calls; a second function of the same name stays, and a name already in use in that scope is refused. Calls whose receiver it cannot resolve are listed with file and line, so nothing is skipped silently (`mode="by_name"` renames them too). Strings, comments and other files are not touched, and the answer says so.
+- **All or nothing.** A change over several files (a rename, `code_apply_changes`, `code_move_file`) is written only if every file passes the gate.
+- **Moves keep imports working.** `code_move_file` fixes the imports in other files, relative ones too, and can move a single function or class with the imports it needs.
+- **Undo.** `code_undo_changes` takes back the last changes of the write tools; a change whose files you edited differently since stays untouched. Only changes made since the server started can be undone.
+- **Always current.** An answer of the index equals what a freshly built index would say. The index, settings and logs live in the XDG folders, not in your project.
+- **Local.** ruff, ty and the index run on your machine; the server makes no network calls of its own (`fachwerk-mcp measure` runs Claude Code, which does).
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/manfred-kaiser/fachwerk-mcp/main/docs/_static/architecture.svg" width="760" alt="OpenCode, Claude Code and other MCP clients connect over stdio or HTTP to one fachwerk-mcp server. The server holds a registry of allowed projects, a symbol index, ruff and ty as language server, and works on several Python projects.">
 </p>
 
-## How it works
+One client by default. For several projects or clients, `fachwerk-mcp serve` shares one server (HTTP, by default on `127.0.0.1`, bearer token).
 
-The `code_*` tools replace the client's Python file tools. Writes go through the [write gate](https://github.com/manfred-kaiser/fachwerk-mcp/blob/main/docs/gate.md), which checks the new text in memory:
+## Write gate
+
+Every change made with the `code_*` write tools goes through the [write gate](https://github.com/manfred-kaiser/fachwerk-mcp/blob/main/docs/gate.md), which checks the new text before anything is written. These tools replace the client's Python file tools. A finding either blocks the write or is advice: shown, with the change still written.
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/manfred-kaiser/fachwerk-mcp/main/docs/_static/demo.svg" width="760" alt="Demo: a change of four edits in three files uses yaml.load. The answer names the rule S506, the line and the safe alternative, and nothing is written. With yaml.safe_load all three files are written, with an advice about an unused variable.">
+</p>
 
 - **Syntax** for the lowest Python version of the project.
-- **Structure**: the change stays inside the definition it names.
-- **ruff** with a fixed rule set, ignoring your ruff configuration.
-- **[Security](https://github.com/manfred-kaiser/fachwerk-mcp/blob/main/docs/security-checks.md)**: ruff `S` rules in non-test files. Dangerous calls such as `yaml.load`, `eval` or `pickle` block, the rest is advice.
-- **ty** (installed with the server, your project's configuration is respected), as advice only.
+- **Structure**: a change stays inside the definition it names.
+- **ruff** with a fixed rule set, so the same change gets the same answer in every project; your ruff configuration is ignored. Rules for certain errors block (for example syntax errors); an unused import or variable is advice.
+- **[Security](https://github.com/manfred-kaiser/fachwerk-mcp/blob/main/docs/security-checks.md)**: ruff `S` rules in non-test files. Dangerous calls such as `yaml.load`, `eval` or `pickle` block. Other findings are advice.
+- **ty**: advice only, it never blocks a write. It uses your project's configuration.
 
-If a check blocks, nothing is written: the answer lists every finding with rule, line and safe alternative, and the agent retries. Otherwise the change is written. A change over several files (up to 20 changes in 10 files) is all or nothing. Only findings the old text did not have count.
+If a check blocks, nothing is written. The answer lists every finding with rule, line and safe alternative, and the agent retries. `code_apply_changes` takes up to 20 changes in 10 files. The gate judges only what a change introduces: findings that the old text already had do not count. The text that is written is the text the agent sent; there is no formatter and no automatic fix.
 
-## Fewer turns
+In a test on four projects, the blocking rules refused none of 867 harmless changes and none of 560 half-finished edit states (the changes and states were made by the author; [details](https://github.com/manfred-kaiser/fachwerk-mcp/blob/main/docs/why-ruff-and-ty.md)). The structure check once refused two correct edits; that bug is fixed. The gate is a first version and not tuned yet; tuning is planned.
 
-The best argument so far: **for tasks about symbols the agent needs fewer turns.** One call to `code_find_references` or `code_rename_symbol` replaces a series of searches, reads and edits, and every turn adds time and context.
+## Scope and limits
 
-An agent (Claude Code) got three tasks on a real Python project of about 150 files ([ssh-mitm](https://github.com/ssh-mitm/ssh-mitm), commit d516621): name the callers of a function, rename a function over three files, and fix a seeded bug. Each result was checked afterwards (the tests, or the list of callers against the real one), and every run in the table solved its task. Each cell shows turns, seconds and output tokens, averaged over the runs (Opus and Sonnet: 2 runs, Haiku: 3 runs):
-
-| Task | Model | Own tools only | fachwerk, tools loaded on demand | fachwerk, tools always loaded |
-|---|---|---|---|---|
-| Callers of a function | Opus | 6 turns, 10 s, 870 tokens | not measured | **3 turns, 5 s, 260 tokens** |
-| | Sonnet | 6 turns, 9 s, 980 tokens | 6 turns, 10 s, 1,130 tokens | **2 turns, 3 s, 170 tokens** |
-| | Haiku | 5 turns, 8 s, 1,620 tokens | 6 turns, 8 s, 1,630 tokens | **2.7 turns, 4 s, 550 tokens** |
-| Rename over three files | Opus | 12 turns, 27 s, 2,000 tokens | not measured | **4 turns, 15 s, 450 tokens** |
-| | Sonnet | 15.5 turns, 28 s, 2,700 tokens | 5.5 turns, 16 s, 660 tokens | **4 turns, 14 s, 450 tokens** |
-| | Haiku | 17.7 turns, 27 s, 4,000 tokens | 6.7 turns, 18 s, 1,510 tokens | **5 turns, 17 s, 1,230 tokens** |
-| Fix a seeded bug | Opus | 9.5 turns, 20 s, 1,690 tokens | not measured | 9 turns, 18 s, 1,220 tokens |
-| | Sonnet | 8.5 turns, 14 s, 1,400 tokens | 9 turns, 15 s, 1,430 tokens | 8.5 turns, 13 s, 1,150 tokens |
-| | Haiku | 11 turns, 19 s, 3,100 tokens | 10.7 turns, 19 s, 2,950 tokens | 11.3 turns, 18 s, 2,700 tokens |
-
-What it says: when the task is about symbols, the symbol tools save about half of the turns for finding callers and two thirds to three quarters for a rename, with all three models, the strongest (Opus) and the smallest (Haiku) alike. For the bug fix they change nothing. Claude Code loads the tools of an MCP server only when the model searches for them, and the model then writes with them but reads with its own search. That is why `init` registers the server with `alwaysLoad` (the right column). The tool descriptions add about 8,000 tokens of context to every turn, but the conversation itself grows much less: during the rename, the context grew by about 1,100 tokens with fachwerk and by about 7,300 with the own tools (Opus; Sonnet 1,000 and 4,800, Haiku 2,800 and 11,300). So the model has less to carry along and less to keep apart. Whether that also makes the results better is not measured here: every run solved its task. One answer out of six that used text search named the wrong function as a caller (Sonnet).
-
-A second set of three tasks (change a signature over five callers, add a required field, rename a member that other classes share; Opus 2 runs, Sonnet 4 runs, Haiku 3 runs per cell) showed the same for the two larger models: Opus needed 7 instead of 11.7 turns on average (signature 13.5 to 7.5, field 10.5 to 7.5, shadow 11 to 6) and 24 instead of 33 seconds, Sonnet 7.2 instead of 12.5 turns and 20 instead of 29 seconds. Haiku showed no difference there (12 against 12.7, 8.3 against 7, 10 against 10.3 turns).
-
-What it does not say: it is one project, six tasks the author chose, a few runs each, three models and one client. It counts turns and tokens, not the quality of the code. All runs were solved with and without the write gate, so the gate has not shown a measurable benefit yet: it refused one edit that was invalid Python (correctly), and it refused two correct edits (a fault the measurement uncovered, since fixed). Read it as a first sign that the direction is right, not as a benchmark. [The full record](https://github.com/manfred-kaiser/fachwerk-mcp/blob/main/docs/measurements.md) has the setup, the prompts, the checks, the versions, every table and the data of each run; `fachwerk-mcp measure` runs your own tasks the same way on your project.
+- The gate covers every change made with the `code_*` write tools, which change `.py` and `.pyi` files. Other files go through your client's tools.
+- The checks catch mistakes, not a hostile agent: `# noqa: S...` or `# nosec` in new code accepts a finding.
+- Version 0.x: interfaces can change.
+- Django: ty cannot see `Model.objects` without help, and it reports reverse relation names as missing even with django-stubs ([details](https://github.com/manfred-kaiser/fachwerk-mcp/blob/main/docs/ty-setup.md#django)).
 
 ## Related research
 
-Four preprints (2026, not peer reviewed; the author read their abstracts) touch the ideas behind fachwerk-mcp. None of them measures symbol tools or the number of turns: the result above stands on its own measurement.
+Published work on coding agents mostly points the same way as the measurement. Most are 2026 preprints, not peer reviewed unless noted, summarised from their abstracts. None tests these tools.
 
-- [Look Before You Leap: Pre-Action Verification for LLM Agents](https://arxiv.org/abs/2609.11957) (Althoubi): a cheap, deterministic check before an action takes effect catches 95.8 % of invalid shell commands at 10.0 % false positives. For code edits, edits addressed by line number corrupt files silently, and edits addressed by function name only hit the wrong function in 12.7 % of the cases of its benchmark. That is the reason to check that a change stays inside the definition it names.
-- [V³AST-Bench](https://arxiv.org/abs/2610.35188) (Feng et al.): in 86,496 runs of 11 models in 5 agent harnesses, recognising a risk in the text does not reliably stop a harmful action (Claude Opus 4.8 in Claude Code: verified harm on 20.9 % of the risk tasks). The authors ask for safety that is enforced while the agent works, which is what a blocking check does.
-- [AI Coding Agents Need Better Compiler Remarks](https://arxiv.org/abs/2604.13927) (Deo et al.): precise, structured feedback gave agents a 3.3 times higher success rate than ambiguous feedback in their compiler-optimisation tasks. The answers of the write gate name rule, line and a safe alternative for the same reason.
-- [Context Has a Price](https://arxiv.org/abs/2611.22238) (Yang et al.): with prefix caching, a shorter context does not make a run cheaper by itself, because agents may take more steps to make up for it. The measurement here counts turns and context, not prices.
+### Turns and context drive the cost of a run
 
-## Tools
+- [TurnCost](https://arxiv.org/abs/2610.15093) (Kumar, Pandey): in 600 coding-agent trajectories, the turn count explains 84% of the variance in log cost, the size of the observations 4%. The authors do not show that turns can be removed without losing task success; here every run was checked for success.
+- [The Limits of Long-Context Reasoning in Automated Bug Fixing](https://arxiv.org/abs/2602.16069) (Raju et al., ICLR 2026 workshop): successful agent trajectories usually stay under 20k to 30k tokens, and longer accumulated context correlates with lower success. [Understanding Code Agent Behaviour](https://arxiv.org/abs/2511.00197) (Majgaonkar et al.) found failed trajectories consistently longer than successful ones. Both are correlations: a hard task also makes a long one.
 
-Examples; the [full list](https://github.com/manfred-kaiser/fachwerk-mcp/blob/main/docs/tools.md) has 37.
+### Named code entities and purpose-built tools help
 
-- **Read and navigate:** `code_project_overview`, `code_read_symbol` (one method, not the whole file), `code_grep`
-- **Find and inspect:** `code_find_references`, `code_find_implementations` (symbol index); `code_lsp_definition`, `code_lsp_diagnostics` (ty, slower)
-- **Change:** `code_replace_symbol`, `code_apply_patch`, `code_replace_in_files`, `code_rename_symbol` (untyped receivers are listed, not renamed, unless `mode="by_name"`), `code_move_file`, `code_undo_changes`
-- **Check without writing:** `code_check`, `code_check_changed`
+- [SWE-agent](https://arxiv.org/abs/2405.15793) (Yang et al., NeurIPS 2024): language-model agents need interfaces designed for them, much as developers need IDEs.
+- [CODESTRUCT](https://arxiv.org/abs/2604.05407) (Kim et al., accepted at ACL 2026): an agent that reads and edits named code entities (AST nodes) instead of text spans improves Pass@1 by 1.2 to 5.0% and uses 12 to 38% fewer tokens for most models on SWE-Bench Verified.
+- [Formal Architecture Descriptors as Navigation Primitives](https://arxiv.org/abs/2604.13108) (Jin): giving the agent the architecture of the code reduces navigation steps by 33 to 44% in 24 localization tasks (one model, Claude Sonnet 4.6).
+- [Code Isn't Memory](https://arxiv.org/abs/2606.22417) (Bhola et al.): a structural codebase index had a lower cost per solved task than an agentic-grep baseline (compared across two agent harnesses; model fixed at Claude Opus 4.7, three seeds). The authors expect the benefit where changes span several files.
 
-## Limits
+### Checking before writing
 
-- Only changes made with the `code_*` write tools are checked. They change only `.py` and `.pyi` files.
-- The checks stop careless code, not a hostile agent: `# noqa: S...` or `# nosec` in new code accepts a finding.
-- Access levels are `read` and `write` (default). Not included: shell commands and git.
-- Several projects or clients: `fachwerk-mcp serve` (HTTP on `127.0.0.1`, bearer token).
-- Version 0.x: interfaces can change. macOS and Windows are not tested.
-- Django: ty cannot see `Model.objects` without help and reports reverse relation names as missing even with django-stubs ([Django](https://github.com/manfred-kaiser/fachwerk-mcp/blob/main/docs/ty-setup.md#django)).
-- Settings and caches live in the XDG folders, not in your project ([Security](https://github.com/manfred-kaiser/fachwerk-mcp/blob/main/docs/security.md)).
+- [Look Before You Leap: Pre-Action Verification for LLM Agents](https://arxiv.org/abs/2609.11957) (Althoubi): a cheap, deterministic check before an action takes effect caught 95.8% of invalid shell commands at 10.0% false positives. In its benchmark, edits addressed by function name hit the wrong function in 12.7% of cases; the structure check does not catch that, it only stops an edit that leaves the definition it names.
+- [V³AST-Bench](https://arxiv.org/abs/2610.35188) (Feng et al.): in 86,496 runs of 11 models in 5 harnesses, recognising a risk does not reliably stop a harmful action. The gate checks before anything is written, so it does not depend on the agent noticing the risk.
+- [AI Coding Agents Need Better Compiler Remarks](https://arxiv.org/abs/2604.13927) (Deo et al., a 3-page workshop paper): precise compiler remarks gave a 3.3 times higher success rate in compiler-optimisation tasks. The answers of the gate name rule, line and a safe alternative in the same spirit.
+
+### Cost, and where plain tools are enough
+
+- [Does a Language Server Save Tokens for Coding Agents?](https://arxiv.org/abs/2608.13568) (Xu): a preliminary study on Python and TypeScript with three Claude models, which found the answer "conditional and usually negative". Models default to grep for named symbols, and an added language server cost 6 to 118% more tokens. In multi-file renames grep solved every task, while a language server that only returns locations failed about three quarters of them by missing a call site. fachwerk-mcp answers references from its own index, and `code_rename_symbol` edits the files and lists what it left alone; the paper does not test that design.
+- [Tool Attention Is All You Need](https://arxiv.org/abs/2604.21816) (Sadani, Kumar): loading every tool description up front costs tokens on every turn, estimated at 10k to 60k with several servers (projections, not measurements). The descriptions of fachwerk-mcp are about 9,000 tokens, and the runs above include them.
+- [An Empirical Study of Harness Design for Coding Agents](https://arxiv.org/abs/2609.20804) (Fan et al.) and [Context Has a Price](https://arxiv.org/abs/2611.22238) (Yang et al.) both say turns are not the whole bill. Predefined tools help models that are weak with bash, strong bash users do well with bash alone, and with prefix caching shorter prompts do not guarantee cheaper runs. All three models gained on the symbol tasks here; the measurement counts turns and tokens, not prices.
 
 [Changelog](https://github.com/manfred-kaiser/fachwerk-mcp/blob/main/CHANGELOG.md) · Built on the official [MCP Python SDK](https://github.com/modelcontextprotocol/python-sdk). MIT licensed.

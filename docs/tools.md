@@ -1,6 +1,6 @@
 # Tool sets and access levels
 
-The server offers 37 tools by default (41 with `line_tools = true`, which adds `replace_lines`, `delete_lines` and `insert_at_line`). The names below are the names a client sees, with the
+The server offers 37 tools by default (40 with `line_tools = true`, which adds `replace_lines`, `delete_lines` and `insert_at_line`). The names below are the names a client sees, with the
 prefix `code_` for the code tools. Every tool takes an optional `project` (a folder name or an absolute path).
 
 ## Access levels
@@ -12,7 +12,7 @@ prefix `code_` for the code tools. Every tool takes an optional `project` (a fol
 
 A tool above the level of the caller is not listed and a direct call is refused.
 
-The server runs no shell commands, no tests and gives no git information. For those use the client itself or a separate MCP server. A level `run` of version 0.1 is still accepted as `write`, with a warning.
+The server gives the agent no shell and no test runner. It runs only ruff, ty and a read-only `git` (to list the changed files for `code_check_changed` and to recognise worktrees). For those use the client itself or a separate MCP server. A level `run` of version 0.1 is still accepted as `write`, with a warning.
 
 ## Tools by level
 
