@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """Builds the `MCPServer` of the official SDK: registers the tool sets, sets the instructions, owns the lifespan."""
 
 from __future__ import annotations
@@ -12,6 +12,7 @@ from pydantic import AnyHttpUrl
 
 from fachwerk_mcp import __version__
 from fachwerk_mcp.access import AccessMiddleware, ToolLevels
+from fachwerk_mcp.arguments import ArgumentCheck
 from fachwerk_mcp.auth import StoredTokenVerifier
 from fachwerk_mcp.compact import CompactToolList
 from fachwerk_mcp.projects.registry import ProjectRegistry
@@ -66,6 +67,7 @@ def build_server(
             await state.aclose()
 
     access = AccessMiddleware(settings, levels, token_required=state.token_required)
+    check = ArgumentCheck()
     auth = verifier = None
     if token_store is not None:
         auth = AuthSettings(
@@ -81,8 +83,9 @@ def build_server(
         lifespan=lifespan,
         auth=auth,
         token_verifier=verifier,
-        middleware=[access, CompactToolList()],
+        middleware=[access, check, CompactToolList()],
     )
     runtime = code.register(Toolkit(server, state, levels), lsp_hub)
     access.on_refusal = runtime.refused
+    check.bind(server, runtime.refused)
     return server

@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """The settings file of one project and the layers a setting can come from.
 
 The file is `Dirs.project_config(root)` (`$XDG_CONFIG_HOME/fachwerk-mcp/projects/<hash of the root>.toml`), never inside the project. It holds the keys of

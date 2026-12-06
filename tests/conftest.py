@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """Shared fixtures: every test runs in its own XDG folders and never touches the real home."""
 
 from __future__ import annotations
@@ -24,6 +24,12 @@ def anyio_backend() -> str:
 def _fresh_level_warnings() -> None:
     """Let every test see the warning about a deprecated level name again (it is printed once per process)."""
     warn_deprecated.cache_clear()
+
+
+@pytest.fixture(autouse=True)
+def _no_active_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Hide the virtual environment the suite was started from: a test that looks for the environment of a project must not find that of the caller."""
+    monkeypatch.delenv("VIRTUAL_ENV", raising=False)
 
 
 @pytest.fixture

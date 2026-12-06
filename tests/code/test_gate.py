@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """The write gate: syntax, structure, what blocks (only what is new), all or nothing over several files, the report and the settings of the gate."""
 
 from __future__ import annotations

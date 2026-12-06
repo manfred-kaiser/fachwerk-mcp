@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """Cancelling a call reaches the worker thread at once."""
 
 from __future__ import annotations

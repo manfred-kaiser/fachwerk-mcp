@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """A tool call that was cancelled must not write afterwards.
 
 The SDK reports a cancelled request to the client at once, so the client believes the change failed, but the worker thread of the call goes on: the SDK

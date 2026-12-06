@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """Running a checking tool as a program: a process with a time limit that gives up when the tool call is cancelled.
 
 The tool (ruff) runs as `<interpreter> -m <tool>`: no shell, a list of arguments, the candidate text on the standard input, a time limit, and the whole process group is killed

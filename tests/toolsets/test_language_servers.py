@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """The code tools with language servers: a scripted fake server (a line with `TYPE_ERROR` is an error), a missing server and the hub of the process.
 
 The tests with the real `ty` and `ruff` are in `test_real_servers.py`.
@@ -37,10 +37,10 @@ async def test_the_language_server_tools_report_diagnostics_and_hover(
         text = await write_type_error_and_diagnose(client, TYPE_ERROR_NET)
         assert "net (lines 4-7)" in text
         failed, text = await call(
-            client, "code_lsp_hover", path="shop/pricing.py", line=4, column=5
+            client, "code_lsp_hover", path="shop/pricing.py", line=4, symbol="net"
         )
         assert not failed
-        assert "pos=3:0" in text
+        assert "pos=3:4" in text  # the name `net` after `def `, zero based
 
 
 @pytest.mark.anyio

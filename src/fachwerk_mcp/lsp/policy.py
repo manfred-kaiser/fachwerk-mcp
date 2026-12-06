@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """What may pass between a client and a language server: allowed methods and `file:` addresses inside the root (pure functions, no I/O except `realpath`).
 
 A message that reaches a language server is not trusted: it may ask the questions of an IDE (`textDocument/*`, a few more) about files below the root of

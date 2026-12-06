@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """The language servers (`ruff` of the package, `ty` of the project) and the rules for the user configuration."""
 
 from __future__ import annotations

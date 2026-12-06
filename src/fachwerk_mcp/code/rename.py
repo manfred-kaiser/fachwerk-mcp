@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """Positions for renaming one definition (`rename_symbol` by symbol): the definition itself, its overrides and every use that the syntax assigns to it.
 
 The assignment is the one of `find_references` (`fachwerk_mcp.code.refs`: imports, aliases, modules, `self`/`cls`/`super()`, the family of the class, local variables that shadow a

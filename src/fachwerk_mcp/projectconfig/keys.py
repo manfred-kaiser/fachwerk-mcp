@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """The keys a proposal may name, what each may be set to, and the keys that only the user sets.
 
 A proposal of the model can change a setting only when the server can act on it and check its value: the interpreter, the source folders, the test runner (it only

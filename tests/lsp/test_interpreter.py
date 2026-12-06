@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """The interpreter of a project for the type server: its own environment, else the one of the main worktree."""
 
 from __future__ import annotations

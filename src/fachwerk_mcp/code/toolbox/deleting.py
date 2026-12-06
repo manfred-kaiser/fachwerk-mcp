@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 # ruff: noqa: FBT001, FBT002
 # A boolean parameter of a tool is part of the tool schema, so it stays positional.
 """The tools that take code away or take a change back: `delete_symbol`, `delete_file` and `undo_changes`.
@@ -10,6 +10,7 @@ imports that are broken afterwards. Every deletion is an undo group of the histo
 from __future__ import annotations
 
 import ast
+import re
 from typing import TYPE_CHECKING
 
 from fachwerk_mcp.code.insert import comment_block_start, remove_lines
@@ -33,11 +34,11 @@ from fachwerk_mcp.code.toolbox.helpers import (
     top_level_names,
     use_lines,
 )
-from fachwerk_mcp.code.toolbox.plans import Change
+from fachwerk_mcp.code.toolbox.plans import Change, Plan
 from fachwerk_mcp.code.toolbox.surface import ToolboxSurface
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Collection
 
     from fachwerk_mcp.code.toolbox.base import HistoryEntry
 
@@ -123,10 +124,10 @@ class Deleting(ToolboxSurface):
             else ""
         )
         return (
-            f"Warning: {name} is still used in {total} places in {files} files (found by name, lines as they are after the change): "
+            f"Check: the name {name} also occurs in {total} places in {files} files, which the index cannot tie to the deleted definition (found by name, lines as they are after the change): "
             + "; ".join(rows)
             + more
-            + ". Check or adapt."
+            + ". Look at them only if they could mean this definition."
         )
 
     def _broken_imports(self, files: list[str], modules: set[str]) -> str:
@@ -212,6 +213,7 @@ class Deleting(ToolboxSurface):
         wanted: str,
         start: int,
         end: int,
+        ignore: Collection[str] = (),
     ) -> tuple[list[str], int]:
         """Return the lines `file:line  source` and the number of the uses that would break when the definition `wanted` (lines `start`..`end` of `rel`) is deleted: the uses the syntax assigns to it, outside its own lines."""
         try:
@@ -224,13 +226,54 @@ class Deleting(ToolboxSurface):
             [p for p in places if p.how != "Definition"],
             unique=unique,
         )
-        uses = [p for p in uses if not (p.rel == rel and start <= p.line <= end)]
+        uses = [
+            p
+            for p in uses
+            if p.rel not in ignore and not (p.rel == rel and start <= p.line <= end)
+        ]
         rows = refs_to_notes(
             uses,
             {name: text.split("\n") for name, text in texts.items()},
             limit=BLOCKERS_SHOWN,
         )
         return rows, len(uses)
+
+    def _plan_delete_symbol(
+        self,
+        rel: str,
+        before: str,
+        symbol: str,
+        *,
+        force: bool = False,
+        ignore: Collection[str] = (),
+    ) -> Plan | str:
+        """Plan the deletion of a definition (with its decorators and the comments above it) from the text `before` of `rel`; a text instead of a plan is a refusal.
+
+        Uses the syntax assigns to the definition refuse the deletion unless `force`; uses in the files `ignore` (those a batch has already changed) do not count.
+        """
+        wanted = ".".join(parts_of(symbol))
+        tree = ast.parse(before)
+        node = find_definition(tree, parts_of(wanted)) or find_variable(
+            tree,
+            parts_of(wanted),
+        )
+        if node is None:
+            return f"{wanted} not found in {rel}. outline {rel} shows the names. Nothing was written."
+        start, end = node_span(node)
+        if not force:
+            rows, total = self._delete_blockers(rel, wanted, start, end, ignore)
+            if total:
+                more = f"\n(and {total - len(rows)} more)" if total > len(rows) else ""
+                return (
+                    f"{wanted} is still used in {total} places; nothing was deleted. Change the uses first or set force=true:\n"
+                    + "\n".join(rows)
+                    + more
+                )
+        lines = before.splitlines()
+        first = comment_block_start(lines, start - 1, node.col_offset) + 1
+        kept = remove_lines(lines, first, end, node.col_offset)
+        after = "\n".join(kept) + ("\n" if before.endswith("\n") else "")
+        return Plan(after, ("subtree", re.sub(r"#1$", "", wanted)))
 
     def delete_symbol(self, path: str, symbol: str, force: bool = False) -> str:
         """Delete a whole definition (function, class, method, module variable) with its decorators; while it is still used nothing happens, unless force=true.
@@ -246,28 +289,10 @@ class Deleting(ToolboxSurface):
         rel = self._python_file(path, "delete_symbol")
         before = self.files.read(rel)
         wanted = ".".join(parts_of(symbol))
-        tree = ast.parse(before)
-        node = find_definition(tree, parts_of(wanted)) or find_variable(
-            tree,
-            parts_of(wanted),
-        )
-        if node is None:
-            return f"{wanted} not found in {rel}. outline {rel} shows the names. Nothing was written."
-        start, end = node_span(node)
-        if not force:
-            rows, total = self._delete_blockers(rel, wanted, start, end)
-            if total:
-                more = f"\n(and {total - len(rows)} more)" if total > len(rows) else ""
-                return (
-                    f"{wanted} is still used in {total} places; nothing was deleted. Change the uses first or set force=true:\n"
-                    + "\n".join(rows)
-                    + more
-                )
-        lines = before.splitlines()
-        first = comment_block_start(lines, start - 1, node.col_offset) + 1
-        kept = remove_lines(lines, first, end, node.col_offset)
-        after = "\n".join(kept) + ("\n" if before.endswith("\n") else "")
-        text = self.write(rel, before, after, None, {})
+        plan = self._plan_delete_symbol(rel, before, wanted, force=force)
+        if isinstance(plan, str):
+            return plan
+        text = self.write(rel, before, plan.after, None, {})
         still = self._still_used(rel, wanted.rsplit(".", 1)[-1].split("#")[0])
         if still:
             text += "\n" + still

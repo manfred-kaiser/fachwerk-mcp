@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """The requirement of the server: ty, set up by the user in the project.
 
 The server works for a project only when ty is set up there: the program is in the environment of the project interpreter (else on `PATH`), the project configures it
@@ -12,10 +12,12 @@ while something is missing, `status_text` the report of `setup_status`, `SETUP_G
 from __future__ import annotations
 
 import functools
+import hashlib
 import json
 import os
 import re
 import subprocess  # nosec B404
+import sys
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -30,6 +32,7 @@ if TYPE_CHECKING:
 SECONDS: Final = 5.0
 PROJECT_ORIGIN: Final = "project interpreter"
 PATH_ORIGIN: Final = "PATH"
+BUNDLED_ORIGIN: Final = "installed with fachwerk-mcp"
 #: the findings the gate passes on as advice: what kind of mistake -> the rule names of the ty versions that have it (a name the installed ty does not know is skipped)
 RULE_CONCEPTS: Final[dict[str, tuple[str, ...]]] = {
     "attribute that does not exist": ("unresolved-attribute", "missing-attribute"),
@@ -39,6 +42,7 @@ RULE_CONCEPTS: Final[dict[str, tuple[str, ...]]] = {
     "too many arguments": ("too-many-positional-arguments",),
     "keyword argument that does not exist": ("unknown-argument",),
     "import that cannot be resolved": ("unresolved-import", "import-not-found"),
+    "call of a value that is not callable": ("not-callable",),
 }
 #: the concepts that may be switched off (they are reported when on); the others must be on for the server to be usable
 OPTIONAL_CONCEPTS: Final = frozenset(
@@ -46,6 +50,7 @@ OPTIONAL_CONCEPTS: Final = frozenset(
         "attribute of an optional value",
         "name that is not in a module",
         "keyword argument that does not exist",
+        "call of a value that is not callable",
     }
 )
 IMPORT_RULES: Final = frozenset(RULE_CONCEPTS["import that cannot be resolved"])
@@ -72,7 +77,7 @@ class TySetup:
     ignored: tuple[str, ...] = ()
     #: the concepts that an `[[overrides]]` entry switches off for files other than tests
     overridden: tuple[str, ...] = ()
-    #: the concepts for which the installed ty knows no rule name (empty: all seven are known)
+    #: the concepts for which the installed ty knows no rule name (empty: all are known)
     unknown_concepts: tuple[str, ...] = ()
     #: the installed ty told its rule names (`ty explain rule`)
     names_known: bool = False
@@ -82,6 +87,8 @@ class TySetup:
     uses: tuple[str, ...] = ()
     #: the rule names of the installed ty that the gate reports
     rules: tuple[str, ...] = ()
+    #: the configuration the server gives ty when the project has none and the project needs one (empty: none); it lives in the state folder of the server
+    defaults: str = ""
     notes: tuple[str, ...] = field(default=())
 
     def missing(self) -> list[str]:
@@ -94,10 +101,6 @@ class TySetup:
                 else "the environment of the project (no interpreter known)"
             )
             out.append(f"the ty program was not found (searched: {where}, then PATH)")
-        if not self.config:
-            out.append(
-                "no ty configuration (`ty.toml` or `[tool.ty]` in `pyproject.toml` of the project root)"
-            )
         if not self.environment:
             out.append(
                 "no environment (no project interpreter found, no `environment` in the ty configuration)"
@@ -121,8 +124,10 @@ class TySetup:
 
     @property
     def origin_text(self) -> str:
-        """Return `ty 1.1.0, project` for the answers (`PATH` for a program found there)."""
-        where = "project" if self.origin == PROJECT_ORIGIN else "PATH"
+        """Return `ty 1.1.0, project` for the answers (`PATH` for a program found there, `bundled` for the one installed with the server)."""
+        where = {PROJECT_ORIGIN: "project", BUNDLED_ORIGIN: "bundled"}.get(
+            self.origin, "PATH"
+        )
         return f"ty {self.version or '(version unknown)'}, {where}"
 
 
@@ -238,28 +243,80 @@ def _ignored(
     return tuple(off), tuple(dict.fromkeys(active)), tuple(overridden)
 
 
-def inspect_ty(root: Path, env: PythonEnv) -> TySetup:
-    """Return what the project has of the requirement (nothing is run but `ty --version` and `ty explain rule`)."""
-    python = env.python if Path(env.python).is_absolute() else ""
-    program = (
-        find_executable("ty", python=python)
-        if python
-        else find_executable("ty", python="")
+def server_python() -> str:
+    """Return the interpreter that runs the server; the ty installed with the server stands next to it."""
+    return sys.executable
+
+
+def find_program(python: str) -> str:
+    """Return the ty program for a project: the one in the environment of the project interpreter, else the one installed with the server, else the one on `PATH` (empty: none).
+
+    The program of the project comes first so that the version the project pins is the one that runs; the one of the server comes before `PATH` so that a ty the user
+    happens to have elsewhere does not change what the server was tested with. Whichever program it is, it is started with the virtual environment of the project
+    interpreter (`ty_probe.project_environ`, and the language server does the same), so it sees the packages of the project.
+    """
+    return (
+        find_executable("ty", python=python, path="")
+        or find_executable("ty", python=server_python(), path="")
+        or find_executable("ty", python="")
+        or ""
     )
-    origin = ""
-    if program:
-        near = Path(python).parent if python else None
-        origin = (
-            PROJECT_ORIGIN
-            if near is not None and Path(program).parent == near
-            else PATH_ORIGIN
-        )
+
+
+def _origin(program: str, python: str) -> str:
+    """Return where a ty program comes from (`PROJECT_ORIGIN`, `BUNDLED_ORIGIN` or `PATH_ORIGIN`; empty without a program)."""
+    if not program:
+        return ""
+    folder = Path(program).parent
+    if python and folder == Path(python).parent:
+        return PROJECT_ORIGIN
+    if server_python() and folder == Path(server_python()).parent:
+        return BUNDLED_ORIGIN
+    return PATH_ORIGIN
+
+
+#: what ty is told for Django without django-stubs: ty cannot see models, managers or fields without them and would report them as missing attributes
+DJANGO_DEFAULTS: Final = (
+    "# written by fachwerk-mcp: Django without django-stubs is read as Any, so that\n"
+    "# models, managers and fields raise no findings that are none\n"
+    "[analysis]\n"
+    'replace-imports-with-any = ["django", "django.**"]\n'
+)
+
+
+def default_config(python: str, config: str, folder: Path | None) -> str:
+    """Return the configuration file the server gives ty (empty: none): only when the project has no ty configuration, Django is installed in its environment and django-stubs is not.
+
+    The file is written into `folder` (the state folder of the server, never the project) and named by its content.
+    """
+    if config or folder is None or not python:
+        return ""
+    if not ty_probe.installed_version(python, "django") or ty_probe.installed_version(
+        python, "django-stubs"
+    ):
+        return ""
+    digest = hashlib.sha256(DJANGO_DEFAULTS.encode()).hexdigest()[:10]
+    path = folder / f"ty-django-{digest}.toml"
+    if not path.is_file():
+        folder.mkdir(parents=True, exist_ok=True)
+        path.write_text(DJANGO_DEFAULTS, encoding="utf-8")
+    return str(path)
+
+
+def inspect_ty(root: Path, env: PythonEnv, folder: Path | None = None) -> TySetup:
+    """Return what the project has of the requirement (nothing is run but `ty --version`, `ty explain rule` and one `ty check` of an empty file); `folder` is where the server may keep a configuration for ty."""
+    python = env.python if Path(env.python).is_absolute() else ""
+    program = find_program(python)
+    origin = _origin(program, python)
     config, table = _tables(root)
+    defaults = default_config(python, config, folder)
     stamp = _stamp(Path(program)) if program else 0.0
     names = _rule_names((program, stamp)) if program else frozenset()
     ignored, active, overridden = _ignored(table, names)
     check = (
-        ty_probe.check_environment(program, root) if program else ty_probe.EnvCheck()
+        ty_probe.check_environment(program, root, active=python, config_file=defaults)
+        if program
+        else ty_probe.EnvCheck()
     )
     configured_env = isinstance(table.get("environment"), dict) and bool(
         {"python", "root"} & set(table["environment"])
@@ -268,7 +325,7 @@ def inspect_ty(root: Path, env: PythonEnv) -> TySetup:
         root=root,
         searched=python,
         python_kind=env.kind,
-        program=program or "",
+        program=program,
         origin=origin,
         version=_version((program, stamp)) if program else "",
         config=config,
@@ -285,9 +342,10 @@ def inspect_ty(root: Path, env: PythonEnv) -> TySetup:
         uses=check.site_packages,
         rules=(
             tuple(name for name in active if not names or name in names)
-            if program and config
+            if program
             else ()
         ),
+        defaults=defaults,
     )
 
 
@@ -297,14 +355,10 @@ class TyCache:
 
     found: dict[Path, tuple[tuple[object, ...], TySetup]] = field(default_factory=dict)
 
-    def get(self, root: Path, env: PythonEnv) -> TySetup:
-        """Return the setup of a project (looked at again after a change of one of the files)."""
-        program = (
-            find_executable(
-                "ty", python=env.python if Path(env.python).is_absolute() else ""
-            )
-            or ""
-        )
+    def get(self, root: Path, env: PythonEnv, folder: Path | None = None) -> TySetup:
+        """Return the setup of a project (looked at again after a change of one of the files); `folder` is where the server may keep a configuration for ty."""
+        python = env.python if Path(env.python).is_absolute() else ""
+        program = find_program(python)
         key = (
             env.python,
             env.found,
@@ -313,11 +367,13 @@ class TyCache:
             _stamp(root / "pyproject.toml"),
             _stamp(root / "ty.toml"),
             _stamp(Path(env.python).parent.parent / "pyvenv.cfg"),
+            bool(python and ty_probe.installed_version(python, "django")),
+            bool(python and ty_probe.installed_version(python, "django-stubs")),
         )
         held = self.found.get(root)
         if held is not None and held[0] == key:
             return held[1]
-        setup = inspect_ty(root, env)
+        setup = inspect_ty(root, env, folder)
         self.found[root] = (key, setup)
         return setup
 

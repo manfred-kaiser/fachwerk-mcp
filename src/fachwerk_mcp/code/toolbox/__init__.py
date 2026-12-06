@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """The toolbox of the code tools: one object per project whose public methods are the tools, split into topic modules (mixins on `ToolboxSurface`)."""
 
 from __future__ import annotations

@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """What the server can find out about a project before ty is set up, and what ty itself says about the project.
 
 Two kinds of facts. `probe_project` reads files only (nothing of the project is started): the project interpreter and its Python version, the target version, the layout
@@ -8,13 +8,19 @@ ty program of the project (a single empty file, or the whole project under a tim
 
 from __future__ import annotations
 
+import os
 import re
 import subprocess  # nosec B404
 import tempfile
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Final
+from typing import TYPE_CHECKING, Any, Final
+
+from fachwerk_mcp.lsp.freshness import venv_of
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
 
 #: seconds that the check of the configuration and the environment may take (an empty file: a few milliseconds)
 CHECK_SECONDS: Final = 5.0
@@ -40,6 +46,20 @@ PYTHON_REQUIRES: Final = re.compile(
 )
 REQUIREMENT_LINE: Final = re.compile(r"^\s*[A-Za-z0-9][A-Za-z0-9._-]*")
 DEV_WORDS: Final = ("dev", "test", "doc", "lint", "check", "ci")
+#: folders that hold no code of the project (environments, caches, builds, vendored packages)
+SKIP_FOLDERS: Final = frozenset(
+    {
+        "venv",
+        "env",
+        "node_modules",
+        "site-packages",
+        "build",
+        "dist",
+        "__pycache__",
+    }
+)
+#: the most folders that `find_modules` looks at
+FIND_LIMIT: Final = 5000
 
 
 @dataclass(frozen=True)
@@ -66,6 +86,10 @@ class ProjectFacts:
     requirement_files: tuple[str, ...] = ()
     #: names of dependency groups and extras that look like development, test or documentation packages
     dev_groups: tuple[str, ...] = ()
+    #: the extras (`[project.optional-dependencies]`) among them
+    dev_extras: tuple[str, ...] = ()
+    #: the dependency groups (`[dependency-groups]`, PEP 735) among them
+    dev_dependency_groups: tuple[str, ...] = ()
     hatch_envs: tuple[str, ...] = ()
     django: bool = False
     django_version: str = ""
@@ -98,6 +122,8 @@ class Sweep:
     unresolved: int = 0
     #: the top-level modules that cannot be resolved, most frequent first
     modules: tuple[tuple[str, int], ...] = ()
+    #: for each of these modules the files that import it (absolute paths, in the order of ty)
+    importers: tuple[tuple[str, tuple[str, ...]], ...] = ()
     #: warnings of ty about the configuration itself (an unknown rule name)
     warnings: tuple[str, ...] = field(default=())
 
@@ -163,14 +189,29 @@ def _target_version(root: Path, pyproject: dict[str, Any]) -> tuple[str, str]:
     return "", ""
 
 
+def _dev_names(table: object) -> tuple[str, ...]:
+    """Return the names in a table of dependency groups or extras that are for development, tests or documentation."""
+    if not isinstance(table, dict):
+        return ()
+    return tuple(
+        dict.fromkeys(n for n in table if any(word in n.lower() for word in DEV_WORDS))
+    )
+
+
+def _dev_extras(pyproject: dict[str, Any]) -> tuple[str, ...]:
+    """Return the extras (`[project.optional-dependencies]`) that are for development, tests or documentation."""
+    return _dev_names(pyproject.get("project", {}).get("optional-dependencies"))
+
+
+def _dev_dependency_groups(pyproject: dict[str, Any]) -> tuple[str, ...]:
+    """Return the dependency groups (`[dependency-groups]`) that are for development, tests or documentation."""
+    return _dev_names(pyproject.get("dependency-groups"))
+
+
 def _groups(pyproject: dict[str, Any]) -> tuple[str, ...]:
     """Return the names of the dependency groups and extras that are for development, tests or documentation."""
-    names = [
-        *pyproject.get("dependency-groups", {}),
-        *pyproject.get("project", {}).get("optional-dependencies", {}),
-    ]
     return tuple(
-        dict.fromkeys(n for n in names if any(word in n.lower() for word in DEV_WORDS))
+        dict.fromkeys((*_dev_dependency_groups(pyproject), *_dev_extras(pyproject)))
     )
 
 
@@ -226,6 +267,8 @@ def probe_project(
         managers=_managers(root, pyproject),
         requirement_files=tuple(p.name for p in sorted(root.glob("requirements*.txt"))),
         dev_groups=_groups(pyproject),
+        dev_extras=_dev_extras(pyproject),
+        dev_dependency_groups=_dev_dependency_groups(pyproject),
         hatch_envs=tuple(envs) if isinstance(envs, dict) else (),
         django=django,
         django_version=(
@@ -237,7 +280,17 @@ def probe_project(
     )
 
 
-def _run(command: list[str], seconds: float) -> tuple[int, str]:
+def project_environ(python: str) -> dict[str, str] | None:
+    """Return the process environment for ty with `VIRTUAL_ENV` set to the virtual environment of the project interpreter, as for the language server, so ty sees the packages of the project wherever the ty program itself lives (None: nothing to add)."""
+    venv = venv_of(python)
+    if venv is None:
+        return None
+    return {**os.environ, "VIRTUAL_ENV": str(venv)}
+
+
+def _run(
+    command: list[str], seconds: float, environ: dict[str, str] | None = None
+) -> tuple[int, str]:
     """Run ty with a time limit; return the exit code and standard output and error together (`-1` and the reason when it did not finish)."""
     try:
         done = subprocess.run(  # noqa: S603  # nosec B603 - the program was found in the environment of the project, arguments fixed
@@ -247,6 +300,7 @@ def _run(command: list[str], seconds: float) -> tuple[int, str]:
             text=True,
             check=False,
             stdin=subprocess.DEVNULL,
+            env=environ,
         )
     except subprocess.TimeoutExpired:
         return -1, f"timeout after {seconds:g} s"
@@ -263,11 +317,18 @@ def _config_error(output: str) -> str:
     return output[start:].strip()[:MESSAGE_LIMIT]
 
 
-def check_environment(program: str, root: Path, python: str = "") -> EnvCheck:
+def check_environment(
+    program: str,
+    root: Path,
+    python: str = "",
+    *,
+    active: str = "",
+    config_file: str = "",
+) -> EnvCheck:
     """Start ty on one empty file in the project and return its complaint about the configuration and the site-packages it chose.
 
-    With `python` the environment is given on the command line, without it ty decides as the language server does (the configuration, a `.venv` in the project,
-    the activated environment, `python3` of the search path).
+    With `python` the environment is given on the command line, without it ty decides as the language server does (the configuration, the activated environment, a `.venv`
+    in the project, `python3` of the search path); `active` is the project interpreter whose virtual environment is activated for ty, as the language server does.
     """
     with tempfile.TemporaryDirectory() as folder:
         empty = Path(folder) / "empty.py"
@@ -275,7 +336,9 @@ def check_environment(program: str, root: Path, python: str = "") -> EnvCheck:
         command = [program, "check", "--project", str(root), "-vv", "--no-progress"]
         if python:
             command += ["--python", python]
-        _, output = _run([*command, str(empty)], CHECK_SECONDS)
+        if config_file:
+            command += ["--config-file", config_file]
+        _, output = _run([*command, str(empty)], CHECK_SECONDS, project_environ(active))
     error = _config_error(output)
     found = SITE_PACKAGES.search(output)
     dirs = (
@@ -288,7 +351,7 @@ def check_environment(program: str, root: Path, python: str = "") -> EnvCheck:
     return EnvCheck(error, dirs)
 
 
-def sweep(program: str, root: Path, python: str = "") -> Sweep:
+def sweep(program: str, root: Path, python: str = "", config_file: str = "") -> Sweep:
     """Run `ty check` over the project (its configuration, `python` as environment when given) under a time limit and summarise the findings."""
     command = [
         program,
@@ -301,7 +364,9 @@ def sweep(program: str, root: Path, python: str = "") -> Sweep:
     ]
     if python:
         command += ["--python", python]
-    code, output = _run([*command, str(root)], SWEEP_SECONDS)
+    if config_file:
+        command += ["--config-file", config_file]
+    code, output = _run([*command, str(root)], SWEEP_SECONDS, project_environ(python))
     if code == -1:
         return Sweep(reason=output)
     error = _config_error(output)
@@ -309,6 +374,7 @@ def sweep(program: str, root: Path, python: str = "") -> Sweep:
         return Sweep(ran=True, error=error)
     total = 0
     modules: dict[str, int] = {}
+    importers: dict[str, dict[str, None]] = {}
     unresolved = 0
     warnings: list[str] = []
     for line in output.splitlines():
@@ -322,6 +388,7 @@ def sweep(program: str, root: Path, python: str = "") -> Sweep:
             name = MODULE.search(found["message"])
             top = name["name"].split(".")[0] if name else found["message"][:40]
             modules[top] = modules.get(top, 0) + 1
+            importers.setdefault(top, {})[found["path"]] = None
         elif rule == "unknown-rule" and len(warnings) < NAMES_LIMIT:
             warnings.append(line[:200])
     ranked = sorted(modules.items(), key=lambda item: (-item[1], item[0]))
@@ -330,5 +397,34 @@ def sweep(program: str, root: Path, python: str = "") -> Sweep:
         total=total,
         unresolved=unresolved,
         modules=tuple(ranked),
+        importers=tuple((name, tuple(importers[name])) for name, _ in ranked),
         warnings=tuple(warnings),
     )
+
+
+def find_modules(root: Path, names: Iterable[str]) -> dict[str, str]:
+    """Return for each name that is a module of the project (`<name>.py`, `<name>.pyi` or a package with `__init__.py`) the folder it lies in, relative to the project root (`.` for the root itself).
+
+    The environment, hidden and build folders are not searched; at most `FIND_LIMIT` folders are looked at. The first folder in the order of the walk wins.
+    """
+    wanted = set(names)
+    found: dict[str, str] = {}
+    for visited, (folder, dirs, files) in enumerate(os.walk(root)):
+        dirs[:] = sorted(
+            d
+            for d in dirs
+            if d not in SKIP_FOLDERS
+            and not d.startswith(".")
+            and not d.endswith(".egg-info")
+        )
+        if visited >= FIND_LIMIT:
+            break
+        here = Path(folder)
+        for name in sorted(wanted - found.keys()):
+            if (
+                f"{name}.py" in files
+                or f"{name}.pyi" in files
+                or (name in dirs and (here / name / "__init__.py").is_file())
+            ):
+                found[name] = here.relative_to(root).as_posix()
+    return found

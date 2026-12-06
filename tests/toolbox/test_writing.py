@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """The writing tools `replace_symbol`, `add_code`, `replace_in_symbol` and `check`, and the write step they share (`write`, `_commit`).
 
 The toolbox is composed from the mixins under test and doubles (`tests/toolbox/support_writing.py`); the gate is the real one with black, isort and the built-in lint.
@@ -32,12 +32,18 @@ DUP = (
     "class A:\n    @property\n    def v(self) -> int:\n        return 1\n\n"
     "    @v.setter\n    def v(self, value: int) -> None:\n        pass\n"
 )
+TWINS = (
+    "class First:\n    def run(self) -> int:\n        return 1\n\n\n"
+    "class Second:\n    def run(self) -> int:\n        return 2\n"
+)
 TABS = "class T:\n\tdef a(self) -> int:\n\t\treturn 1\n"
 
 
 @pytest.fixture
 def root(tmp_path: Path) -> Path:
-    return build_project(tmp_path / "shop", {"dup.py": DUP, "tabs.py": TABS})
+    return build_project(
+        tmp_path / "shop", {"dup.py": DUP, "tabs.py": TABS, "twins.py": TWINS}
+    )
 
 
 @pytest.fixture
@@ -156,6 +162,7 @@ def test_a_pasted_block_that_does_not_fit_is_refused_and_the_file_stays(
         ),
     )
     assert "outside of what was meant" in message
+    assert "`code_add_code`" in message
     assert snapshot(root) == before
     assert box.changes == []
     assert box.version == 0
@@ -352,6 +359,19 @@ def test_replace_in_symbol_changes_one_place(root: Path, box: Box) -> None:
     assert text(root, "pkg/models.py").count("self.published") == 2
 
 
+def test_whole_lines_replaced_without_a_final_line_break_stay_lines(
+    root: Path, box: Box
+) -> None:
+    answer = box.replace_in_symbol(
+        "pkg/models.py",
+        "Article.publish",
+        "self.published = True\n",
+        "self.published = bool(1)",
+    )
+    assert answer.startswith("pkg/models.py written."), answer
+    assert "        self.published = bool(1)\n" in text(root, "pkg/models.py")
+
+
 def test_a_text_that_is_not_there_names_the_similar_lines(root: Path, box: Box) -> None:
     before = snapshot(root)
     answer = box.replace_in_symbol(
@@ -368,7 +388,7 @@ def test_a_text_that_occurs_several_times_asks_for_more_context(box: Box) -> Non
         "pkg/models.py", "Article.headline", "self.title", "title"
     )
     assert "occurs 3 times in Article.headline" in answer
-    assert "mode=regex with allow_multiple=true" in answer
+    assert "allow_multiple=true to replace all 3" in answer
 
 
 def test_regex_mode_replaces_every_match_and_names_the_lines(
@@ -614,3 +634,37 @@ def test_add_code_with_an_import_and_code_goes_to_the_end(import_root: Path) -> 
     box = make_box(import_root)
     box.add_code("plain.py", "import sys\nX = sys.argv")
     assert text(import_root, "plain.py").rstrip().endswith("X = sys.argv")
+
+
+def test_a_bare_name_that_two_classes_share_changes_neither(
+    box: Box, root: Path
+) -> None:
+    """Two classes with a method of the same name: the bare name must not pick one of them, the qualified name names exactly one."""
+    before = text(root, "twins.py")
+    new = "    def run(self) -> int:\n        return 9\n"
+    answer = box.replace_symbol("twins.py", "run", new)
+    assert answer.startswith("run not found in twins.py")
+    assert "Nothing was written" in answer
+    assert text(root, "twins.py") == before
+    box.replace_symbol("twins.py", "Second.run", new)
+    assert text(root, "twins.py").count("return 9") == 1
+    assert "return 1" in text(root, "twins.py")
+
+
+def test_allow_multiple_replaces_every_occurrence_of_a_literal_text(
+    root: Path, box: Box
+) -> None:
+    answer = box.replace_in_symbol(
+        "pkg/models.py",
+        "Article.headline",
+        "self.title",
+        "self.name",
+        allow_multiple=True,
+    )
+    assert "3 places replaced" in answer
+    source = text(root, "pkg/models.py")
+    assert source.count("self.name") == 3
+    assert (
+        "self.title\n" not in source.split("def headline")[1].split("class Comment")[0]
+    )
+    assert "self.title = title" in source, "the other definitions stay as they are"

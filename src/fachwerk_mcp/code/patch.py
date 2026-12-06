@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """Unified diffs for the tool `apply_patch`: read the diff of one or more files and apply its sections to the texts of the files in memory.
 
 Nothing here touches the disk or the write gate. A section is only applied where its context and its removed lines stand in the file exactly as the diff says (a line number

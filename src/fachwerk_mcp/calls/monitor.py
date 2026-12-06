@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """What the tools of the running process are doing right now and what they did last.
 
 The call log (`fachwerk_mcp.calls.log`) is a file for the evaluation afterwards; this is the live picture in memory: the calls that run now with their

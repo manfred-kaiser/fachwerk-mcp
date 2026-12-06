@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """The real transports: a stdio child process and an HTTP server with bearer tokens."""
 
 from __future__ import annotations

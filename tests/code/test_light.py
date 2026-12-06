@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """The profile `light`: syntax, a small fixed set of ruff rules, new findings only, the text is written as submitted, a change over several files is all or nothing."""
 
 from __future__ import annotations

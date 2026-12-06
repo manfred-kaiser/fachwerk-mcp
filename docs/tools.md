@@ -25,6 +25,8 @@ Each level includes the ones below it: 23 tools at `read`, 37 at `write`. `line_
 
 The write tools `code_edit_file`, `code_write_file`, `code_replace_in_files`, `code_apply_patch`, `code_delete_file`, the entries of `code_apply_changes` and the tools by line number change only Python files (`.py`, `.pyi`); another file is refused, and one such file in a call over several files refuses the whole call. `code_read_file` and `code_grep` read the whole project, except secret files and `.git`. Change other files (configuration, documentation, scripts) with the tools of your client.
 
+`code_replace_in_files` takes `dry_run=true` (shows the numbered hits as a diff and writes nothing) and `expected_count` (the number of hits you expect; if it differs, nothing happens).
+
 The `glob` of `code_grep` and `code_replace_in_files` matches the file name (`*.py`); a pattern with a slash (`docs/*.md`, `src/**/*.py`) matches the path from the project folder, where `*` stays within one folder and `**` stands for any number of folders.
 
 ## Information about the server

@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 # ruff: noqa: FBT001, FBT002
 # The tool parameters (`ignore_case`, `multiline`, `only_code`, `sql`) are part of the tool schema and are passed by name by the SDK.
 """Search and read tools of the toolbox: `grep`, `read_file` and `find_strings`.

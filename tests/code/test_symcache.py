@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """The symbol cache keeps rows by file name and text hash, per server command."""
 
 from __future__ import annotations

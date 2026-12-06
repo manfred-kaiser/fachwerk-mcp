@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """Runs the calls of the code tools: who calls, which project, what the settings allow, one call at a time per project, in a worker thread, logged.
 
 One `Toolbox` lives for each (project, caller), created on the first call (the index of a project is built then, not at the start of the server). Everything that
@@ -214,7 +214,7 @@ class CodeRuntime:
         env = project_environment(
             root, global_file=dirs.config_file, project_file=dirs.project_config(root)
         )
-        return self.ty_cache.get(root, env)
+        return self.ty_cache.get(root, env, dirs.state / "ty")
 
     def _project_server(self, root: Path, role: str) -> lsp_config.LspConfig | None:
         """Return the type server of a project: the ty set up there (the hub asks for it before it uses the configured one)."""
@@ -223,9 +223,29 @@ class CodeRuntime:
         setup = self.ty_setup(root)
         if not setup.program:
             return None
-        return lsp_config.project_server(setup.program, setup.version)
+        return lsp_config.project_server(setup.program, setup.version, setup.defaults)
 
     # -- who and what ------------------------------------------------------------
+
+    def projects_text(self) -> str:
+        """Return the projects this caller may use, one line each with the state of ty (empty when there is at most one: then no name is needed)."""
+        principal = current_principal(
+            self.state.settings, token_required=self.state.token_required
+        )
+        roots = self.state.registry.available(principal.roots)
+        if len(roots) < 2:  # noqa: PLR2004 - one project needs no listing
+            return ""
+        lines = [
+            f"{len(roots)} projects are available; name one with `project` (the folder name or the full path):"
+        ]
+        for root in sorted(roots, key=lambda path: path.name):
+            state = (
+                "ty is set up"
+                if self.ty_setup(root).ready
+                else "ty is NOT set up (`setup_status` with this project says what is missing)"
+            )
+            lines.append(f"- {root.name} ({root}): {state}")
+        return "\n".join(lines)
 
     def caller(self, project: str) -> Caller:
         """Return the caller, the project (an empty name is the single project of the server) and what the settings of the project allow."""

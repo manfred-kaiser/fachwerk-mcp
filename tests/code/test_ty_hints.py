@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """The hints for the findings of ty: fix first, and the ignore comment that ty and mypy both accept (checked with the real programs)."""
 
 from __future__ import annotations

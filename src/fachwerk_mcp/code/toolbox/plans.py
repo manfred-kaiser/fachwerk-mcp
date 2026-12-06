@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """The two small records the write tools hand around: a finished `Change` and a planned `Plan`."""
 
 from __future__ import annotations

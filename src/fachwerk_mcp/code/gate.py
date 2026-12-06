@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """The write gate: every piece of code the agent submits runs through the same few checks **inside one tool call**.
 
 1. **Syntax** (`ast`): code that does not parse is never written.
@@ -33,6 +33,7 @@ from fachwerk_mcp.code.pyast import (
     constant_docstrings,
     find_definition,
     head_dump,
+    new_definition_hint,
     structure_diff,
     structure_summary,
     unexpected_changes,
@@ -200,7 +201,8 @@ class CodeGate:
             if bad:
                 verdict.blocked = (
                     f"The change would also change code outside of what was meant: {', '.join(bad[:8])}. "
-                    "That usually means wrong indentation or an inserted block that does not fit. Nothing was written. Check the code and try again."
+                    "That usually means wrong indentation or an inserted block that does not fit."
+                    f"{new_definition_hint(bad)} Nothing was written. Check the code and try again."
                 )
                 return
         verdict.summary = structure_summary(diff)

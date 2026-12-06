@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """The command line entry point."""
 
 from __future__ import annotations
@@ -137,6 +137,20 @@ def test_print_config_for_every_client(
     elif client != "claude-code":
         json.loads(out)
     assert ("--level" in out) == (level != "write")
+
+
+def test_print_config_writes_every_root_into_the_entry(
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    monkeypatch.setattr(shutil, "which", lambda name: f"/usr/bin/{name}")
+    first = tmp_path / "app"
+    second = tmp_path / "lib"
+    argv = ["print-config", "cursor", "--root", str(first), "--root", str(second)]
+    assert main(argv) == 0
+    args = json.loads(capsys.readouterr().out)["mcpServers"]["fachwerk"]["args"]
+    assert args[-4:] == ["--root", str(first), "--root", str(second)]
 
 
 def test_broken_configuration_is_reported_not_raised(

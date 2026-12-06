@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """The tools of the code toolbox, derived from its public methods.
 
 A tool is a public method of `Toolbox`: the name is the method name with the prefix `code_`, the parameters (names, types, defaults) are those of the method, the

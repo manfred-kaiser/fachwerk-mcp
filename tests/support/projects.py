@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """Builders of the tests that work on a small project folder: writing files and the places of a definition."""
 
 from __future__ import annotations

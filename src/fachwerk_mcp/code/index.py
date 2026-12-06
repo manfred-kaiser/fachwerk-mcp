@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """The index of a Python project for the code tools: definitions with line ranges, variables, imports, class bases, SQL strings and query calls.
 
 Standard library only (`ast`). The index is built with the `ast` module, kept in memory and cached on disk in a directory the caller passes in

@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """The scan of the disk: what is reported as created, changed and deleted, what is left out, when a restart is due."""
 
 from __future__ import annotations

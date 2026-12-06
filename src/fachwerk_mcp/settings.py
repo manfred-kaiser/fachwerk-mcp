@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """Settings of the server: allowed roots, access level, bind address, limits.
 
 Read from the configuration file; the command line overrides single values.

@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """Writes a small TOML file: tables of text, numbers, booleans and lists of those (the standard library only reads TOML).
 
 It serves the settings file of a project (`fachwerk_mcp.projectconfig.store`). Anything it cannot write is an error here, never a silent change of the value.

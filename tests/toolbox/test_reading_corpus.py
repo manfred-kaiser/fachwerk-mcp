@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """The reading tools on the test corpus: every Python construct that tripped a tool somewhere, and one project folder of each kind (library in a `src` layout, namespace packages, monorepo, scripts)."""
 
 from __future__ import annotations

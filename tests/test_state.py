@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """The state of the running server: what tool sets register to be released when it stops."""
 
 from __future__ import annotations

@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """Search and replace across files (for the tool `replace_in_files`): numbered hits, a preview like a diff, and the choice of single hits.
 
 The searching is pure (texts in, hits out); the tool `replace_in_files` reads the files, runs every changed file through the write gate and writes all or nothing.

@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """Shared parts of the tool answers: the failure type, the text block, scrubbing of messages and the cut of long answers.
 
 Schemas and the coercion of arguments belong to the MCP SDK; only what the SDK does not do is kept here.

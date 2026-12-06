@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """The machinery of changes over several files (`apply_changes`, `replace_in_files`, `apply_patch`, rename, move) and the sync with the disk.
 
 A batch works on the texts in memory: `_batch_load` and `_batch_step` build the planned texts, `_batch_verdicts` checks every file once with the language servers
@@ -17,6 +17,7 @@ from fachwerk_mcp.code import timing
 from fachwerk_mcp.code.pyast import (
     find_definition,
     head_dump,
+    new_definition_hint,
     structure_diff,
     unexpected_changes,
 )
@@ -33,12 +34,15 @@ from fachwerk_mcp.lsp.freshness import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Collection
 
     from fachwerk_mcp.code.gate_verdict import Verdict
     from fachwerk_mcp.code.index import SyncResult
 
 #: the tools of a batch that work on Python definitions and so need a Python file
-SYMBOL_TOOLS = frozenset({"replace_symbol", "replace_in_symbol", "add_code"})
+SYMBOL_TOOLS = frozenset(
+    {"replace_symbol", "replace_in_symbol", "add_code", "delete_symbol"},
+)
 
 
 class Batch(ToolboxSurface):
@@ -76,6 +80,7 @@ class Batch(ToolboxSurface):
         item: dict[str, str],
         *,
         fresh: bool,
+        changed: Collection[str] = (),
     ) -> Plan | str:
         """Plan one change of a batch on the text `before` with the planner of its tool; a text instead of a plan is a refusal."""
         tool = item["tool"]
@@ -104,6 +109,14 @@ class Batch(ToolboxSurface):
                 item.get("symbol", ""),
                 item.get("where", "after"),
             )
+        if tool == "delete_symbol":
+            # the uses in the files this call has already changed do not hold the deletion back: it is the same call that removes them
+            return self._plan_delete_symbol(
+                rel,
+                before,
+                item["symbol"],
+                ignore=changed,
+            )
         if tool == "edit_file":
             return self._plan_edit_file(
                 rel,
@@ -120,6 +133,18 @@ class Batch(ToolboxSurface):
         self._check_overwrite(rel, before)
         return Plan(item["content"])
 
+    def _changed_files(self, texts: dict[str, str]) -> list[str]:
+        """Return the files of a batch whose text in memory differs from the text on disk (the changes made so far, a new file counts)."""
+        changed = []
+        for rel, text in texts.items():
+            try:
+                same = self.files.read(rel) == text
+            except ToolError:
+                same = False
+            if not same:
+                changed.append(rel)
+        return changed
+
     def _batch_step(
         self,
         rel: str,
@@ -131,7 +156,13 @@ class Batch(ToolboxSurface):
     ) -> str:
         """Apply one change to the text of its file in memory and check it against the state before it (syntax, nothing outside of the target); return the note for the answer."""
         before = texts[rel]
-        plan = self._batch_plan(rel, before, item, fresh=fresh)
+        plan = self._batch_plan(
+            rel,
+            before,
+            item,
+            fresh=fresh,
+            changed=self._changed_files(texts),
+        )
         if isinstance(plan, str):
             raise ToolError(plan)
         if rel.endswith(".py"):
@@ -149,6 +180,7 @@ class Batch(ToolboxSurface):
                     msg = (
                         f"The change would also alter code outside of what was meant: {', '.join(bad[:8])}. "
                         "That usually means wrong indentation or an inserted block that does not fit."
+                        + new_definition_hint(bad)
                     )
                     raise ToolError(msg)
             problem = self._heads_problem(plan.after, plan.intended)

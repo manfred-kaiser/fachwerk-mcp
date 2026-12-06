@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """Keeps the tool list lean: the weight of the tool list is paid on every request of the model.
 
 The schemas the SDK generates carry a `title` for the tool and for every parameter ("Old String" for `old_string`), which only repeats the name. This middleware

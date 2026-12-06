@@ -5,8 +5,9 @@
 Roots (a client telling the server its folders) are deprecated in the current specification, so
 the server decides:
 
-- You give it an **allowlist of project roots**, which a token can narrow further.
-- Every tool that touches a project takes a `project` argument.
+- You give it an **allowlist of project roots** (`--root`, repeatable, also for `stdio`; `print-config --root` writes them into a client entry), which a token can narrow further.
+- Every tool that touches a project takes a `project` argument: the folder name or the full path of a root. With several roots, a call without one is refused; `server_info` then lists the projects and the ty state of each.
+- Each project has its own interpreter, ty, settings, index and undo history: nothing of one project is used for another.
 - A path cannot leave its root: no `..`, no links out of it, no secret files (`.env`, keys), no `.git` internals.
 - Calls into one project run one after the other; different projects run side by side.
 

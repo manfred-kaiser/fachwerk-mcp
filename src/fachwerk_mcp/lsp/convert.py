@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """From what a language server sends (JSON, addresses, columns in its encoding) to the plain data of `fachwerk_mcp.lsp.models`.
 
 The `Converter` knows the project root, the negotiated position encoding and the texts of the documents that are open with candidate text (an unsaved

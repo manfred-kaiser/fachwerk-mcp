@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """The code tools with the real `ty` and `ruff` (skipped when one is missing).
 
 Run them in a memory-limited scope, the servers are large:

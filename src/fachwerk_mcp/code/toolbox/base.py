@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 # ruff: noqa: C901
 # pylint: disable=too-many-branches
 """`ToolboxBase`: the state and the lookups every tool of the toolbox shares.
@@ -40,6 +40,7 @@ Types for the signatures: `ClassEntry`, `ClassTable`, `HistoryEntry`, `Record` (
 from __future__ import annotations
 
 import ast
+import difflib
 import re
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Self
@@ -209,9 +210,36 @@ class ToolboxBase:
         if merged:
             self._push_history(merged)
 
+    def _hinted_file(self, hint: str) -> str:
+        """Return the file a `path.py` hint names: the path from the project root, or the one Python file whose path ends with it (`pyast.py`, `code/pyast.py`); `ToolError` when there is none or several."""
+        rel = self.files.rel(hint)
+        if self.files.exists(rel):
+            return rel
+        tail = "/" + rel
+        found = [path for path in self.index.scan() if path.endswith(tail)]
+        if len(found) == 1:
+            return found[0]
+        if found:
+            msg = f"{hint} names {len(found)} files: {', '.join(found[:8])}. Give more of the path."
+            raise ToolError(msg)
+        msg = f"There is no Python file {hint} in the project. Use find_symbol with the name of the definition, or outline to see the files."
+        raise ToolError(msg)
+
+    def _similar_names(self, name: str, hint: str) -> str:
+        """Return the sentence that follows "No definition named": the definitions with a similar name (a guessed name is the usual reason), or the advice to search."""
+        wanted = name.rsplit(".", 1)[-1].lower()
+        names: dict[str, str] = {}
+        for rel, sym in self.index.symbols(migrations=bool(hint), variables=False):
+            if not hint or rel == hint:
+                names.setdefault(sym["n"].lower(), f"{rel}:{sym['q']}")
+        close = difflib.get_close_matches(wanted, list(names), n=3, cutoff=0.7)
+        if not close:
+            return "Use find_symbol with part of the name."
+        return "Did you mean " + " or ".join(names[item] for item in close) + "?"
+
     # -- lookups
     def locate(self, symbol: str) -> tuple[str, Record]:
-        """Find one definition or variable by `path.py:Qual.name`, `Qual.name`, `Class/name`, `name`, `name#2` or `path.py:line`; `ToolError` with candidates when it is unclear."""
+        """Find one definition or variable by `path.py:Qual.name`, `Qual.name`, `Class/name`, `name`, `name#2` or `path.py:line`; `ToolError` with candidates when it is unclear. `path.py` may be the end of the path (`pyast.py`)."""
         hint, name = "", symbol.strip()
         other = re.fullmatch(r"([^:\s]+\.\w{1,8}):.+", name)
         if other and not other.group(1).endswith(PYTHON_SUFFIXES):
@@ -219,7 +247,7 @@ class ToolboxBase:
             raise ToolError(msg)
         by_line = re.fullmatch(r"(.+\.py):(\d+)", name)
         if by_line:
-            rel_line = self.files.rel(by_line.group(1))
+            rel_line = self._hinted_file(by_line.group(1))
             number = int(by_line.group(2))
             record = self.index.refresh(rel_line)
             covering = [s for s in record["symbols"] if s["l"] <= number <= s["e"]] or [
@@ -231,7 +259,7 @@ class ToolboxBase:
             return rel_line, min(covering, key=lambda s: s["e"] - s["l"])
         if ":" in name and name.split(":", 1)[0].endswith(".py"):
             hint, name = name.split(":", 1)
-            hint = self.files.rel(hint)
+            hint = self._hinted_file(hint)
             self.index.refresh(hint)
         pattern = parse_pattern(name)
         if pattern.parts:
@@ -262,9 +290,7 @@ class ToolboxBase:
             exact = [item for item in (narrowed or found) if item[1]["q"] == name]
             found = exact or narrowed or found
         if not found:
-            msg = (
-                f"No definition named {symbol}. Use find_symbol with part of the name."
-            )
+            msg = f"No definition named {symbol}. {self._similar_names(name, hint)}"
             raise ToolError(msg)
         if len(found) > 1:
             # several definitions of one name in one file (setter, overload, conditional) are told apart by their ordinal

@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """The version of the checking tool a project was last judged with, and the warning when it changes.
 
 ruff is a dependency with a version range, so the same change can get another verdict after an update. The server does not pin it; it records per project which release

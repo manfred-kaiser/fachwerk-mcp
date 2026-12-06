@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """Proposals and the service: recorded, decided by the user, written to the settings file and the audit log."""
 
 from __future__ import annotations

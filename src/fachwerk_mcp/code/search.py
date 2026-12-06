@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """Queries of the symbol tools that need nothing from the toolbox: name patterns of `find_symbol` and the pages of `outline`.
 
 The functions work on the records of the index (`index.py`) and return text or lists, so that the toolbox only has to bind them to its tools.

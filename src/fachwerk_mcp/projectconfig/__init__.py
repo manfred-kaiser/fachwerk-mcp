@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """The settings of a project that the model can read and propose and that only the user confirms.
 
 `keys` says which settings a proposal may name and checks their values, `store` reads and writes the settings file of a project (outside the project folder),

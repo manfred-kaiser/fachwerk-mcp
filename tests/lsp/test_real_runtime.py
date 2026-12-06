@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """The real ty under signals: a stopped or killed server is told apart from a slow one, and the switching off ends by itself."""
 
 from __future__ import annotations

@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """The tools are derived from the public methods of the toolbox: none is forgotten, none is exposed by accident, the weight of the list stays small."""
 
 from __future__ import annotations

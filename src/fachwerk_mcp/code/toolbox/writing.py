@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 # ruff: noqa: FBT001, FBT002, ARG002
 # The tool methods keep the parameters of their schema (`all_findings`, `allow_multiple` are plain booleans there); `_commit` keeps the `expect` its callers pass.
 """The writing tools: `replace_symbol`, `add_code`, `replace_in_symbol` and `check`, and the two steps every write of the toolbox goes through (`write`, `_commit`).
@@ -48,6 +48,7 @@ from fachwerk_mcp.code.toolbox.helpers import (
     ToolError,
     intended_heads,
     missing_text_hint,
+    occurrences,
     parts_of,
     tolerant_matches,
 )
@@ -526,7 +527,7 @@ class Writing(ToolboxSurface):
     ) -> str:
         r"""Replace a piece of text (exactly once) inside one definition or variable. Nothing outside the definition can change.
 
-        Use it for a small change in a long definition; `old_string` must occur exactly once in it (more context makes it unique), or use `mode="regex"`. Layout
+        Use it for a small change in a long definition; `old_string` must occur exactly once in it (more context makes it unique), or set `allow_multiple` to replace every occurrence, or use `mode="regex"`. Layout
         differences (spaces, line breaks, commas) are tolerated when the text is otherwise unique; the answer says so.
 
         Args:
@@ -535,7 +536,7 @@ class Writing(ToolboxSurface):
             old_string: the text to replace (a pattern with `mode="regex"`)
             new_string: the new text (`\1` may stand for a group with `mode="regex"`)
             mode: literal or regex (old_string is a pattern, new_string may contain \1)
-            allow_multiple: with regex, replace every match
+            allow_multiple: replace every place the text occurs (or every match with regex), not only a single one
 
         """
         rel = self._python_file(path, "replace_in_symbol")
@@ -554,6 +555,44 @@ class Writing(ToolboxSurface):
             ),
         )
 
+    @staticmethod
+    def _literal_in_segment(
+        segment: str,
+        start: int,
+        symbol: str,
+        texts: tuple[str, str],
+        *,
+        allow_multiple: bool,
+    ) -> tuple[list[str], str] | str:
+        """Replace the text `texts[0]` by `texts[1]` in the lines of a definition (`start` is its first line): return the new lines and a note, or the refusal. The text has to occur once, every occurrence is replaced with `allow_multiple`; a text that matches only after the layout is aligned is taken when it is unambiguous."""
+        old_string, new_string = texts
+        count = segment.count(old_string) if old_string else 0
+        if count == 0:
+            spans = tolerant_matches(segment, old_string) if old_string.strip() else []
+            if len(spans) > 1:
+                return f"old_string matches {len(spans)} places in {symbol} after the layout is aligned. {NOTHING_WRITTEN_TEXT} Name exactly one place (more context)."
+            if not spans:
+                return (
+                    f"old_string does not occur in {symbol}. {NOTHING_WRITTEN_TEXT}"
+                    + missing_text_hint(segment, old_string)
+                )
+            first, last = spans[0]
+            line = start + segment.count("\n", 0, first)
+            note = f"Note: old_string matched only after the layout was aligned (spaces, line breaks, commas); the place from line {line} was replaced."
+            return (segment[:first] + new_string + segment[last:]).split("\n"), note
+        if count == 1:
+            return segment.replace(old_string, new_string, 1).split("\n"), ""
+        if not allow_multiple:
+            return f"old_string occurs {count} times in {symbol}. {NOTHING_WRITTEN_TEXT} Name exactly one place (more context), or set allow_multiple=true to replace all {count}."
+        lines = [
+            start + segment.count("\n", 0, at)
+            for at in occurrences(segment, old_string)
+        ]
+        note = (
+            f"{count} places replaced (line {', '.join(str(n) for n in lines[:10])})."
+        )
+        return segment.replace(old_string, new_string).split("\n"), note
+
     def _plan_replace_in_symbol(
         self,
         rel: str,
@@ -566,6 +605,9 @@ class Writing(ToolboxSurface):
     ) -> Plan | str:
         """Plan the replacement of a text inside one definition of the text `before`; `mode="regex"` takes `old_string` as a pattern."""
         symbol = ".".join(parts_of(symbol))
+        if mode == "literal" and old_string.endswith("\n") and new_string:
+            # the text of whole lines is replaced by whole lines: without the final line break the next line would be glued to the new text
+            new_string = new_string.removesuffix("\n") + "\n"
         tree = ast.parse(before)
         node = find_definition(tree, parts_of(symbol)) or find_variable(
             tree,
@@ -591,29 +633,19 @@ class Writing(ToolboxSurface):
                 note = f"{len(found)} places replaced (line {', '.join(str(n) for n in first_lines[:10])})."
         except RegexError as error:
             return str(error)
-        count = 1 if by_regex else (segment.count(old_string) if old_string else 0)
         if by_regex:
             replaced = segment.split("\n")
-        elif count == 0:
-            spans = tolerant_matches(segment, old_string) if old_string.strip() else []
-            if len(spans) > 1:
-                return f"old_string matches {len(spans)} places in {symbol} after the layout is aligned. {NOTHING_WRITTEN_TEXT} Name exactly one place (more context)."
-            if not spans:
-                return (
-                    f"old_string does not occur in {symbol}. {NOTHING_WRITTEN_TEXT}"
-                    + missing_text_hint(
-                        segment,
-                        old_string,
-                    )
-                )
-            first, last = spans[0]
-            line = start + segment.count("\n", 0, first)
-            note = f"Note: old_string matched only after the layout was aligned (spaces, line breaks, commas); the place from line {line} was replaced."
-            replaced = (segment[:first] + new_string + segment[last:]).split("\n")
-        elif count > 1:
-            return f"old_string occurs {count} times in {symbol}. {NOTHING_WRITTEN_TEXT} Name exactly one place (more context) or use mode=regex with allow_multiple=true."
         else:
-            replaced = segment.replace(old_string, new_string, 1).split("\n")
+            done = self._literal_in_segment(
+                segment,
+                start,
+                symbol,
+                (old_string, new_string),
+                allow_multiple=allow_multiple,
+            )
+            if isinstance(done, str):
+                return done
+            replaced, note = done
         after = "\n".join([*lines[: start - 1], *replaced, *lines[end:]]) + (
             "\n" if before.endswith("\n") else ""
         )

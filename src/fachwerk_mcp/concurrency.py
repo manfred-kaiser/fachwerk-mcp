@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """Running blocking work for a tool call without losing cancellation.
 
 The SDK waits for a worker thread to finish before it reports a cancelled request, and it

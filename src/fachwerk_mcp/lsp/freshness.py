@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """Telling a language server what changed on the disk behind its back.
 
 `ty` does not watch the disk itself: a file changed by an editor, `git checkout` or another tool stays as the server first read it, and the server then answers

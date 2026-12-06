@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 # ruff: noqa: FBT001, FBT002
 # The booleans are parameters of the tools (their schema), not an invitation to call them positionally.
 """The language-server tools: `lsp_definition`, `lsp_references`, `lsp_hover`, `lsp_symbols`, `lsp_diagnostics` and `restart_language_server`.

@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """The advice of ty in the write path: only new findings of a few rules, never blocking, and a ty that fails never holds a write up."""
 
 from __future__ import annotations
@@ -281,6 +281,39 @@ def test_the_real_ty_names_the_new_call_when_it_stands_before_the_old_one(
     (root / "m.py").write_text(old, encoding="utf-8")
     brought = real.check("m.py", old, new)
     assert [(f.code, f.line) for f in brought.findings] == [("unknown-argument", 5)]
+
+
+CALLABLE = (
+    "from enum import Enum\n\n\n"
+    "class Variant(Enum):\n    A = 1\n\n\n"
+    "def detect(environ: dict[str, str]) -> Variant:\n    return Variant.A\n\n\n"
+)
+
+
+@needs_ty
+def test_the_real_ty_reports_a_call_of_a_value_that_is_not_callable(
+    root: Path, real: TyAdvice, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The mistake of a replacement that left the old parentheses behind: `detect(env)` became `detect(env)()`."""
+    monkeypatch.setattr(ty_advice, "SECONDS", 20.0)
+    old = CALLABLE + "variant = detect({})\n"
+    new = CALLABLE + "variant = detect({})()\n"
+    (root / "m.py").write_text(old, encoding="utf-8")
+    brought = real.check("m.py", old, new)
+    assert [(f.code, f.line) for f in brought.findings] == [("not-callable", 12)]
+    assert "Variant" in brought.findings[0].text
+
+
+@needs_ty
+def test_the_real_ty_does_not_bring_back_an_old_call_of_a_value_that_is_not_callable(
+    root: Path, real: TyAdvice, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Old findings are not reported again after a change elsewhere in the file (lines move, the message stays)."""
+    monkeypatch.setattr(ty_advice, "SECONDS", 20.0)
+    old = CALLABLE + "variant = detect({})()\n"
+    new = "# a comment that moves every line\n" + old + "other = 1\n"
+    (root / "m.py").write_text(old, encoding="utf-8")
+    assert not real.check("m.py", old, new).findings
 
 
 # -- the three states of a ty that does not answer (real ty, real signals) ----------------------------------

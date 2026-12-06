@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """`undo_changes`, `delete_symbol` and `delete_file`: what a deletion refuses, what it reports afterwards and how it is taken back."""
 
 from __future__ import annotations
@@ -130,7 +130,7 @@ def test_delete_symbol_removes_the_definition_and_names_the_users(box: Harness) 
     text = box.delete_symbol("shop/services.py", "published_titles", force=True)
     assert "def published_titles" not in text_of(box, "shop/services.py")
     assert text.startswith("shop/services.py written.")
-    assert "Warning: published_titles is still used in 2 places in 1 files" in text
+    assert "the name published_titles also occurs in 2 places in 1 files" in text
     assert "shop/views.py:3, 8" in text
     assert "shop/views.py:3: published_titles no longer exists in shop.services" in text
     assert box.undo_changes() == "Undone: shop/services.py."
@@ -200,7 +200,7 @@ def test_more_files_than_listed_are_counted(box: Harness) -> None:
     )
     box.index.build()
     text = box.delete_symbol("shop/services.py", "count_by_author", force=True)
-    assert f"is still used in {count * 2} places in {count} files" in text
+    assert f"also occurs in {count * 2} places in {count} files" in text
     assert "plus 4 more files (all with find_references count_by_author)" in text
 
 

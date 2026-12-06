@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """`rename_symbol` and what it needs: the places of a definition, the clash check, the language-server rename and the scope-based rename.
 
 Two modes. `symbol` (default) renames one definition and the uses that belong to it: first through the language server (`ty`, `textDocument/rename`, see

@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """Search and replace across files: numbered hits, the preview as a diff and the choice of single hits."""
 
 from __future__ import annotations

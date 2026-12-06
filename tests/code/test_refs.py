@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """Uses of one definition are assigned by imports, scopes and the receiver of an attribute, not by the spelling alone."""
 
 from __future__ import annotations

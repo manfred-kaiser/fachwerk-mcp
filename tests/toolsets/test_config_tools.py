@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """`config_get`, `config_propose`, `config_status` and the gate profile, with a fake client that accepts, declines, cancels or cannot ask.
 
 Both protocols are driven: the 2026 one (the question rides an input-required round trip) and the 2025 one (a request in the middle of the call).
@@ -393,7 +393,7 @@ async def test_ignored_folders_leave_the_index_and_the_language_server_switch_re
             "code_lsp_hover",
             path="shop/pricing.py",
             line=1,
-            column=1,
+            symbol="net",
         )
     assert "gen/made.py" in before
     assert "No definition matches" in after

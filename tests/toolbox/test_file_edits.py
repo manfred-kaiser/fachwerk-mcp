@@ -1,8 +1,10 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """The tools of `file_edits.py`: `edit_file`, `write_file`, `replace_in_files`, `apply_patch` and the tools by line number."""
 
 from __future__ import annotations
 
+import contextlib
+import json
 from typing import TYPE_CHECKING
 
 import pytest
@@ -747,3 +749,127 @@ def test_edit_file_still_refuses_an_edit_that_changes_another_definition(
         ),
     )
     assert message
+
+
+ENTRY = (
+    "from dataclasses import dataclass\n"
+    "\n"
+    "\n"
+    "@dataclass\n"
+    "class Entry:\n"
+    "    key: str\n"
+    "    was_generated: bool\n"
+    "\n"
+    "\n"
+    "def make() -> Entry:\n"
+    "    return Entry(key='a', was_generated=True)\n"
+)
+
+
+@pytest.mark.parametrize("batch", [False, True], ids=["edit_file", "apply_changes"])
+def test_a_line_added_at_the_end_of_a_class_is_accepted(
+    tmp_path: Path, *, batch: bool
+) -> None:
+    """The text ends with a line break, and the last line of the class is the last line it names: the edit still belongs to that class."""
+    box = make_box(tmp_path / "proj", extra={"entry.py": ENTRY})
+    old, new = (
+        "    was_generated: bool\n",
+        "    was_generated: bool\n    fingerprint: str\n",
+    )
+    if batch:
+        change = {
+            "tool": "edit_file",
+            "path": "entry.py",
+            "old_string": old,
+            "new_string": new,
+        }
+        box.apply_changes(json.dumps([change]))
+    else:
+        box.edit_file("entry.py", old, new)
+    assert "    fingerprint: str\n" in text(box, "entry.py")
+
+
+TWIN_CLASSES = (
+    "class First:\n"
+    "    limit = 3\n"
+    "\n"
+    "    def run(self) -> int:\n"
+    "        total = self.limit\n"
+    "        return total\n"
+    "\n"
+    "\n"
+    "class Second:\n"
+    "    limit = 3\n"
+    "\n"
+    "    def run(self) -> int:\n"
+    "        total = self.limit\n"
+    "        return total + 1\n"
+    "\n"
+    "\n"
+    "def run() -> int:\n"
+    "    total = 3\n"
+    "    return total\n"
+)
+
+
+def candidate_texts(source: str) -> list[str]:
+    """Return every line, and every two lines in a row, with and without the final line break."""
+    lines = source.splitlines(keepends=True)
+    found = [line for line in lines if line.strip()]
+    found += ["".join(lines[n : n + 2]) for n in range(len(lines) - 1)]
+    return sorted(
+        {text.rstrip("\n") for text in found if text.strip()}
+        | {text for text in found if text.strip()}
+    )
+
+
+def test_an_edit_lands_on_the_text_it_names_or_changes_nothing(tmp_path: Path) -> None:
+    """Ground truth: for every text of a file with repeated lines, the result is the file with exactly that one place replaced, or the file as it was. Never another place."""
+    box = make_box(tmp_path / "proj", extra={"twins.py": TWIN_CLASSES})
+    wrong: list[str] = []
+    applied = 0
+    for number, old in enumerate(candidate_texts(TWIN_CLASSES)):
+        (box.root / "twins.py").write_text(TWIN_CLASSES, encoding="utf-8")
+        box.files.seen.pop("twins.py", None)
+        new = f"# marker {number}\n{old}"
+        with contextlib.suppress(ToolError):
+            box.edit_file("twins.py", old, new)
+        after = text(box, "twins.py")
+        applied += after != TWIN_CLASSES
+        expected = TWIN_CLASSES.replace(old, new, 1)
+        if after not in {TWIN_CLASSES, expected} or (
+            TWIN_CLASSES.count(old) > 1 and after != TWIN_CLASSES
+        ):
+            wrong.append(old)
+    assert not wrong
+    assert applied >= 5, "the test must also see edits that are written"
+
+
+def test_edit_file_with_allow_multiple_replaces_every_occurrence(
+    tmp_path: Path,
+) -> None:
+    box = make_box(tmp_path / "proj", extra={"twins.py": TWIN_CLASSES})
+    answer = box.edit_file("twins.py", "limit = 3", "limit = 4", allow_multiple=True)
+    assert "2 places replaced (line 2, 10)" in answer
+    assert text(box, "twins.py") == TWIN_CLASSES.replace("limit = 3", "limit = 4")
+
+
+def test_edit_file_without_allow_multiple_names_the_way_out(tmp_path: Path) -> None:
+    box = make_box(tmp_path / "proj", extra={"twins.py": TWIN_CLASSES})
+    message = box.edit_file("twins.py", "total = self.limit", "total = 0")
+    assert "occurs 2 times" in message
+    assert "allow_multiple=true to replace all 2" in message
+    assert text(box, "twins.py") == TWIN_CLASSES
+
+
+def test_apply_changes_takes_allow_multiple_for_a_literal_text(tmp_path: Path) -> None:
+    box = make_box(tmp_path / "proj", extra={"twins.py": TWIN_CLASSES})
+    change = {
+        "tool": "edit_file",
+        "path": "twins.py",
+        "old_string": "limit = 3",
+        "new_string": "limit = 4",
+        "allow_multiple": True,
+    }
+    box.apply_changes(json.dumps([change]))
+    assert text(box, "twins.py").count("limit = 4") == 2

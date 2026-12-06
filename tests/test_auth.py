@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """Tokens are stored as hashes, checked in constant time and revocable at once."""
 
 from __future__ import annotations

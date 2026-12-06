@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """The configuration lines for the clients: every one parses and runs the right command."""
 
 from __future__ import annotations
@@ -42,6 +42,16 @@ def servers(client: str, text: str) -> dict[str, Any]:
     return json.loads(text)[key][cl.SERVER_KEY]  # type: ignore[no-any-return]
 
 
+def claude_entry(text: str) -> dict[str, Any]:
+    """Return the JSON entry of a `claude mcp add-json fachwerk '<json>'` command."""
+    words = shlex.split(text)
+    assert words[:4] == ["claude", "mcp", "add-json", "fachwerk"]
+    assert len(words) == 5
+    entry = json.loads(words[4])
+    assert isinstance(entry, dict)
+    return entry
+
+
 def test_the_six_clients_are_known() -> None:
     assert cl.CLIENTS == (
         "opencode",
@@ -64,14 +74,10 @@ def test_every_stdio_line_is_valid_and_runs_the_command(
         [] if level == "write" else ["--level", level]
     )
     if client == "claude-code":
-        assert shlex.split(text) == [
-            "claude",
-            "mcp",
-            "add",
-            "fachwerk",
-            "--",
-            *expected,
-        ]
+        entry = claude_entry(text)
+        assert [entry["command"], *entry["args"]] == expected
+        assert entry["type"] == "stdio"
+        assert entry["alwaysLoad"] is True
         return
     entry = servers(client, text)
     if client == "opencode":
@@ -87,10 +93,13 @@ def test_every_stdio_line_is_valid_and_runs_the_command(
 def test_every_http_line_is_valid_and_points_to_the_daemon(client: str) -> None:
     text = cl.http_config(client, "http://127.0.0.1:9000/mcp", "tk-123")
     if client == "claude-code":
-        words = shlex.split(text)
-        assert words[:6] == ["claude", "mcp", "add", "--transport", "http", "fachwerk"]
-        assert words[6] == "http://127.0.0.1:9000/mcp"
-        assert words[-1] == "Authorization: Bearer tk-123"
+        entry = claude_entry(text)
+        assert entry == {
+            "type": "http",
+            "url": "http://127.0.0.1:9000/mcp",
+            "headers": {"Authorization": "Bearer tk-123"},
+            "alwaysLoad": True,
+        }
         return
     entry = servers(client, text)
     assert entry["url"] == "http://127.0.0.1:9000/mcp"
@@ -118,6 +127,19 @@ def test_the_default_level_adds_no_flag() -> None:
     assert cl.stdio_command() == ["uvx", "fachwerk-mcp", "stdio"]
     assert "--level" not in cl.stdio_config("cursor")
     assert "--level" in cl.stdio_config("cursor", "read")
+
+
+@pytest.mark.parametrize("client", cl.CLIENTS)
+def test_project_roots_are_written_into_the_stdio_entry(client: str) -> None:
+    text = cl.stdio_config(client, "write", ["/work/app", "/work/lib"])
+    assert text.count("--root") == 2
+    assert "/work/app" in text
+    assert "/work/lib" in text
+
+
+def test_no_roots_leave_the_command_as_it_was() -> None:
+    assert cl.stdio_command("read", []) == cl.stdio_command("read")
+    assert cl.stdio_command("write", ["/a"])[-2:] == ["--root", "/a"]
 
 
 def test_the_serve_command() -> None:
@@ -166,14 +188,8 @@ def test_without_uvx_the_entry_runs_the_installed_script(
     expected = [SCRIPT, "stdio", "--level", "read"]
     assert "uvx" not in text
     if client == "claude-code":
-        assert shlex.split(text) == [
-            "claude",
-            "mcp",
-            "add",
-            "fachwerk",
-            "--",
-            *expected,
-        ]
+        entry = claude_entry(text)
+        assert [entry["command"], *entry["args"]] == expected
     elif client == "opencode":
         assert servers(client, text)["command"] == expected
     else:

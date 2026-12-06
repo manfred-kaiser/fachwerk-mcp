@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """The pieces of the search and read tools: matching with context, only in code, over several lines, and output that shrinks in steps instead of being cut.
 
 `grep` finds the hits per file (`find_hits`) and shows them grouped by the definition they are in (`render`); when the text is longer than the limit of the call it is rendered again with less (first no context, then fewer hits per file and definition) and says so, so the answer is never empty and never cut in the middle of a hit.

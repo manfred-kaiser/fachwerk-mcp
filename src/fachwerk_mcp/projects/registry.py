@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """Several projects in one server: which roots are allowed and the state kept for each project."""
 
 from __future__ import annotations
@@ -70,6 +70,12 @@ class ProjectRegistry:
             found = Project(root=root, cache_dir=self._dirs.project_cache(root))
             self._projects[root] = found
         return found
+
+    def available(
+        self, narrowed_to: tuple[Path, ...] | None = None
+    ) -> tuple[Path, ...]:
+        """Return the roots this caller may use (all allowed roots, or those of its token)."""
+        return self._narrow(narrowed_to)
 
     def _narrow(self, narrowed_to: tuple[Path, ...] | None) -> tuple[Path, ...]:
         if narrowed_to is None:

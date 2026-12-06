@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """`FileAccess`: paths, reading and writing, stale detection by content, secrets, the commit guard."""
 
 from __future__ import annotations

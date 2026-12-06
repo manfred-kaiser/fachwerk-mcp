@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """Replacement by a regular expression: matching rules, messages, back references."""
 
 from __future__ import annotations
@@ -123,6 +123,19 @@ def test_no_match_is_refused_and_names_the_label() -> None:
 def test_an_empty_match_is_refused() -> None:
     with pytest.raises(RegexError, match="empty place"):
         apply(SAMPLE, r"x*", "y")
+
+
+def test_an_empty_group_is_refused_because_it_is_the_parentheses_of_a_call() -> None:
+    with pytest.raises(RegexError, match=r"empty group `\(\)`.*Write literal"):
+        compile_pattern("detect_deployment()")
+    with pytest.raises(RegexError, match="empty group"):
+        compile_pattern(r"a\\()")  # an escaped backslash and then a group
+
+
+def test_escaped_parentheses_and_groups_with_content_are_fine() -> None:
+    assert compile_pattern(r"detect_deployment\(\)")
+    assert compile_pattern(r"detect_(\w+)\(\)")
+    assert compile_pattern(r"\\\(\)")  # backslash, then an escaped opening parenthesis
 
 
 def test_a_broken_pattern_is_refused() -> None:

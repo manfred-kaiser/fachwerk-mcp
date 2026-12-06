@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """Where the tools read and write: `FileAccess`, a project folder with paths relative to it.
 
 What the class guarantees to the tools:

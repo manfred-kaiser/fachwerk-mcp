@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """The orientation tools: `project_overview`, `outline`, `find_symbol`, `read_symbol` and the follow-up text of the write tools."""
 
 # pylint: disable=protected-access  # the follow-up helpers are tested directly

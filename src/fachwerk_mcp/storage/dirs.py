@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """The directories the server uses (XDG base directories); nothing is ever written into a project."""
 
 from __future__ import annotations

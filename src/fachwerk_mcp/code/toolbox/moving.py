@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """`move_file`: move or rename a Python file, or move one function or class into another module, and point the imports of the other files at the new place.
 
 Both forms are all or nothing: every file that changes goes through the write gate first, and one refusal means nothing is written. The imports are rewritten by

@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 # ruff: noqa: C901
 # pylint: disable=too-many-branches
 """Helpers of the toolbox that need no state: error type, output limits, texts for the model, name and import helpers, the list `changes` of `apply_changes`, atomic writes.
@@ -85,6 +85,16 @@ def similar_lines(text: str, wanted: str, count: int = 3) -> str:
     if not close:
         return ""
     return " Similar lines: " + "; ".join(f"{rows[c]}: {c[:80]}" for c in close) + "."
+
+
+def occurrences(text: str, wanted: str) -> list[int]:
+    """Return the offsets of the places where `wanted` occurs in `text`, without overlaps (the places `str.replace` would replace)."""
+    found = []
+    at = text.find(wanted) if wanted else -1
+    while at != -1:
+        found.append(at)
+        at = text.find(wanted, at + len(wanted))
+    return found
 
 
 def tolerant_matches(text: str, wanted: str) -> list[tuple[int, int]]:

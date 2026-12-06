@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """`check_changed` and the read-only `git` helper: what changed since the last commit, without secret files."""
 
 from __future__ import annotations

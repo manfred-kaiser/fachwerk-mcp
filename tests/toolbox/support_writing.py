@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """Fixtures of the tests of the writing and renaming tools: a small project, a toolbox composed from the two mixins, and gates built from chosen adapters.
 
 `Box` is `Writing` and `Renaming` on `ToolboxSurface` plus the reference tools (the rename needs `_reference_targets` and `_family`) and three small test doubles for what the

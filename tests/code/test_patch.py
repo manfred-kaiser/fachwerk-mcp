@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """Unified diffs: reading them without trusting the counts and applying sections where their content stands."""
 
 from __future__ import annotations

@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """Imports that change when a module moves to another folder or gets another name (C10): relative imports, `from package import module` across packages, and the relative imports inside the moved file.
 
 All paths here are lists of folder and module names relative to the project (`["blog", "models"]` for `blog/models.py`), so the result does not depend on how the index names modules.

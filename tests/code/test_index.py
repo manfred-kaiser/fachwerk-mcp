@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """The index: what it records, what it leaves out, and that its answers never lag behind the disk (cache included)."""
 
 from __future__ import annotations

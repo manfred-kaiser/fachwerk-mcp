@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """Code actions that only silence a finding are never offered and never applied.
 
 A coding agent that is told about an error must fix the code, not hide the message. Language servers offer "ignore" actions as quick fixes

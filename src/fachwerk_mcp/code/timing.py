@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """Time spent per step of one tool call: which step of a write takes how long.
 
 The tool layer opens a `scope` around the work of a call (the collector is bound to the worker thread by a context variable, like the state of `abort.py`); the code

@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """Uses of one definition, assigned to it by the syntax: imports, scopes and the receiver of an attribute decide, not only the name.
 
 A naive `find_references` would list every `name`, `.name` and import with the same spelling: a local variable `probe`, an attribute `.report` of another class and a function of the same name in another module would all count. Here a use counts for a *target* (file, qualified name) when

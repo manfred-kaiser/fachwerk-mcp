@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """Search with context: only in code, over several lines, grouped by definition, and output that shrinks in steps."""
 
 from __future__ import annotations

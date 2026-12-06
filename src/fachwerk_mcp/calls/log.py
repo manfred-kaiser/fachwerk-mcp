@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """Local log of the tool calls of external clients.
 
 One JSON line per call: tool, time, how long the call waited and ran, the result (ok, refused, error, timeout, abandoned) and a short reason code.
@@ -65,6 +65,19 @@ _REASONS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("still_used", re.compile(r"still used in", re.IGNORECASE)),
     ("gate_lint", re.compile(r"ruff|\blint", re.IGNORECASE)),
     ("gate_types", re.compile(r"mypy|type check|type error", re.IGNORECASE)),
+    (
+        "no_match",
+        re.compile(
+            r"does not occur|matches nowhere|old_string (?:occurs|matches) \d+",
+            re.IGNORECASE,
+        ),
+    ),
+    ("placeholder", re.compile(r"placeholder comment", re.IGNORECASE)),
+    (
+        "wrong_name",
+        re.compile(r"but .+ is to be replaced|to rename use", re.IGNORECASE),
+    ),
+    ("too_many", re.compile(r"\bat most \d+\b", re.IGNORECASE)),
     (
         "not_found",
         re.compile(r"not found|does not exist|no match|no definition", re.IGNORECASE),

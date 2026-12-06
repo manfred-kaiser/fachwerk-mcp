@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """Who is calling: tokens for the HTTP transport, a default caller for stdio.
 
 Tokens are stored as hashes only. Each token carries an access level and may narrow the

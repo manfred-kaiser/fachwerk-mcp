@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """A tiny in-memory project for the tests of the syntax based tools: texts in, the records the engine works on out.
 
 It builds what the toolbox normally gets from the index (the files by dotted name, the parsed trees, the symbol and class records, the family of a class), so the engine modules can be tested without the index.

@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """The requirement ty: what the project has of it, the answer while something is missing, and the instructions for the language model."""
 
 from __future__ import annotations
@@ -68,8 +68,10 @@ def test_the_configuration_may_be_in_pyproject_toml(root: Path) -> None:
 def test_a_pyproject_without_a_ty_table_is_no_configuration(root: Path) -> None:
     (root / "pyproject.toml").write_text('[project]\nname = "x"\n', encoding="utf-8")
     setup = ty_setup.inspect_ty(root, env_of(sys.executable))
-    assert not setup.ready
-    assert any("no ty configuration" in item for item in setup.missing())
+    assert setup.ready, setup.missing()
+    assert not setup.config
+    assert "missing-argument" in setup.rules
+    assert "too-many-positional-arguments" in setup.rules
 
 
 @pytest.mark.usefixtures("no_path")
@@ -99,11 +101,29 @@ def test_a_ty_on_the_path_counts_and_says_where_it_came_from(
     onpath.mkdir()
     (onpath / "ty").symlink_to(TY or "")
     monkeypatch.setenv("PATH", str(onpath))
+    monkeypatch.setattr(ty_setup, "server_python", lambda: "")
     (root / "ty.toml").write_text("", encoding="utf-8")
     setup = ty_setup.inspect_ty(root, env_of(str(other / "python")))
     assert setup.program == str(onpath / "ty")
     assert setup.origin == ty_setup.PATH_ORIGIN
     assert setup.origin_text.endswith(", PATH")
+
+
+@needs_ty
+def test_the_ty_installed_with_the_server_is_used_when_the_project_has_none(
+    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    other = tmp_path / "other" / "bin"
+    other.mkdir(parents=True)
+    (other / "python").symlink_to(sys.executable)
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    monkeypatch.setenv("PATH", str(empty))
+    setup = ty_setup.inspect_ty(root, env_of(str(other / "python")))
+    assert setup.program == TY
+    assert setup.origin == ty_setup.BUNDLED_ORIGIN
+    assert setup.origin_text.endswith(", bundled")
+    assert setup.ready, setup.missing()
 
 
 @needs_ty
@@ -152,12 +172,14 @@ def test_the_cache_looks_again_when_a_file_changes(root: Path) -> None:
     cache = ty_setup.TyCache()
     env = env_of(sys.executable)
     first = cache.get(root, env)
-    assert not first.ready
+    assert first.ready
     assert cache.get(root, env) is first
-    (root / "ty.toml").write_text("", encoding="utf-8")
+    (root / "ty.toml").write_text(
+        '[rules]\nmissing-argument = "ignore"\n', encoding="utf-8"
+    )
     second = cache.get(root, env)
     assert second is not first
-    assert second.ready
+    assert not second.ready
 
 
 @pytest.mark.usefixtures("no_path")
@@ -170,12 +192,9 @@ def test_the_first_message_names_what_is_missing_and_carries_the_instructions(
         "fachwerk-mcp is not usable: ty is not set up for this project."
     )
     assert "the ty program was not found (searched: " in text
-    assert "no ty configuration" in text
-    assert "What the server found in this project" in text
-    assert "Decisions that belong to the user" in text
-    assert text.endswith(
-        "After setup call `setup_status`; no restart of the server is needed."
-    )
+    assert "no environment" in text
+    assert "How to fix it" in text
+    assert text.endswith("`fachwerk_info` with the topic `setup`.")
 
 
 def test_the_guide_is_the_manual_topic_setup() -> None:
@@ -208,19 +227,21 @@ def test_the_django_section_only_for_a_django_project(
 
 @needs_ty
 def test_the_status_text_reports_each_point(root: Path) -> None:
-    missing = ty_guide.status_text(ty_setup.inspect_ty(root, env_of(sys.executable)))
-    assert missing.startswith("ty is NOT set up")
-    assert "ty program: found, ty " in missing
-    assert "ty configuration: MISSING" in missing
-    assert "rules active: unknown (no ty configuration)" in missing
-    assert "Missing:\n- no ty configuration" in missing
-    assert "Requirements" not in missing
-    (root / "ty.toml").write_text("", encoding="utf-8")
     green = ty_guide.status_text(ty_setup.inspect_ty(root, env_of(sys.executable)))
     assert green.startswith("ty is set up")
-    assert "ty configuration: ty.toml" in green
+    assert "ty program: found, ty " in green
+    assert "ty configuration: none (not needed" in green
     assert "environment: found" in green
     assert "rules active: yes (" in green
+    (root / "ty.toml").write_text(
+        '[rules]\nmissing-argument = "ignore"\n', encoding="utf-8"
+    )
+    missing = ty_guide.status_text(ty_setup.inspect_ty(root, env_of(sys.executable)))
+    assert missing.startswith("ty is NOT set up")
+    assert "ty configuration: ty.toml" in missing
+    assert "rules active: NO, switched off: missing argument" in missing
+    assert "Missing:\n- the rule for the missing argument is switched off" in missing
+    assert "Requirements" not in missing
 
 
 @needs_ty

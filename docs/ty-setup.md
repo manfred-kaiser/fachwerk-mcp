@@ -17,25 +17,31 @@ Contents:
 
 ## Set up ty
 
-ty is a required part of the server. It checks the attributes, arguments and imports of every change, and the gate passes its findings on as advice. ty never blocks a write. Without a working ty setup the server refuses every tool call except `server_info`, `fachwerk_info`, `setup_status` and `config_*`. The first refusal of a session holds the full instructions (7.8 to 10 kB). Every later refusal is a note of 200 to 225 characters, until the state of the project changes.
+ty is a required part of the server. It checks the attributes, arguments and imports of every change, and the gate passes its findings on as advice. ty never blocks a write.
 
-You set ty up in your project: the program and its configuration. The server ships neither. Your agent can do it with you (manual topic `setup`, tool `setup_status`). The full message is built from what the server finds in the project, see [What the agent gets](#what-the-agent-gets).
+**Nothing has to be set up.** ty is installed with the server (like ruff), and it needs no configuration: its defaults report everything the server uses. The server starts ty with the virtual environment of the project interpreter, so ty knows the packages the project installed, wherever the ty program itself lives. What the project brings is respected: a ty in the project environment is preferred over the one of the server (the version the project pins is the one that runs), and a `ty.toml` or `[tool.ty]` table is read as it is.
+
+The server refuses its tools (every tool except `server_info`, `fachwerk_info`, `setup_status` and `config_*`) only when something is really wrong: no ty program can be found, no environment of the project is known, a rule the gate needs is switched off, or ty rejects the configuration. The first refusal of a session holds the full instructions. Every later refusal is a note of about 200 characters, until the state of the project changes. Your agent can fix the cause with you (manual topic `setup`, tool `setup_status`). The full message is built from what the server finds in the project, see [What the agent gets](#what-the-agent-gets).
+
+**Django.** Without django-stubs ty cannot see models, managers or fields and would report them as missing attributes. When the project has no ty configuration, Django is installed in its environment and django-stubs is not, the server gives ty a small configuration from its own state folder (`ty-django-<hash>.toml`, `replace-imports-with-any` for `django`). Nothing is written into the project. Install django-stubs to have the models checked, or write your own ty configuration, which then wins.
 
 ### Requirements
 
-- The Python environment of the project, with all dependencies installed: runtime, development, test and documentation packages.
-- The `ty` program in the scripts folder of that environment, or on `PATH`.
-- A ty configuration in the project root: `[tool.ty...]` in `pyproject.toml`, or a `ty.toml`.
+- The Python environment of the project, with all dependencies installed: runtime, development, test and documentation packages. This is the one thing the server cannot bring: ty reports an imported package that is not installed there.
+- A `ty` program: the one in the scripts folder of that environment, else the one installed with the server, else the one on `PATH`.
+- A ty configuration is optional: `[tool.ty...]` in `pyproject.toml`, or a `ty.toml`, when you want one (for example `extra-paths`, Django).
 
 ### Install ty
 
-Pin the version (`ty==<version>`). Rule names change between ty versions (`unresolved-attribute` became `missing-attribute` and `unresolved-import` became `import-not-found` between ty 0.0.80 and 0.0.100, `missing-module-member` exists in ty 1.0.0 but not in 0.0.100), and a new version should enter the project when you decide. `pip index versions ty` lists the published versions. `ty --version` shows the installed one. Replace `<version>` below.
+Only needed when the project wants to pin its own version of ty: the server installs a ty of its own, but a ty in the project environment wins. Pin the version (`ty==<version>`). Rule names change between ty versions (`unresolved-attribute` became `missing-attribute` and `unresolved-import` became `import-not-found` between ty 0.0.80 and 0.0.100, `missing-module-member` exists in ty 1.0.0 but not in 0.0.100), and a new version should enter the project when you decide. `pip index versions ty` lists the published versions. `ty --version` shows the installed one. Replace `<version>` below.
 
 <details>
 <summary>uv, pip, poetry, PDM</summary>
 
 ```sh
-uv add --dev ty==<version>                      # uv project
+uv add --dev ty==<version>                      # uv project without a group or extra for tools
+uv add --group <group> ty==<version>            # uv project with a dependency group (for example lint)
+uv add --optional <extra> ty==<version>         # uv project that keeps its tools in an extra
 uv pip install ty==<version>                    # uv, into the active environment
 .venv/bin/python -m pip install ty==<version>   # pip in the project venv
 poetry add --group dev ty==<version>            # poetry
@@ -72,7 +78,7 @@ hatch: add `"ty==<version>"` to `dependencies` of the hatch environment the proj
 
 ### Configure ty
 
-Use `pyproject.toml` or `ty.toml`, not both. When both exist, ty uses `ty.toml` and ignores the `[tool.ty]` table. Seven rules matter. Four must not be set to `ignore`: the missing attribute (`missing-attribute`), the missing argument (`missing-argument`), too many positional arguments (`too-many-positional-arguments`) and an import that cannot be resolved (`import-not-found`). Three are optional and reported when on: `missing-union-attribute`, `missing-module-member` and `unknown-argument`. The simplest configuration sets `all = "ignore"` and these rules to `error`. An `[[overrides]]` entry may switch rules off for test files only. For other files it counts as a switch-off.
+Use `pyproject.toml` or `ty.toml`, not both. When both exist, ty uses `ty.toml` and ignores the `[tool.ty]` table. Eight rules matter. Four must not be set to `ignore`: the missing attribute (`missing-attribute`), the missing argument (`missing-argument`), too many positional arguments (`too-many-positional-arguments`) and an import that cannot be resolved (`import-not-found`). Four are optional and reported when on: `missing-union-attribute`, `missing-module-member`, `unknown-argument` and `not-callable`. The simplest configuration sets `all = "ignore"` and these rules to `error`. An `[[overrides]]` entry may switch rules off for test files only. For other files it counts as a switch-off.
 
 <details>
 <summary>pyproject.toml</summary>
@@ -87,6 +93,7 @@ missing-argument = "error"
 too-many-positional-arguments = "error"
 import-not-found = "error"
 unknown-argument = "error"
+not-callable = "error"
 ```
 
 </details>
@@ -104,6 +111,7 @@ missing-argument = "error"
 too-many-positional-arguments = "error"
 import-not-found = "error"
 unknown-argument = "error"
+not-callable = "error"
 
 [environment]
 python = ".venv"             # only when ty does not find the environment itself
@@ -156,11 +164,16 @@ One root is one project with one interpreter. Monorepos with several independent
 
 `setup_status` reports each point: the program, the ty version, the configuration, the environment and the rules (`rule names: all 7 known`). With a ty that lacks a rule it says `rule names: 6 of 7 known, this ty has no rule for: ...` and prints the warning of ty. When ty is set up, it also runs `ty check` over the project (10 s at most). The result is one of these lines:
 
-- `environment: incomplete (N unresolved imports: ...)` with at most 10 package names and their counts, then `and N more`. Packages are missing in the environment.
+- `environment: incomplete (N unresolved imports in M modules, sorted below)`, followed by rows that sort the modules:
+  - `unresolved, but modules of the project itself: ...` names modules that lie in a folder ty does not search (scripts in `tests/` or `tools/` import their sibling modules, because the folder of a script is on `sys.path` when it runs). The row proposes the folders for `extra-paths`.
+  - `unresolved imports in sample or fixture folders: ...` names folders such as `tests/fixtures` or `examples`. Sample projects, test data and code of others are not code of the project: exclude them from ty (`exclude = [...]` in `[tool.ty.src]` of `pyproject.toml`, `[src]` of `ty.toml`) instead of installing their packages.
+  - `unresolved and not part of the project, so packages that are not installed: ...` names up to 10 packages with the files that import them. Install them in the environment, or switch `import-not-found` off for the files that import them with an `[[overrides]]` entry when they are missing on purpose (an optional dependency).
 - `environment: found, no unresolved imports`.
 - The message of ty, word for word, when ty does not accept the configuration.
 
-Each of the first two is followed by `ty check over the project: N findings of the configured rules in 10 s at most, M of them unresolved imports`.
+Each of the first two is followed by `ty check over the project: N findings of the configured rules in 10 s at most, M of them unresolved imports`. Findings that are not unresolved imports stay as they are: the gate reports only findings that a change brings new, and the row says so.
+
+Do not run `ty check` by hand to compare: ty takes the environment from `VIRTUAL_ENV` when it is set, and a shell with another environment gives other findings. Pass the project interpreter (`ty check --python <interpreter>`) if you must.
 
 The server needs no restart. A change of the ty configuration or of the venv restarts ty automatically.
 
@@ -177,6 +190,7 @@ too-many-positional-arguments = "error"
 import-not-found = "error"
 missing-module-member = "error"
 unknown-argument = "error"
+not-callable = "error"
 # missing-union-attribute stays off: it is noisy in Django code
 
 [[overrides]]

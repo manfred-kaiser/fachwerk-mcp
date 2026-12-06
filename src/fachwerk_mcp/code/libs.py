@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """Helpers of the language-server tools: places in installed packages, a position given by a regular expression or by a definition, the files of installed packages.
 
 Nothing here starts a program of the project: installed packages are found by folders and files only.

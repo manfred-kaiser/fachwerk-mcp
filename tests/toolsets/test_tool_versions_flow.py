@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """The warning about a changed version of the checking tool in a real session: in the first answer only, in `server_info`, and no tool to accept them."""
 
 from __future__ import annotations

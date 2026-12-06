@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """The language-server tools against the scripted fake server: places by line, by name and by pattern, non-ASCII positions, findings, and what is said when the server is unavailable or switched off."""
 
 # pylint: disable=protected-access  # one test looks at the list of places a tool builds

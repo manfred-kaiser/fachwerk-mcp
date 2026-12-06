@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """The log of the proposals: proposed, then approved or rejected.
 
 One append-only file for all projects (`Dirs.proposals_file`, mode 0600, outside every project). The server writes proposals into it, the user decides them on the

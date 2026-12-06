@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """Imports that change when a module moves: relative imports, `from package import module` and the imports inside the moved file."""
 
 from __future__ import annotations

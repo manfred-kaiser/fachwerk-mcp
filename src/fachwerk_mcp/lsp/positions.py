@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """Positions in text: lines and columns of the public data (1-based, counted in characters) and what the server counts (0-based, in the encoding it negotiated).
 
 A language server counts columns in UTF-16 code units, UTF-8 bytes or UTF-32 code points, whichever was agreed in `initialize`. Everything that leaves this

@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """The ty advice of a write that touches several files is made on the state after the whole change, with the real ty."""
 
 from __future__ import annotations

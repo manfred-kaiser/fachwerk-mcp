@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """Settings per project: how the checks run, which tools are offered, what the index leaves out.
 
 They never live in the project folder. A project that is opened must not be able to change how its own checks run or which programs start (a `pyproject.toml`

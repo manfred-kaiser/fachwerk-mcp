@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """What a deleted file held, said out loud: its size and the definitions and variables it defined."""
 
 from __future__ import annotations

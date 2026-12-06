@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """The keys a proposal may name, their values, and the keys that only the user sets."""
 
 from __future__ import annotations

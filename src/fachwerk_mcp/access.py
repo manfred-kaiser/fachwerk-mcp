@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """Access levels per tool, enforced on every call and when listing.
 
 The level of a tool is declared where the tool is registered. A middleware of the SDK

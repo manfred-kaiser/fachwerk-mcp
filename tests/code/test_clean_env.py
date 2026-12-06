@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """The environment for a program in the interpreter of a project: the paths of the server's own installation are removed, the rest stays."""
 
 from __future__ import annotations

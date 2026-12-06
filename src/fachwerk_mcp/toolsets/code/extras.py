@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """The tools beside the toolbox: the state of the server (`server_info`, `setup_status`) and the manual on demand (`fachwerk_info`).
 
 They are not methods of the toolbox: they describe the server itself.
@@ -43,6 +43,9 @@ class ExtraTools:
     ) -> str:
         """Show the state of the server: profile, tools, interpreter, checking tools, language servers (missing or degraded ones are named), index, settings, limits."""
         runtime = self._runtime
+        listing = "" if project else runtime.projects_text()
+        if listing:
+            return runtime.plain_call("server_info", {}, lambda: listing)
         return await runtime.dispatch(
             "server_info",
             "read",

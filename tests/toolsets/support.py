@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """Helpers of the tests of the code tools: a small project, a server over it, and calls that return `(failed, text)`."""
 
 from __future__ import annotations
@@ -90,6 +90,11 @@ def make_server(
         dirs,
         lsp_hub=hub if hub is not None else LspHub({}),
     )
+
+
+def production_server(dirs: Dirs, *roots: Path) -> MCPServer[AppState]:
+    """Return a server as `fachwerk-mcp stdio` builds it: the real language servers, started on demand, with the ty and the interpreter each project has."""
+    return build_server(Settings(roots=tuple(roots), level="write"), dirs)
 
 
 def text_of(result: CallToolResult) -> str:

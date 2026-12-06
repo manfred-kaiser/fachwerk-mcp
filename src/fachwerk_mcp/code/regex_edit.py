@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 r"""Replacement by a regular expression for `edit_file` and `replace_in_symbol` (C4).
 
 The pattern follows Python's `re` (flags MULTILINE and DOTALL: `^` and `$` match at every line, `.` matches a newline, so `.*?` spans lines). The replacement
@@ -16,6 +16,8 @@ MAX_MATCHES = 500
 #: how many match lines an answer lists when a pattern matches too often
 SHOWN_MATCHES = 5
 
+#: `()` that is not escaped: an empty group, which matches nothing (almost always the parentheses of a call written as they are in the code)
+EMPTY_GROUP = re.compile(r"(?<!\\)(?:\\\\)*\(\)")
 TRUE_WORDS = frozenset({"true", "1", "yes"})
 MODES = ("literal", "regex")
 
@@ -47,6 +49,9 @@ def compile_pattern(pattern: str) -> re.Pattern[str]:
         raise RegexError(msg)
     if len(pattern) > MAX_PATTERN:
         msg = f"The pattern is too long ({len(pattern)} characters, at most {MAX_PATTERN}). Nothing was written."
+        raise RegexError(msg)
+    if EMPTY_GROUP.search(pattern):
+        msg = "The pattern contains an empty group `()`, which matches nothing: the parentheses of a call are not matched, the text before them is. Write literal parentheses as `\\(\\)`. Nothing was written."
         raise RegexError(msg)
     try:
         return re.compile(pattern, re.MULTILINE | re.DOTALL)

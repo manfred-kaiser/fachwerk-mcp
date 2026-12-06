@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """The hint and hook template for Claude Code: the hook stops a read of a whole Python file and nothing else."""
 
 from __future__ import annotations

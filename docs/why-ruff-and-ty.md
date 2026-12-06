@@ -151,6 +151,17 @@ What this page does not claim: that ty is better than all others in every respec
 
 Not measured: Windows and macOS, projects above 22 000 lines in the server run, runs over several hours, the effect of the order of opened files on Zuban.
 
+### 3.3 The eighth rule: `not-callable`
+
+The seven rules of 3.1 were measured with mutants. `not-callable` (a call of a value that is not callable, such as `f(x)()` where `f` returns a string) was added later, on three kinds of evidence.
+
+- **A real case.** In one run of an agent (Sonnet, a signature change over several files, see [Measurements](measurements.md)) a regular expression with an empty group left the old parentheses behind, and the written code called an enum member: `detect_deployment(os.environ)()`. The tests passed, because no test runs that line. ty reported it as `not-callable`; the server did not pass it on. It is the one real defect that the final check of ty found in the 72 runs of the second task set.
+- **Mutants.** A call of a function that is annotated to return `str`, `int`, `bool`, `float`, `bytes`, `list`, `dict`, `tuple`, `set` or `None` got a second pair of parentheses (`x = f(a)` became `x = f(a)()`), for module functions of the same file and for `self.method()` calls. Randomly chosen, with ty 1.0.0 and the rule forced on: ssh-mitm 60 of 60 found, webdav-rfc4918 60 of 60, appimage 59 of 59, mathegenie 59 of 59; 238 of 238 in all. A finding counts when a new finding of the rule appears at the changed line. Like the mutants of 3.1, they cover constructs with a known type, and the author chose them.
+- **Findings on unchanged code.** On 22 projects ty reports 79 findings of the rule in 6 of them (none in the other 16). 51 say `None` is not callable (an attribute that starts as `None` and is set before the call), 8 say `object` (a result of `hasattr`), 8 say `int` (values of a dictionary of classes and numbers); the sampled lines are code that works. One sits on a line with a mypy style `# type: ignore[operator]`, which ty does not honour. So the rule has false alarms on old code, like the rules of 3.1; the gate compares with the text before and reports only new findings (a test shows that an old finding does not come back when lines move).
+- **Findings on new code.** The final state of the 72 runs of the second task set (three models, with and without the server) was checked with all rules of ty: the only new finding was the real case above, no false alarm of any rule.
+
+What this does not show: how often an agent writes new code that has a false alarm of this rule. The rule is optional like `unknown-argument`: it is advice, never blocks, and a project may switch it off.
+
 ## 4. mypy and pylint
 
 Not compared: mypy and pylint (run time per change, findings on unchanged code, mutants found, rejection of harmless changes and intermediate states). This page makes no claim about these two tools.
@@ -188,14 +199,14 @@ What the numbers say: in a file that is already formatted, a formatter touches a
 The list comes from [How the gate checks](gate.md) and [Security checks of a write](security-checks.md).
 
 - Format, import order, style and design rules.
-- Type checks beyond the seven ty rules.
+- Type checks beyond the eight ty rules.
 - The files that use a changed name.
 - Data flow. A `shell=True` command built three calls earlier from input is judged by what ruff sees on the call line.
 - Not reported by the security rules (measured with ruff 0.17): `yaml.unsafe_load`, `requests.Session(verify=False)`, secrets in a dict or tuple, `random.getrandbits`, `lxml` parsers, `cPickle.loads`, `assert` as access control, `hashlib.md5` and `hashlib.sha1` beyond advice.
 - A security rule does not apply to a line where a name is undefined. `yaml.load(fh)` without `import yaml` gave `F821` and no `S506`.
 - Security rules are not applied to test files.
 - Wrong attributes on `self` in a class with a Django base are not reported with the recommended ty setup for Django.
-- ty reports only seven rules, as advice. It never blocks.
+- ty reports only eight rules, as advice. It never blocks.
 - `# noqa: S...` and `# nosec` accept a finding. A model can add one, so read them in the diff.
 - ruff is not pinned to one version. A new version can bring other rules.
 - The rules are a filter for known patterns. They are not a proof of security.

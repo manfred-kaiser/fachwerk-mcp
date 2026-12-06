@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """Plain Python data for what the language servers answer: no JSON-RPC type leaves the `lsp` package.
 
 Lines and columns are 1-based and count characters (code points). A `Location` inside the project has a path relative to the project root (`pkg/mod.py`,

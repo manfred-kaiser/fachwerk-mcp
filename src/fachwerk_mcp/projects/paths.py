@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """Paths inside a project: a path can never leave its root and never reach a secret file."""
 
 from __future__ import annotations

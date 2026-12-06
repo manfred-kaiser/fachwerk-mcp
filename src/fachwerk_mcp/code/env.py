@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """The Python environment of a project: the interpreter that the language server uses to find the packages of the project.
 
 The environment is found by files and folders only. No command of the project is run (not `poetry`, not `pipenv`, not `conda`): a project must not be able to start

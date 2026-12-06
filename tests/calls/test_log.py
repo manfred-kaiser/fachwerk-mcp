@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """The local call log: one line per call, never contents, never tokens, mode 0600, rotated, never breaks a call."""
 
 from __future__ import annotations
@@ -230,6 +230,12 @@ def test_the_log_is_rotated(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
         ("The change would also alter code outside of what was meant: f.", "structure"),
         ("The change would also change code outside what was meant: f.", "structure"),
         ("f is still used in 2 places; nothing was deleted.", "still_used"),
+        ("old_string does not occur in A.f. Nothing was written.", "no_match"),
+        ("old_string occurs 3 times in A.f.", "no_match"),
+        ("The pattern matches nowhere in f.", "no_match"),
+        ('new_source contains a placeholder comment ("...").', "placeholder"),
+        ("new_source contains g, but f is to be replaced: use add_code.", "wrong_name"),
+        ("The changes concern 31 files, at most 30 per call.", "too_many"),
         ("completely unknown", "other"),
     ],
 )

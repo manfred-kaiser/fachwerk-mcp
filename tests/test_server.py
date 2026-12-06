@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """The server through the SDK's own client: tools, errors, access levels."""
 
 from __future__ import annotations

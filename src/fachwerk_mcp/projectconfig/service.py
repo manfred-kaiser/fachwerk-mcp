@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """Proposing, approving and rejecting changes of the settings of a project; every step is written to the audit log.
 
 The model proposes (`propose`: only known keys, valid values, nothing is applied). The **user** decides: through the question of the client (`elicitation`) or on the command

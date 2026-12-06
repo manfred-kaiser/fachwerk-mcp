@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """Named tool profiles for external clients: what a conversation may do, in one word.
 
 | Profile | code tools | settings proposals | questions of the client |

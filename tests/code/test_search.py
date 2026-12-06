@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """Name patterns of `find_symbol` and the pages of `outline`, on the records of the index."""
 
 from __future__ import annotations

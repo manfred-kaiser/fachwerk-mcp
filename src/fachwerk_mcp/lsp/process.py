@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """One language server as a child process over stdio: framing, reader, writer and stderr threads, JSON-RPC requests with timeout.
 
 Independent of the concrete server. The command comes from the configuration only (never from a request).

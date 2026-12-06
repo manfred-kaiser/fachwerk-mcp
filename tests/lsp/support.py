@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """Helpers for the tests of the client, the hub, the operations and the tools that use language servers: the scripted fake server, small limits and hubs."""
 
 from __future__ import annotations

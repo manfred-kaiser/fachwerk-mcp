@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """`server_info`: what this conversation can do and what is degraded, in plain words.
 
 Profile and tools, interpreter, checking tool, language servers (missing or degraded ones are named with their effect), the index, the settings of the
@@ -89,7 +89,7 @@ def _ty_line(runtime: CodeRuntime, caller: Caller) -> str:
     """Return the state of the requirement ty: found (version, where from), configuration, environment, rules, or what is missing."""
     setup = runtime.ty_setup(caller.project.root)
     return (
-        f"ty: set up ({setup.origin_text}; configuration {setup.config}; environment found; rules active: {', '.join(setup.rules)})"
+        f"ty: set up ({setup.origin_text}; configuration {setup.config or 'none, ty defaults'}; environment found; rules active: {', '.join(setup.rules)})"
         if setup.ready
         else "ty: NOT SET UP, the server refuses its tools (see setup_status): "
         + "; ".join(setup.missing())

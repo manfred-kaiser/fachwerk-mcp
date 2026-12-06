@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """Set-up of the tests of `git_tools`, `deleting` and `moving`: a small project, a git repository and a toolbox built from these mixins.
 
 The mixins call methods of other topic modules (`write`, `_commit`, `check`, `_batch_*`, `_target_places`, `_tell_servers`). `Harness` stands in for them with small

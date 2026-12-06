@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """What is in force for a project, where each value comes from, and what is still open.
 
 The source of a value is `default` (the server's own value), `detected` (found in the files of the project), `pyproject` (the table `[tool.fachwerk-mcp]`, read only) or

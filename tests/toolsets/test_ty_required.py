@@ -1,17 +1,19 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """The server does nothing without ty set up in the project: every tool but the information tools answers with the same message and changes nothing."""
 
 from __future__ import annotations
 
 import shutil
 import sys
+import venv
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
 from mcp.client import Client
 
-from tests.toolsets.support import NEW_NET, call, make_server
+from fachwerk_mcp.code import ty_setup
+from tests.toolsets.support import NEW_NET, call, make_server, production_server
 
 if TYPE_CHECKING:
     from fachwerk_mcp.storage.dirs import Dirs
@@ -32,7 +34,7 @@ REFUSED_CALLS = [
     ("code_check", {"path": "shop/pricing.py"}),
     ("code_check_changed", {}),
     ("code_check_changed", {}),
-    ("code_lsp_hover", {"path": "shop/pricing.py", "line": 4, "column": 5}),
+    ("code_lsp_hover", {"path": "shop/pricing.py", "line": 4, "symbol": "net"}),
     ("code_lsp_diagnostics", {"path": "shop/pricing.py"}),
     ("code_read_library_source", {"module": "json"}),
     (
@@ -48,8 +50,10 @@ OPEN_CALLS = ["server_info", "setup_status", "config_get", "config_status"]
 
 @pytest.fixture
 def bare(shop: Path) -> Path:
-    """Return the project without a ty configuration."""
-    (shop / "ty.toml").unlink()
+    """Return the project in which ty is set up wrongly: a rule the gate needs is switched off."""
+    (shop / "ty.toml").write_text(
+        '[rules]\nmissing-argument = "ignore"\n', encoding="utf-8"
+    )
     return shop
 
 
@@ -71,11 +75,11 @@ async def test_every_tool_but_the_information_tools_refuses_without_the_configur
         failed, text = await call(client, tool, **arguments)
     assert failed
     assert BLOCKED in text
-    assert "no ty configuration" in text
-    assert "What the server found in this project" in text
-    assert "Decisions that belong to the user" in text
-    assert "[tool.ty" in text
-    assert text.endswith("no restart of the server is needed.")
+    assert "the rule for the missing argument is switched off" in text
+    assert "How to fix it" in text
+    assert "- rules: remove the `ignore`" in text
+    assert len(text) < 1500
+    assert text.endswith("`fachwerk_info` with the topic `setup`.")
     assert files_of(bare) == before
 
 
@@ -90,7 +94,7 @@ async def test_the_information_tools_work_and_say_what_is_missing(
         failed, status = await call(client, "setup_status")
         assert not failed
         assert status.startswith("ty is NOT set up")
-        assert "ty configuration: MISSING" in status
+        assert "ty configuration: ty.toml" in status
         assert "ty program: found, ty " in status
         assert "Requirements" not in status
         failed, manual = await call(client, "fachwerk_info", topic="setup")
@@ -149,12 +153,70 @@ async def test_without_the_ty_program_the_searched_interpreter_is_named(
     empty.mkdir()
     monkeypatch.setenv("FACHWERK_MCP_PYTHON", str(venv / "python"))
     monkeypatch.setenv("PATH", str(empty))
+    monkeypatch.setattr(ty_setup, "server_python", lambda: "")
     async with Client(make_server(dirs, shop)) as client:
         failed, text = await call(client, "code_grep", pattern="net")
     assert failed
     assert "the ty program was not found" in text
     assert str(venv / "python") in text
-    assert "no ty configuration" not in text
+    assert "- no ty configuration" not in text
+
+
+@pytest.mark.anyio
+async def test_a_project_without_any_ty_configuration_works_at_once(
+    shop: Path, dirs: Dirs
+) -> None:
+    (shop / "ty.toml").unlink()
+    async with Client(make_server(dirs, shop)) as client:
+        failed, text = await call(client, "code_project_overview")
+        assert not failed, text
+        failed, text = await call(
+            client,
+            "code_replace_symbol",
+            symbol="net",
+            path="shop/pricing.py",
+            new_source=NEW_NET,
+        )
+        assert not failed, text
+        failed, status = await call(client, "setup_status")
+        assert not failed
+        assert status.startswith("ty is set up")
+        assert "ty configuration: none" in status
+        _, info = await call(client, "server_info")
+    assert "configuration none, ty defaults" in info
+
+
+@pytest.mark.anyio
+async def test_the_packages_of_the_project_are_known_to_the_ty_of_the_server(
+    shop: Path, dirs: Dirs, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The project has its own environment without ty and an installed package: the ty of the server must see that package and still report one that does not exist."""
+    (shop / "ty.toml").unlink()
+    venv.create(tmp_path / "pvenv", with_pip=False)
+    (site,) = (tmp_path / "pvenv" / "lib").glob("python*/site-packages")
+    (site / "extpkg").mkdir()
+    (site / "extpkg" / "__init__.py").write_text("VALUE = 1\n", encoding="utf-8")
+    monkeypatch.setenv(
+        "FACHWERK_MCP_PYTHON", str(tmp_path / "pvenv" / "bin" / "python")
+    )
+    async with Client(production_server(dirs, shop)) as client:
+        failed, known = await call(
+            client,
+            "code_write_file",
+            path="shop/uses_ext.py",
+            content="import extpkg\n\nVALUE = extpkg.VALUE\n",
+        )
+        assert not failed, known
+        failed, unknown = await call(
+            client,
+            "code_write_file",
+            path="shop/uses_missing.py",
+            content="import notinstalledpkg\n\nVALUE = notinstalledpkg.VALUE\n",
+        )
+    assert not failed, unknown
+    assert "import-not-found" not in known
+    assert "Cannot resolve imported module" not in known
+    assert "Cannot resolve imported module `notinstalledpkg`" in unknown
 
 
 @pytest.mark.anyio
@@ -181,10 +243,10 @@ async def test_the_first_refused_call_is_full_the_next_ones_are_short(
         _, first = await call(client, "code_project_overview")
         _, second = await call(client, "code_grep", pattern="net")
         _, third = await call(client, "code_check_changed")
-    assert "Decisions that belong to the user" in first
-    assert "Decisions that belong to the user" not in second
+    assert "How to fix it" in first
+    assert "How to fix it" not in second
     assert BLOCKED.split(":", maxsplit=1)[0] in second
-    assert "missing: ty configuration" in second
+    assert "missing: required rules" in second
     assert "`setup_status`" in second
     assert "`fachwerk_info`" in second
     assert len(second.split(": ", 1)[1]) < 300
@@ -197,7 +259,7 @@ async def test_a_changed_state_is_a_first_call_again(bare: Path, dirs: Dirs) -> 
         _, first = await call(client, "code_project_overview")
         _, short = await call(client, "code_project_overview")
         (bare / "ty.toml").write_text(
-            '[rules]\nmissing-argument = "ignore"\n', encoding="utf-8"
+            '[rules]\ntoo-many-positional-arguments = "ignore"\n', encoding="utf-8"
         )
         _, changed = await call(client, "code_project_overview")
         _, again = await call(client, "code_project_overview")
@@ -209,10 +271,10 @@ async def test_a_changed_state_is_a_first_call_again(bare: Path, dirs: Dirs) -> 
             '[rules]\nmissing-argument = "ignore"\n', encoding="utf-8"
         )
         _, after_recovery = await call(client, "code_project_overview")
-    assert "Decisions that belong" in first
-    assert "Decisions that belong" not in short
-    assert "Decisions that belong" in changed
-    assert "the rule for the missing argument is switched off" in changed
-    assert again == short.replace("ty configuration", "required rules")
+    assert "How to fix it" in first
+    assert "How to fix it" not in short
+    assert "How to fix it" in changed
+    assert "the rule for the too many arguments is switched off" in changed
+    assert again == short
     assert not ok
-    assert "Decisions that belong" in after_recovery
+    assert "How to fix it" in after_recovery

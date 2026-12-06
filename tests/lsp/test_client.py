@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """The client of one language server, against the scripted fake server: documents, pull and push diagnostics, freshness, restarts, crashes."""
 
 # pylint: disable=protected-access

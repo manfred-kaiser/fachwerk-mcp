@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """The interpreter a type server uses to find the packages of a project.
 
 It is the project's own, and for a linked git worktree without an environment of its own, the one of the main worktree.

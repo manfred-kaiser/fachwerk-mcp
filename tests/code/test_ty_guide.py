@@ -1,8 +1,9 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """The first message and the instructions: what the server finds in a project, and the commands, the configuration and the decisions derived from it."""
 
 from __future__ import annotations
 
+import shutil
 import tomllib
 from pathlib import Path
 
@@ -25,8 +26,8 @@ def _no_django_settings(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def message_of(root: Path, python: str = "python3", kind: str = "path") -> str:
-    """Return the first message for a project that has no ty (no ty on the search path either)."""
-    return ty_guide.first_message(ty_setup.inspect_ty(root, PythonEnv(python, kind)))
+    """Return the instructions of the topic `setup` for a project that has no ty (no ty on the search path either)."""
+    return ty_guide.instructions(ty_setup.inspect_ty(root, PythonEnv(python, kind)))
 
 
 def fake_venv(base: Path, version: str = "3.12.3", django: str = "") -> str:
@@ -64,7 +65,7 @@ def test_a_small_pyproject_project_gets_its_facts_commands_configuration_and_dec
     assert "- layout: `pyproject.toml` in the project root" in text
     assert "- dependencies: uv (`uv.lock`)" in text
     assert "- Django: no" in text
-    assert f"`uv add --dev ty=={ty_setup.TESTED_TY}`" in text
+    assert f"`uv add --optional dev ty=={ty_setup.TESTED_TY}`" in text
     assert f"ty {ty_setup.TESTED_TY} was tested with this server" in text
     assert "Configuration to write in `pyproject.toml`" in text
     assert "[tool.ty.rules]" in text
@@ -156,9 +157,56 @@ def test_the_stubs_requirement_without_a_known_django_is_the_bare_name() -> None
 
 def test_the_first_message_is_the_instructions_of_the_topic(root: Path) -> None:
     setup = ty_setup.TySetup(root=root)
-    assert ty_guide.first_message(setup).endswith(ty_guide.instructions(setup))
     assert ty_guide.setup_guide(setup) == ty_guide.instructions(setup)
     assert ty_guide.instructions() == ty_guide.GENERIC_GUIDE
+    first = ty_guide.first_message(setup)
+    assert len(first) < 1500
+    assert "Decisions that belong" not in first
+
+
+def first_for(root: Path) -> str:
+    """Return the first refused answer for a project without an environment (and without ty)."""
+    return ty_guide.first_message(
+        ty_setup.inspect_ty(root, PythonEnv("python3", "path"))
+    )
+
+
+@pytest.mark.usefixtures("no_path")
+@pytest.mark.parametrize(
+    ("files", "command"),
+    [
+        ({"uv.lock": "", "pyproject.toml": '[project]\nname = "x"\n'}, "uv sync"),
+        ({"poetry.lock": ""}, "poetry install"),
+        ({"requirements.txt": "requests\n"}, "-m pip install -r requirements.txt"),
+        ({"pyproject.toml": '[project]\nname = "x"\n'}, "-m pip install -e ."),
+        (
+            {
+                "pyproject.toml": '[project]\nname = "x"\n[project.optional-dependencies]\ndev = ["pytest"]\n'
+            },
+            '-m pip install -e ".[dev]"',
+        ),
+        ({"tool.py": ""}, "python3 -m venv .venv"),
+    ],
+)
+def test_the_first_message_names_the_command_that_creates_the_environment(
+    root: Path, files: dict[str, str], command: str
+) -> None:
+    for name, content in files.items():
+        (root / name).write_text(content, encoding="utf-8")
+    text = first_for(root)
+    assert command in text
+    assert "How to fix it" in text
+    assert len(text) < 2000
+    assert "Decisions that belong" not in text
+
+
+@pytest.mark.usefixtures("no_path")
+def test_the_first_message_for_a_missing_program_says_how_to_reinstall(
+    root: Path,
+) -> None:
+    text = first_for(root)
+    assert "installed together with fachwerk-mcp" in text
+    assert "--force-reinstall fachwerk-mcp" in text
 
 
 def test_an_installed_ty_names_its_own_version_in_the_commands(root: Path) -> None:
@@ -252,3 +300,106 @@ def test_a_flat_django_project_gets_s3_as_ty_toml_with_the_python_version(
     assert config["rules"]["missing-union-attribute"] == "ignore"
     assert config["environment"]["python-version"] == "3.11"
     assert ty_guide.django_stubs_spec(facts) == "django-stubs~=4.2.0"
+
+
+@pytest.mark.usefixtures("no_path")
+def test_uv_puts_ty_where_the_project_keeps_its_tools(root: Path) -> None:
+    (root / "uv.lock").write_text("", encoding="utf-8")
+    (root / "pyproject.toml").write_text(
+        '[project]\nname = "x"\n[project.optional-dependencies]\ndocs = []\nlint = []\n',
+        encoding="utf-8",
+    )
+    facts = ty_probe.probe_project(root, "", "path", django=False)
+    assert facts.dev_extras == ("docs", "lint")
+    lines = ty_guide.install_lines(facts, "ty==1.0.0")
+    assert lines[0].startswith("- uv: `uv add --optional lint ty==1.0.0`")
+    assert any("`lint` extra of `[project.optional-dependencies]`" in n for n in lines)
+
+
+@pytest.mark.usefixtures("no_path")
+def test_uv_prefers_a_dependency_group_and_falls_back_to_dev(root: Path) -> None:
+    (root / "uv.lock").write_text("", encoding="utf-8")
+    (root / "pyproject.toml").write_text(
+        '[project]\nname = "x"\n[dependency-groups]\ntest = []\nlint = []\n[project.optional-dependencies]\ndev = []\n',
+        encoding="utf-8",
+    )
+    facts = ty_probe.probe_project(root, "", "path", django=False)
+    lines = ty_guide.install_lines(facts, "ty==1.0.0")
+    assert lines[0].startswith("- uv: `uv add --group lint ty==1.0.0`")
+    (root / "pyproject.toml").write_text('[project]\nname = "x"\n', encoding="utf-8")
+    plain = ty_probe.probe_project(root, "", "path", django=False)
+    assert ty_guide.install_lines(plain, "ty==1.0.0")[0].startswith(
+        "- uv: `uv add --dev ty==1.0.0`"
+    )
+
+
+def test_a_missing_uv_is_said_next_to_its_command(
+    root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (root / "uv.lock").write_text("", encoding="utf-8")
+    facts = ty_probe.probe_project(root, "", "path", django=False)
+    monkeypatch.setattr(shutil, "which", lambda _name: None)
+    assert (
+        "`uv` is not on the PATH of the server"
+        in ty_guide.install_lines(facts, "ty==1")[0]
+    )
+    monkeypatch.setattr(shutil, "which", lambda _name: "/usr/bin/uv")
+    assert "not on the PATH" not in ty_guide.install_lines(facts, "ty==1")[0]
+
+
+def test_modules_of_the_project_are_found_by_folder(root: Path) -> None:
+    (root / "tests").mkdir()
+    (root / "tests" / "helper.py").write_text("", encoding="utf-8")
+    (root / "pkg").mkdir()
+    (root / "pkg" / "__init__.py").write_text("", encoding="utf-8")
+    (root / "top.py").write_text("", encoding="utf-8")
+    (root / ".venv" / "lib").mkdir(parents=True)
+    (root / ".venv" / "lib" / "hidden.py").write_text("", encoding="utf-8")
+    (root / "docs").mkdir()  # a folder without `__init__.py` is no package
+    found = ty_probe.find_modules(root, ["helper", "pkg", "top", "hidden", "docs"])
+    assert found == {"helper": "tests", "pkg": ".", "top": "."}
+
+
+def test_modules_in_the_search_path_of_ty_get_no_extra_path(root: Path) -> None:
+    (root / "src").mkdir()
+    (root / "src" / "inside.py").write_text("", encoding="utf-8")
+    (root / "tools").mkdir()
+    (root / "tools" / "outside.py").write_text("", encoding="utf-8")
+    sweep = ty_probe.Sweep(
+        ran=True,
+        total=3,
+        unresolved=3,
+        modules=(("inside", 1), ("outside", 1), ("", 1)),
+        importers=(("inside", ()), ("outside", ()), ("", ())),
+    )
+    text = "\n".join(ty_guide.unresolved_rows(root, sweep))
+    assert 'extra-paths = ["tools"]' in text
+    assert (
+        "unresolved although they lie where ty searches (the project root and `src`): inside"
+        in text
+    )
+    assert "not installed" not in text
+
+
+def test_imports_in_sample_folders_are_to_be_excluded_not_installed(root: Path) -> None:
+    sweep = ty_probe.Sweep(
+        ran=True,
+        total=3,
+        unresolved=3,
+        modules=(("flask", 2), ("zz_real", 1)),
+        importers=(
+            (
+                "flask",
+                (
+                    str(root / "tests" / "fixtures" / "shop" / "app.py"),
+                    str(root / "examples" / "demo.py"),
+                ),
+            ),
+            ("zz_real", (str(root / "app.py"),)),
+        ),
+    )
+    text = "\n".join(ty_guide.unresolved_rows(root, sweep))
+    assert 'exclude = ["examples", "tests/fixtures"]' in text
+    assert "`[tool.ty.src]`" in text
+    assert "packages that are not installed: zz_real (imported in app.py)" in text
+    assert "flask" not in text.split("not installed:")[1]

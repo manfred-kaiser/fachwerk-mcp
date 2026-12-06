@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """The timing of the steps of a call: exclusive step times, phases, the line of a write."""
 
 from __future__ import annotations

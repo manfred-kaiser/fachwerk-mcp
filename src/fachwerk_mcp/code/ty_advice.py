@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """The advice of ty in the write path: a few rules, only what the change brought new, never blocking.
 
 The ty of the project (`fachwerk_mcp.code.ty_setup`) runs as language server with the configuration of the project and the interpreter of the project. The candidate text is

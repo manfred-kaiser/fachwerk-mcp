@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """The tools that change files: `edit_file`, `write_file`, `apply_changes`, `replace_in_files`, `apply_patch` and the tools by line number.
 
 Every tool plans its change on the text in memory and hands it to the write gate (`write`, `_run_plan`, `_batch_verdicts`, `_batch_commit`; owned by `writing.py` and
@@ -42,6 +42,7 @@ from fachwerk_mcp.code.toolbox.helpers import (
     ToolError,
     clip,
     missing_text_hint,
+    occurrences,
     parse_changes,
     tolerant_matches,
 )
@@ -75,14 +76,14 @@ class FileEdits(ToolboxSurface):  # pylint: disable=too-many-public-methods
         mode: str = "literal",
         allow_multiple: bool = False,  # noqa: FBT001, FBT002 - a parameter of the tool
     ) -> str:
-        r"""Change Python files only with the write tools, not an editor or shell: only they check. Replace a piece of text (exactly once) in a Python file (.py, .pyi).
+        r"""Change Python files only with the write tools, not an editor or shell: only they check. Replace a piece of text (exactly once, or every occurrence with allow_multiple) in a Python file (.py, .pyi).
 
         Args:
             path: the Python file, relative to the project
             old_string: the text to replace, or a pattern with mode regex
             new_string: the new text (with mode regex it may contain \1)
             mode: literal or regex (old_string is a pattern, new_string may contain \1)
-            allow_multiple: with regex, replace every match
+            allow_multiple: replace every place the text occurs (or every match with regex), not only a single one
 
         """
         rel = self.files.rel(path)
@@ -133,7 +134,14 @@ class FileEdits(ToolboxSurface):  # pylint: disable=too-many-public-methods
                 new_string,
                 allow_multiple=allow_multiple,
             )
-        return self._plan_literal_edit(rel, before, shown, old_string, new_string)
+        return self._plan_literal_edit(
+            rel,
+            before,
+            shown,
+            old_string,
+            new_string,
+            allow_multiple=allow_multiple,
+        )
 
     def _plan_regex_edit(
         self,
@@ -170,8 +178,10 @@ class FileEdits(ToolboxSurface):  # pylint: disable=too-many-public-methods
         shown: str,
         old_string: str,
         new_string: str,
+        *,
+        allow_multiple: bool = False,
     ) -> Plan | str:
-        """Plan the replacement of an exact text that occurs once; a text that matches only after adjusting the formatting is taken when it is unambiguous."""
+        """Plan the replacement of an exact text that occurs once (every occurrence with `allow_multiple`); a text that matches only after adjusting the formatting is taken when it is unambiguous."""
         found_count = before.count(old_string) if old_string else 0
         if found_count == 0:
             spans = tolerant_matches(before, old_string) if old_string.strip() else []
@@ -193,7 +203,15 @@ class FileEdits(ToolboxSurface):  # pylint: disable=too-many-public-methods
                 note=f"Note: old_string matched only after adjusting the formatting (spaces, line breaks, commas); the place from line {line} was replaced.",
             )
         if found_count > 1:
-            return f"old_string occurs {found_count} times in {shown}. Nothing was written. Name exactly one place (more surrounding text) or use mode=regex with allow_multiple=true."
+            if not allow_multiple:
+                return f"old_string occurs {found_count} times in {shown}. Nothing was written. Name exactly one place (more surrounding text), or set allow_multiple=true to replace all {found_count}."
+            places = occurrences(before, old_string)
+            lines = [before.count("\n", 0, at) + 1 for at in places]
+            return Plan(
+                before.replace(old_string, new_string),
+                self._places_anchor(rel, before, places, len(old_string)),
+                note=f"{found_count} places replaced (line {', '.join(str(n) for n in lines[:10])}).",
+            )
         after = before.replace(old_string, new_string, 1)
         return Plan(
             after,
@@ -229,10 +247,30 @@ class FileEdits(ToolboxSurface):  # pylint: disable=too-many-public-methods
         found: list[re.Match[str]],
     ) -> tuple[str, str] | None:
         """Return what a regex edit with several matches may change: the definitions around the matches (`subtrees`, one name per line), or the one anchor of a single match."""
-        anchors = [
-            self._anchor(rel, before, item.start(), item.end() - item.start())
-            for item in found
-        ]
+        return self._spans_anchor(
+            rel,
+            before,
+            [(item.start(), item.end() - item.start()) for item in found],
+        )
+
+    def _places_anchor(
+        self,
+        rel: str,
+        before: str,
+        places: list[int],
+        length: int,
+    ) -> tuple[str, str] | None:
+        """Return what an edit of several places of one text may change (as for a regex edit)."""
+        return self._spans_anchor(rel, before, [(at, length) for at in places])
+
+    def _spans_anchor(
+        self,
+        rel: str,
+        before: str,
+        spans: list[tuple[int, int]],
+    ) -> tuple[str, str] | None:
+        """Return the definitions around the spans (offset, length) of a text: `subtrees` (one name per line), or the one anchor of a single span."""
+        anchors = [self._anchor(rel, before, at, length) for at, length in spans]
         names = sorted({a[1] for a in anchors if a is not None})
         if not names:
             return None
@@ -255,7 +293,8 @@ class FileEdits(ToolboxSurface):  # pylint: disable=too-many-public-methods
         except SyntaxError:
             return None
         first = before.count("\n", 0, offset) + 1
-        last = first + before.count("\n", offset, offset + length)
+        # the last line is the one that holds the last character: a text that ends with a line break does not reach into the next line
+        last = first + before.count("\n", offset, max(offset, offset + length - 1))
         best: list[tuple[int, str]] = []
 
         def walk(body: list[ast.stmt], prefix: str) -> None:
@@ -313,7 +352,7 @@ class FileEdits(ToolboxSurface):  # pylint: disable=too-many-public-methods
         """Change Python files only with the write tools, not an editor or shell: only they check. Make several changes in one call, all or nothing; the check runs once per file at the end. At most 20 changes in 10 files; later changes build on earlier ones.
 
         Args:
-            changes: JSON list of objects with tool (replace_symbol, replace_in_symbol, add_code, edit_file, write_file), path and the fields of that tool, for example [{"tool":"replace_symbol","path":"a.py","symbol":"A.f","new_source":"..."}]
+            changes: JSON list of objects with tool (replace_symbol, replace_in_symbol, add_code, delete_symbol, edit_file, write_file), path and the fields of that tool, for example [{"tool":"replace_symbol","path":"a.py","symbol":"A.f","new_source":"..."}]
 
         """
         items = parse_changes(changes)

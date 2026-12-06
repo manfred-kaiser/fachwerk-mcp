@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """The helpers of the language-server tools: places in installed packages, a position by regular expression or by definition, the files of installed packages."""
 
 from __future__ import annotations

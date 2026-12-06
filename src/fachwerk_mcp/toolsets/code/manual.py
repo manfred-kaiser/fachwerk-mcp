@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """The manual on demand (`fachwerk_info`): short topics, so that the tool descriptions do not have to carry them.
 
 The texts that explain the whole server (order of work, what the checks mean, limits) live here and are fetched by the model when it needs them, not sent with

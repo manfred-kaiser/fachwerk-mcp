@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 # pylint: disable=abstract-method  # the stubs of ToolboxSurface that the reading tools do not call stay stubs
 """Fixtures of the reading tool tests (overview, references, search_tools): a toolbox made of the three mixins over a project folder in a temporary directory.
 

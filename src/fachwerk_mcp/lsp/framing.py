@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """Content-Length framing of the Language Server Protocol (pure parser and writer, no I/O)."""
 
 from __future__ import annotations

@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """The recorded version of the checking tool: the record, the warning once per session, accepting on the command line, and that the model cannot accept."""
 
 from __future__ import annotations

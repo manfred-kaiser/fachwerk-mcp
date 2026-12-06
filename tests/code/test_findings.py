@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """The one-line text of a finding: first line of the message, cut at a word."""
 
 from __future__ import annotations

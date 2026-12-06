@@ -24,10 +24,12 @@ classifiers = [
   "Typing :: Typed",
 ]
 # Protocol, transports, schemas and authorization come from the official MCP SDK (v2, MCPServer); nothing of that is implemented here.
-# The write gate runs the ruff of the server (a regular dependency: the server must give its results straight after `uvx fachwerk-mcp stdio`).
+# The write gate runs the ruff of the server and the ty advice uses the ty of the project, else the one of the server (both regular dependencies: the server must
+# work straight after `uvx fachwerk-mcp stdio`, without any setup in the project). A ty the project brings itself is preferred.
 dependencies = [
   "mcp>=2.3,<3",
   "ruff>=0.17,<0.18",
+  "ty>=1.0,<2",
 ]
 
 [project.scripts]
@@ -52,13 +54,32 @@ exclude = [ ".github", "CLAUDE.md", "design" ]
 
 [tool.hatch.envs.hatch-test]
 # ty: the server refuses its tools in a project without ty, so the tests need it next to their interpreter
-dependencies = [ "Flake8-pyproject", "pytest", "pytest-cov", "ty" ]
+dependencies = [ "Flake8-pyproject", "pytest", "pytest-cov", "pytest-xdist", "ty" ]
 
 [tool.hatch.envs.hatch-test.scripts]
-run = "pytest{env:HATCH_TEST_ARGS:} {args:tests/}"
+# four workers: the suite starts real processes (ty, the server), more only wait for the disk
+run = "pytest -n 4{env:HATCH_TEST_ARGS:} {args:tests/}"
 
 [[tool.hatch.envs.hatch-test.matrix]]
 python = [ "3.12", "3.13", "3.14" ]
+
+[tool.hatch.envs.mutate]
+# not part of the normal run: changes the code a little at a time and checks that a test notices (`hatch run mutate:run`, `hatch run mutate:results`)
+dependencies = [ "mutmut", "pytest", "pytest-cov", "ty" ]
+
+[tool.hatch.envs.mutate.scripts]
+run = "mutmut run"
+results = "mutmut results"
+
+[tool.mutmut]
+# the modules whose text the agent reads; widen the list one module at a time (about 20 mutants a second)
+source_paths = [
+  "src/fachwerk_mcp/code/findings.py",
+  "src/fachwerk_mcp/code/gate_removals.py",
+  "src/fachwerk_mcp/code/gate_verdict.py",
+]
+pytest_add_cli_args_test_selection = [ "tests/code/" ]
+also_copy = [ "src", "tests" ]
 
 [tool.hatch.envs.docs]
 detached = false
@@ -78,13 +99,14 @@ dependencies = [
   "pylint",
   "pytest",
   "pytest-cov",
+  "pytest-xdist",
   "ruff",
   "ty",
 ]
 
 [tool.hatch.envs.lint.scripts]
 check = [
-  "pytest",
+  "pytest -n 4",
   "black --check src/fachwerk_mcp tests docs",
   "bandit -c pyproject.toml -r src/fachwerk_mcp",
   # Tests get the same checks as the package, minus what a test is for: asserts (B101), a public bind address it expects to be refused (B104), and starting git and the server as child processes (B404, B603, B607).

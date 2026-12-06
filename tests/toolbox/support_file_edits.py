@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 # ruff: noqa: ARG002, ARG004 - the doubles keep the signatures of the methods they stand for
 """Fixtures for the tests of `file_edits.py` and `batch.py`.
 

@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """Configuration lines that register the server with Claude Code, Codex, Cursor, VS Code and Zed.
 
 Two ways to connect:
@@ -18,9 +18,12 @@ import shlex
 import shutil
 import sys
 from pathlib import Path
-from typing import Final
+from typing import TYPE_CHECKING, Final
 
 from fachwerk_mcp.settings import DEFAULT_LEVEL
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
 
 SERVER_KEY: Final = "fachwerk"
 PROGRAM: Final = "uvx"
@@ -71,11 +74,13 @@ def launcher_note() -> str:
     return "" if command[0] == PROGRAM else f"{PROGRAM} not found, using {command[0]}"
 
 
-def stdio_command(level: str = DEFAULT_LEVEL) -> list[str]:
-    """Return the command a client runs to start the server over stdio."""
+def stdio_command(level: str = DEFAULT_LEVEL, roots: Sequence[str] = ()) -> list[str]:
+    """Return the command a client runs to start the server over stdio (`--root` for each project root given: one server, several projects)."""
     command = [*launcher(), "stdio"]
     if level != DEFAULT_LEVEL:
         command += ["--level", level]
+    for root in roots:
+        command += ["--root", root]
     return command
 
 
@@ -89,8 +94,8 @@ def serve_command(host: str | None = None, port: int | None = None) -> list[str]
     return command
 
 
-def _entry(level: str) -> dict[str, object]:
-    command = stdio_command(level)
+def _entry(level: str, roots: Sequence[str] = ()) -> dict[str, object]:
+    command = stdio_command(level, roots)
     return {"command": command[0], "args": command[1:]}
 
 
@@ -98,41 +103,68 @@ def _bearer(token: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {token}"}
 
 
+def claude_code_entry(
+    level: str = DEFAULT_LEVEL, roots: Sequence[str] = ()
+) -> dict[str, object]:
+    """Return the stdio entry for Claude Code: `alwaysLoad` keeps the tools in the context from the first turn.
+
+    Claude Code otherwise loads the tools of a server only when the model searches for them, and in a measured comparison the model then never searched for the
+    reading tools: it answered a question about callers with four text searches, six turns and about 1,000 output tokens; with `alwaysLoad` it used one
+    `code_find_references` call, two turns and 170 tokens.
+    """
+    command = stdio_command(level, roots)
+    return {
+        "type": "stdio",
+        "command": command[0],
+        "args": command[1:],
+        "alwaysLoad": True,
+    }
+
+
+def claude_add_json(entry: dict[str, object], *, scope: str = "") -> list[str]:
+    """Return the `claude mcp add-json` command that stores `entry` (`scope`: `local`, `user` or `project`; empty: the default, `local`)."""
+    scoped = ["--scope", scope] if scope else []
+    return ["claude", "mcp", "add-json", *scoped, SERVER_KEY, json.dumps(entry)]
+
+
 # ----- stdio ------------------------------------------------------------------------------------------------------------------------------------
-def claude_code(level: str = DEFAULT_LEVEL) -> str:
-    """Return the `claude mcp add` command for stdio."""
-    return shlex.join(["claude", "mcp", "add", SERVER_KEY, "--", *stdio_command(level)])
+def claude_code(level: str = DEFAULT_LEVEL, roots: Sequence[str] = ()) -> str:
+    """Return the `claude mcp add-json` command for stdio."""
+    return shlex.join(claude_add_json(claude_code_entry(level, roots)))
 
 
-def codex(level: str = DEFAULT_LEVEL) -> str:
+def codex(level: str = DEFAULT_LEVEL, roots: Sequence[str] = ()) -> str:
     """Return the `config.toml` section for stdio."""
-    entry = _entry(level)
+    entry = _entry(level, roots)
     return f"[mcp_servers.{SERVER_KEY}]\ncommand = {_literal(entry['command'])}\nargs = {_literal(entry['args'])}\n"
 
 
-def cursor(level: str = DEFAULT_LEVEL) -> str:
+def cursor(level: str = DEFAULT_LEVEL, roots: Sequence[str] = ()) -> str:
     """Return the `mcp.json` content for stdio."""
-    return _json({"mcpServers": {SERVER_KEY: _entry(level)}})
+    return _json({"mcpServers": {SERVER_KEY: _entry(level, roots)}})
 
 
-def vscode(level: str = DEFAULT_LEVEL) -> str:
+def vscode(level: str = DEFAULT_LEVEL, roots: Sequence[str] = ()) -> str:
     """Return the `.vscode/mcp.json` content for stdio."""
-    return _json({"servers": {SERVER_KEY: {"type": "stdio", **_entry(level)}}})
+    return _json({"servers": {SERVER_KEY: {"type": "stdio", **_entry(level, roots)}}})
 
 
-def zed(level: str = DEFAULT_LEVEL) -> str:
+def zed(level: str = DEFAULT_LEVEL, roots: Sequence[str] = ()) -> str:
     """Return the `context_servers` setting for stdio."""
-    return _json({"context_servers": {SERVER_KEY: _entry(level)}})
+    return _json({"context_servers": {SERVER_KEY: _entry(level, roots)}})
 
 
-def opencode(level: str = DEFAULT_LEVEL) -> str:
+def opencode(level: str = DEFAULT_LEVEL, roots: Sequence[str] = ()) -> str:
     """Return the `opencode.jsonc` content for stdio."""
     return _json(
         {
             "$schema": OPENCODE_SCHEMA,
             "mcp": {
                 "servers": {
-                    SERVER_KEY: {"type": "local", "command": stdio_command(level)},
+                    SERVER_KEY: {
+                        "type": "local",
+                        "command": stdio_command(level, roots),
+                    },
                 },
             },
         },
@@ -141,21 +173,14 @@ def opencode(level: str = DEFAULT_LEVEL) -> str:
 
 # ----- HTTP -------------------------------------------------------------------------------------------------------------------------------------
 def claude_code_http(url: str = DEFAULT_URL, token: str = TOKEN_PLACEHOLDER) -> str:
-    """Return the `claude mcp add` command for the HTTP daemon."""
-    header = f"Authorization: Bearer {token}"
-    return shlex.join(
-        [
-            "claude",
-            "mcp",
-            "add",
-            "--transport",
-            "http",
-            SERVER_KEY,
-            url,
-            "--header",
-            header,
-        ],
-    )
+    """Return the `claude mcp add-json` command for the HTTP daemon."""
+    entry: dict[str, object] = {
+        "type": "http",
+        "url": url,
+        "headers": {"Authorization": f"Bearer {token}"},
+        "alwaysLoad": True,
+    }
+    return shlex.join(claude_add_json(entry))
 
 
 def codex_http(url: str = DEFAULT_URL) -> str:
@@ -207,21 +232,23 @@ def opencode_http(url: str = DEFAULT_URL, token: str = TOKEN_PLACEHOLDER) -> str
     )
 
 
-def stdio_config(client: str, level: str = DEFAULT_LEVEL) -> str:
-    """Return the stdio entry for `client` (one of `CLIENTS`)."""
+def stdio_config(
+    client: str, level: str = DEFAULT_LEVEL, roots: Sequence[str] = ()
+) -> str:
+    """Return the stdio entry for `client` (one of `CLIENTS`); `roots` are project roots written into it as `--root`."""
     match client:
         case "claude-code":
-            return claude_code(level)
+            return claude_code(level, roots)
         case "codex":
-            return codex(level)
+            return codex(level, roots)
         case "cursor":
-            return cursor(level)
+            return cursor(level, roots)
         case "vscode":
-            return vscode(level)
+            return vscode(level, roots)
         case "opencode":
-            return opencode(level)
+            return opencode(level, roots)
         case "zed":
-            return zed(level)
+            return zed(level, roots)
     msg = f"unknown client {client!r}; use one of {', '.join(CLIENTS)}"
     raise ValueError(msg)
 

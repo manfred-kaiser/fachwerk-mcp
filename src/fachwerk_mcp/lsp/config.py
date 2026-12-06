@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """The language servers: `ruff` (comes with the package), `ty` (the one the user set up in the project) and the `[lsp.<name>]` tables of the user configuration.
 
 The configuration is a parameter: the parsed document as a mapping, or the path of a TOML file. The command comes from that configuration only, never from a
@@ -142,14 +142,15 @@ def bundled(
     )
 
 
-def project_server(program: str, version: str = "") -> LspConfig:
-    """Return the type server of a project: the ty the user set up there (`<program> server`)."""
+def project_server(program: str, version: str = "", config_file: str = "") -> LspConfig:
+    """Return the type server of a project: the ty the user set up there (`<program> server`); `config_file` is a configuration the server gives ty because the project has none."""
     return LspConfig(
         name="ty",
         command=(program, "server"),
         role=ROLE_TYPES,
         language=DEFAULT_LANGUAGE,
         extensions=DEFAULT_EXTENSIONS[DEFAULT_LANGUAGE],
+        init_options={"configurationFile": config_file} if config_file else {},
         source=SOURCE_PROJECT,
         version=version,
     )

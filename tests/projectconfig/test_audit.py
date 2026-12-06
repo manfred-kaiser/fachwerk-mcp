@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """The audit log: append only, readable by the user alone, no long texts."""
 
 from __future__ import annotations

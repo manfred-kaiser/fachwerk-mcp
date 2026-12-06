@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """The Python environment of a project: found by files, in a fixed order, without running anything."""
 
 from __future__ import annotations

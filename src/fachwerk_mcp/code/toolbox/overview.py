@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 # ruff: noqa: FBT001, FBT002
 # The tool parameters (`include_body`, `substring`) are part of the tool schema and are passed by name by the SDK.
 """Orientation tools of the toolbox: `project_overview`, `outline`, `find_symbol` and `read_symbol`, plus the follow-up text the write tools append.
@@ -386,7 +386,7 @@ class OverviewTools(ToolboxSurface):
     def read_symbol(self, symbol: str, context: int = 0) -> str:
         """Read one definition together with facts from the index (subclasses, uses, tests). Several with a comma.
 
-        `symbol` is a name, `Class.method`, `path.py:name` or `path.py:line` (after a grep hit).
+        `symbol` is a name, `Class.method`, `path.py:name` or `path.py:line` (after a grep hit); `path.py` may be just the end of the path, for example `pyast.py:name`.
         """
         names = [part for part in re.split(r"\s*,\s*", symbol.strip()) if part][
             :MAX_NAMES

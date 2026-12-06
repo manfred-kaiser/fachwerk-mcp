@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """Tool set `code` (prefix `code_`): the tools of the code toolbox (overview, symbols, references, grep, reading, writing through the write gate, and tests) and the tools beside it (settings, server state, manual)."""
 
 from __future__ import annotations

@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """`rename_symbol`: the two modes, the refusals and their texts, the scope-based rename and the language-server rename (a scripted hub answers the edits).
 
 The gate refusal of a rename (all or nothing) is tested with the write gate in `test_write_gate.py`.

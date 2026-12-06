@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """Self test of the code tools for one project (`server_info` with `self_test`).
 
 Answers yes or no with the reason. The checks: ruff, the index of the project (read only), the write gate with a **probe write in a temporary copy**

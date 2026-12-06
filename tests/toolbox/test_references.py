@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """`find_references` and `find_implementations`: a use counts for a definition only when imports, scopes and the receiver say so."""
 
 from __future__ import annotations

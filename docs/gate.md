@@ -18,7 +18,7 @@ This page says which tools check an edit, with whose settings, and who decides t
 The text that is written is the text that was submitted. There is no formatter, no automatic fix and no check of the files that use a changed name. The report is one line:
 `Checks: syntax ok; universal lint: 0 new findings (ruff 0.17.6); ty 1.1.0, project: 0 new findings`.
 
-Not checked: format, import order, style and design rules, type checks beyond the four ty rules, the files that use a changed name.
+Not checked: format, import order, style and design rules, type checks beyond the ty rules of the setup (attribute, optional value, module member, arguments, import), the files that use a changed name.
 
 A ruff that cannot run (missing, crashed, timeout) blocks the write and the answer names the reason. `missing_tool = "warn"` in `[code_gate]` turns that into a notice. A change
 over several files (`apply_changes`, `apply_patch`, `replace_in_files`, `rename_symbol`, `move_file`) is checked file by file and written only if every file passes.
@@ -27,16 +27,16 @@ The rule lists are constants of `fachwerk_mcp.code.light`.
 
 ## ty is a requirement
 
-The server works for a project only when ty is set up there. The user sets it up, the server brings no ty and no default configuration. What is checked:
+The server works for a project when ty can run there. ty is installed with the server and needs no configuration; what is checked:
 
-1. The ty program is in the environment of the project interpreter (its scripts folder), else on `PATH`.
-2. ty is configured: `ty.toml`, or `[tool.ty]` in `pyproject.toml`.
-3. ty finds the environment of the project: the interpreter is found (`server_info` names it) or the ty configuration names `environment.python`.
-4. The rules for a missing attribute, a missing argument, too many arguments and an import that cannot be resolved are not set to `ignore`. The rules for the attribute of an optional
+1. A ty program is found: the one in the environment of the project interpreter (its scripts folder), else the one installed with the server, else the one on `PATH`. It is started with the environment of the project interpreter, so it knows the packages of the project.
+2. ty finds the environment of the project: the interpreter is found (`server_info` names it) or the ty configuration names `environment.python`.
+3. The rules for a missing attribute, a missing argument, too many arguments and an import that cannot be resolved are not set to `ignore` (they are on by default). The rules for the attribute of an optional
    value, a name that is not in a module and a keyword argument that does not exist are reported when they are on and may be off.
+4. ty accepts the configuration of the project, if there is one.
 
-Without them every tool except `server_info`, `fachwerk_info`, `setup_status` and the `config_*` tools answers `fachwerk-mcp is not usable: ty is not set up for this project.`, names
-what is missing and shows examples for `pyproject.toml` and `ty.toml`. Nothing is read or written. The check is cached per project and runs again when `pyproject.toml`, `ty.toml`,
+When one of them fails, every tool except `server_info`, `fachwerk_info`, `setup_status` and the `config_*` tools answers `fachwerk-mcp is not usable: ty is not set up for this project.`, names
+what is missing and how to fix it. Nothing is read or written. The check is cached per project and runs again when `pyproject.toml`, `ty.toml`,
 the interpreter or the ty program change.
 
 `setup_status` lists each point (program, version, configuration, environment, rules) and tells what is still missing. The same instructions are in the manual topic `setup`
@@ -78,7 +78,7 @@ of findings instead of none, so check the interpreter first and install all deve
 ### What ty adds to a write
 
 The ty of the project runs as language server with the configuration and the interpreter of the project. The candidate text is opened on it without being written. Its findings of the
-seven rules above (`missing-attribute`, `missing-union-attribute`, `missing-module-member`, `missing-argument`, `too-many-positional-arguments`, `unknown-argument`, `import-not-found`; names of the installed version, a name an older or newer version does not know is skipped) are compared with those of the text before. Only new ones are listed, as
+eight rules above (`missing-attribute`, `missing-union-attribute`, `missing-module-member`, `missing-argument`, `too-many-positional-arguments`, `unknown-argument`, `import-not-found`, `not-callable`; names of the installed version, a name an older or newer version does not know is skipped) are compared with those of the text before. Only new ones are listed, as
 advice, whatever severity the configuration gives them.
 
 - ty missing, crashed or slower than 5 s: the write goes through and the answer says `ty not available`, `ty crashed`, `ty switched off` or `ty timeout`.

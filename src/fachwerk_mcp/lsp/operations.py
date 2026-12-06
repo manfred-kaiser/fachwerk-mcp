@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """What the tools ask a language server, as plain Python.
 
 The operations are: definition, references, hover, symbols, diagnostics, rename, implementations, call and type hierarchy, inlay hints, signature help, members,

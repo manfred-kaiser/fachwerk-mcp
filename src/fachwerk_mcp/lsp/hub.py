@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """The language servers of the whole process: one server per (project root, role), under one budget.
 
 - **One server per (root, role).** A role is what the server is for: `types` (ty: navigation, hierarchies, rename, type diagnostics) or `lint` (ruff: diagnostics,

@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """The environment for a program that runs in the interpreter of a project: nothing of the server's own installation may reach it.
 
 The server runs from a virtual environment, a cache environment of `uvx` or `pipx`, the system Python or a source folder with `PYTHONPATH`. Whatever it is,

@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """The search and read tools: `grep`, `read_file` and `find_strings`, and the file selection they share."""
 
 # pylint: disable=protected-access  # the file selection helpers are tested directly

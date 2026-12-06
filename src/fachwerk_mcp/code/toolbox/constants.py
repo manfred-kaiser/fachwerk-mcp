@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """Limits, patterns and tool name tables shared by the toolbox modules.
 
 Nothing here depends on the rest of the toolbox: the topic modules import what they need from this module.
@@ -64,6 +64,7 @@ BATCH_TOOLS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     "add_code": (("new_source",), ("symbol", "where")),
     "edit_file": (("old_string", "new_string"), ("mode", "allow_multiple")),
     "write_file": (("content",), ()),
+    "delete_symbol": (("symbol",), ()),
 }
 SECRET_NAME = re.compile(r"KEY|TOKEN|SECRET|PASSWORD", re.IGNORECASE)
 NOTHING_WRITTEN = re.compile(r"\s*Nothing was written\.")

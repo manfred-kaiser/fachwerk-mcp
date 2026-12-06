@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """The client and the operations against the real `ty` and `ruff` (skipped when a program is missing).
 
 The projects are tiny. Run the suite in a memory-limited scope (`systemd-run --user --scope -p MemoryMax=3G -p MemorySwapMax=0 pytest ...`) as the language

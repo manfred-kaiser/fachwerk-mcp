@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """Registers the tools of the toolbox on the server.
 
 The SDK builds the argument schema from the signature of the function it is given. The handler here has the signature of the toolbox method (types, defaults and the

@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """The batch machinery: `apply_changes` (all or nothing), the planned texts the language servers see, the notifications of the hub and `sync_with_disk`."""
 
 # pylint: disable=protected-access  # the tests call the machinery the tools are built from

@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """The few questions the server asks git. Git runs without a shell and with a time limit."""
 
 from __future__ import annotations

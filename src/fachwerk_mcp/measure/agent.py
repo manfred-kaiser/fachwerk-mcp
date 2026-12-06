@@ -1,0 +1,100 @@
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
+"""Start Claude Code in headless mode for one run, with or without the server."""
+
+from __future__ import annotations
+
+import json
+import subprocess  # nosec B404
+from typing import TYPE_CHECKING, Final
+
+from fachwerk_mcp.clients import config_lines
+from fachwerk_mcp.measure.tasks import OWN_TOOLS
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+    from pathlib import Path
+
+#: the ways to give the agent its tools: only its own, the server loaded when the model searches for it, the server loaded from the first turn
+OWN: Final = "own"
+ON_DEMAND: Final = "on-demand"
+ALWAYS: Final = "always"
+ARMS: Final = (OWN, ON_DEMAND, ALWAYS)
+SERVER_TOOLS: Final = "mcp__fachwerk"
+STATE_FOLDERS: Final = ("STATE", "CONFIG", "CACHE")
+
+
+def server_config(arm: str, state: Path) -> str | None:
+    """Return the MCP configuration (JSON) for an arm; None for the arm without the server.
+
+    The server gets its own state, configuration and cache folders under `state`, so no run learns from an earlier one.
+    """
+    if arm == OWN:
+        return None
+    entry = config_lines.claude_code_entry()
+    entry["env"] = {
+        f"XDG_{name}_HOME": str(state / name.lower()) for name in STATE_FOLDERS
+    }
+    if arm == ON_DEMAND:
+        entry.pop("alwaysLoad", None)
+    return json.dumps({"mcpServers": {config_lines.SERVER_KEY: entry}})
+
+
+def command(
+    prompt: str,
+    *,
+    model: str,
+    arm: str,
+    allow: Sequence[str],
+    config: Path | None,
+    budget: float,
+) -> list[str]:
+    """Return the command of one run; `config` is the file with the MCP configuration of the arm (None: no server)."""
+    tools = [*OWN_TOOLS, *allow, *([SERVER_TOOLS] if arm != OWN else [])]
+    words = [
+        "claude",
+        "-p",
+        prompt,
+        "--model",
+        model,
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--max-budget-usd",
+        f"{budget:g}",
+        "--permission-mode",
+        "acceptEdits",
+        "--setting-sources",
+        "project",
+        "--no-session-persistence",
+        "--allowedTools",
+        ",".join(tools),
+        "--strict-mcp-config",
+    ]
+    if config is not None:
+        words += ["--mcp-config", str(config)]
+    return words
+
+
+def run(words: Sequence[str], folder: Path, seconds: float) -> tuple[str, str]:
+    """Run the agent in `folder`; return its output and a status: `ok`, `timeout`, or what went wrong."""
+    try:
+        done = subprocess.run(  # noqa: S603  # nosec B603 - the program is Claude Code, started by name
+            list(words),
+            cwd=folder,
+            capture_output=True,
+            text=True,
+            timeout=seconds,
+            check=False,
+            stdin=subprocess.DEVNULL,
+        )
+    except subprocess.TimeoutExpired as error:
+        partial = error.stdout
+        text = (
+            partial.decode("utf-8", errors="replace")
+            if isinstance(partial, bytes)
+            else (partial or "")
+        )
+        return text, "timeout"
+    except OSError as error:
+        return "", f"cannot start claude: {error.strerror or error}"
+    return done.stdout, "ok" if done.returncode == 0 else f"exit {done.returncode}"

@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """The hub: one server per (root, role), the global budget with least-recently-used stop, the idle timer, vanished roots, worktrees."""
 
 # pylint: disable=protected-access

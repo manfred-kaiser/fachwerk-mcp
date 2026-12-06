@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """`ToolboxBase`: construction, the tools on offer, the symbol lookups and the shared bookkeeping."""
 
 # pylint: disable=protected-access  # the tests call the lookups the topic mixins build on
@@ -218,9 +218,47 @@ def test_a_line_outside_every_definition_is_refused(box: Toolbox) -> None:
         box.locate("pkg/leaf.py:3")
 
 
+def test_a_file_hint_may_be_the_end_of_the_path(box: Toolbox) -> None:
+    assert box.locate("base.py:Mid.run")[0] == "pkg/base.py"
+    assert box.locate("pkg/base.py:Mid.run")[0] == "pkg/base.py"
+    rel, record = box.locate("base.py:13")
+    assert (rel, record["q"]) == ("pkg/base.py", "Mid.run")
+
+
+def test_a_file_hint_that_fits_no_file_says_so(box: Toolbox) -> None:
+    with pytest.raises(ToolError, match=r"There is no Python file gone.py"):
+        box.locate("gone.py:Base")
+    # a name that only ends alike is not a path end
+    with pytest.raises(ToolError, match=r"There is no Python file til.py"):
+        box.locate("til.py:helper")
+
+
+def test_a_file_hint_that_fits_several_files_lists_them(box: Toolbox) -> None:
+    (box.root / "other").mkdir()
+    (box.root / "other" / "util.py").write_text("def helper():\n    pass\n")
+    with pytest.raises(ToolError, match=r"names 2 files: other/util.py, pkg/util.py"):
+        box.locate("util.py:helper")
+    assert box.locate("pkg/util.py:helper#1")[0] == "pkg/util.py"
+
+
 def test_an_unknown_name_is_refused_with_a_hint(box: Toolbox) -> None:
     with pytest.raises(ToolError, match=r"No definition named nothing.*find_symbol"):
         box.locate("nothing")
+
+
+def test_a_guessed_name_is_answered_with_the_similar_definitions(box: Toolbox) -> None:
+    with pytest.raises(ToolError) as caught:
+        box.locate("Leaf.ownn")
+    assert str(caught.value) == (
+        "No definition named Leaf.ownn. Did you mean pkg/leaf.py:Leaf.own?"
+    )
+
+
+def test_a_guessed_name_in_a_named_file_looks_only_in_that_file(box: Toolbox) -> None:
+    with pytest.raises(ToolError, match=r"Did you mean pkg/base.py:Base.stop\?"):
+        box.locate("pkg/base.py:Base.stopp")
+    with pytest.raises(ToolError, match=r"Use find_symbol"):
+        box.locate("pkg/leaf.py:Base.stopp")
 
 
 def test_a_non_python_file_is_refused(box: Toolbox) -> None:

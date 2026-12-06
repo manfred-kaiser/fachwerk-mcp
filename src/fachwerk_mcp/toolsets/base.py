@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """What every tool set needs: registering a tool with its access level, running a call for a project."""
 
 from __future__ import annotations

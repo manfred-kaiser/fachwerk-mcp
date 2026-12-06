@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """The compact tool list: titles of the schemas are dropped, nothing else."""
 
 from __future__ import annotations

@@ -9,7 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 from fachwerk_mcp import __version__
 
 project = "fachwerk-mcp"
-author = "The Fachwerk authors"
+author = "Manfred Kaiser"
 # Sphinx's own mandated config variable name - can't be renamed.
 copyright = f"{dt.datetime.now(tz=dt.UTC).year}, {author}"  # noqa: A001 # pylint: disable=redefined-builtin
 version = __version__

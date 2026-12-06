@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """The command of the runner the user chose wins over the detected one in the hints, and the targets of the hints follow the runner."""
 
 from __future__ import annotations

@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """The operations against the scripted fake server: plain data out, positions in characters, policy applied, suppressions removed."""
 
 from __future__ import annotations

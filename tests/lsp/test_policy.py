@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """What may pass to and from a language server: methods, addresses inside the root, no edits applied by the server."""
 
 from __future__ import annotations

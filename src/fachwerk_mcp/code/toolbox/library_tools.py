@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """The tool `read_library_source`: read the source of an installed library, so that the agent looks up a foreign API instead of guessing it.
 
 Only the installed packages and the standard library of the interpreter of the project are read (`libs.library_roots`), by folders and files: nothing is imported or run.

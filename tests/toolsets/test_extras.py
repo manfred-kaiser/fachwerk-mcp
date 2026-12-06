@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """The tools beside the toolbox: `server_info` (with the self test) and the manual on demand."""
 
 from __future__ import annotations
@@ -40,6 +40,23 @@ async def test_server_info_names_the_profile_the_tools_and_the_limits(
     assert "Language server for types (ty): ready" in text
     assert "Answers are cut at" in text
     assert SECRET not in text
+
+
+@pytest.mark.anyio
+async def test_server_info_without_a_name_lists_the_projects_when_there_are_several(
+    dirs: Dirs, shop: Path, tmp_path: Path
+) -> None:
+    other = tmp_path / "other"
+    other.mkdir()
+    async with Client(make_server(dirs, shop, other)) as client:
+        failed, text = await call(client, "server_info")
+        named_failed, named = await call(client, "server_info", project="other")
+    assert not failed
+    assert "2 projects are available; name one with `project`" in text
+    assert f"- shop ({shop.resolve()}): ty is" in text
+    assert f"- other ({other.resolve()}): ty is" in text
+    assert not named_failed
+    assert "project other" in named
 
 
 @pytest.mark.anyio

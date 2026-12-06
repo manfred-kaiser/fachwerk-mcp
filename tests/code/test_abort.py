@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """A cancelled call must not write afterwards: abandon before the first write, never cut off a commit."""
 
 from __future__ import annotations

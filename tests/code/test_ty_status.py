@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """`setup_status`: what ty says about the project (sweep, environment, version, rule names, configuration errors), run with the real ty."""
 
 from __future__ import annotations
@@ -49,13 +49,10 @@ def test_missing_packages_make_the_environment_incomplete_but_the_status_stays_r
     text = report(root)
     assert text.startswith("ty is set up")
     assert (
-        "environment: incomplete (3 unresolved imports: zz_missing_one (2), zz_missing_two (1))"
+        "environment: incomplete (3 unresolved imports in 2 modules, sorted below)"
         in text
     )
-    assert (
-        "these usually mean packages missing in the environment (development, test, documentation)"
-        in text
-    )
+    assert "packages that are not installed: zz_missing_one (imported in app.py" in text
     assert "ty check over the project: 3 findings" in text
     assert "environment: found\n" not in text
 
@@ -82,7 +79,7 @@ def test_at_most_ten_package_names_are_named(root: Path) -> None:
 @needs_ty
 def test_the_version_and_the_rule_names_are_reported(root: Path) -> None:
     text = report(root)
-    assert f"ty version: {ty_probe_version(root)}; rule names: all 7 known" in text
+    assert f"ty version: {ty_probe_version(root)}; rule names: all 8 known" in text
 
 
 def ty_probe_version(root: Path) -> str:
@@ -99,7 +96,7 @@ def test_a_rule_without_a_name_in_this_ty_is_named() -> None:
         unknown_concepts=("missing argument",),
     )
     assert (
-        "6 of 7 known, this ty has no rule for: missing argument"
+        "7 of 8 known, this ty has no rule for: missing argument"
         in ty_guide.status_text(setup)
     )
 
@@ -127,24 +124,32 @@ def test_a_rejected_configuration_shows_the_message_of_ty_word_for_word(
 
 @needs_ty
 @pytest.mark.skipif(SYSTEM_PYTHON is None, reason="no system python3")
-def test_ty_falling_back_to_python3_of_the_path_is_warned_about(
+def test_a_ty_outside_every_environment_sees_the_packages_of_the_project(
     root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A ty (a copy on PATH, outside every environment) ignores the project interpreter and takes `python3` of the PATH."""
+    """A ty that lives elsewhere (a copy on PATH, the one installed with the server) is started with the environment of the project interpreter: packages of the project are known to it."""
     onpath = tmp_path / "onpath"
     onpath.mkdir()
     shutil.copy(TY or "", onpath / "ty")
     venv.create(tmp_path / "project-venv", with_pip=False)
     python = str(tmp_path / "project-venv" / "bin" / "python")
+    (site,) = (tmp_path / "project-venv" / "lib").glob("python*/site-packages")
+    (site / "extpkg").mkdir()
+    (site / "extpkg" / "__init__.py").write_text("VALUE = 1\n", encoding="utf-8")
+    (root / "app.py").write_text(
+        "import extpkg\n\nprint(extpkg.VALUE)\n", encoding="utf-8"
+    )
     monkeypatch.setenv("PATH", f"{onpath}:/usr/bin")
+    monkeypatch.setattr(ty_setup, "server_python", lambda: "")
     monkeypatch.delenv("VIRTUAL_ENV", raising=False)
     monkeypatch.delenv("CONDA_PREFIX", raising=False)
     setup = ty_setup.inspect_ty(root, PythonEnv(python, "forced"))
     assert setup.origin == ty_setup.PATH_ORIGIN
-    text = ty_guide.status_text(setup, ty_guide.live_checks(setup))
-    assert "WARNING environment: ty uses " in text
-    assert f"the project interpreter is {python}" in text
-    assert "environment.python" in text
+    assert str(site) in setup.uses
+    live = ty_guide.live_checks(setup)
+    assert not live.mismatch
+    assert live.sweep.unresolved == 0
+    assert "WARNING" not in ty_guide.status_text(setup, live)
 
 
 @needs_ty
@@ -167,7 +172,33 @@ def test_a_sweep_that_takes_too_long_is_cut_off(
     assert "timeout after 0.2 s" in result.reason
 
 
-def test_nothing_is_run_without_a_configuration(root: Path) -> None:
-    (root / "ty.toml").unlink()
-    setup = ty_setup.TySetup(root=root, program="/does/not/exist")
+def test_nothing_is_run_without_a_program(root: Path) -> None:
+    setup = ty_setup.TySetup(root=root)
     assert ty_guide.live_checks(setup) == ty_guide.LiveChecks()
+
+
+@needs_ty
+def test_unresolved_imports_are_sorted_into_own_modules_and_missing_packages(
+    root: Path,
+) -> None:
+    (root / "tests").mkdir()
+    (root / "tools").mkdir()
+    (root / "tests" / "sibling.py").write_text("X = 1\n", encoding="utf-8")
+    (root / "tools" / "run.py").write_text(
+        "import sibling\nimport zz_optional\n", encoding="utf-8"
+    )
+    text = report(root)
+    assert "modules of the project itself: sibling (in `tests`)" in text
+    assert 'extra-paths = ["tests"]' in text
+    assert (
+        "packages that are not installed: zz_optional (imported in tools/run.py)"
+        in text
+    )
+    assert "`[[overrides]]`" in text
+
+
+@needs_ty
+def test_findings_that_stay_are_explained_next_to_the_numbers(root: Path) -> None:
+    (root / "app.py").write_text("import json\njson.nope\n", encoding="utf-8")
+    text = report(root)
+    assert "the gate reports only findings that a change brings new" in text

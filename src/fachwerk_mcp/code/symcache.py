@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """Cache of the symbol lists of the language server (`lsp_symbols`), kept on disk by the hash of the file text.
 
 A symbol list depends on the text of the file only, so a hit is always right; the server is not needed for it (it need not even start). The file lies in the directory the

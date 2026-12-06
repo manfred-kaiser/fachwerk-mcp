@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """The access levels through the server: what is listed and what a call may do, by level."""
 
 from __future__ import annotations

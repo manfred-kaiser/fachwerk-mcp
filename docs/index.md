@@ -6,7 +6,7 @@ advice, and a blocked edit writes nothing. ty is set up in the project by the us
 
 ```console
 $ fachwerk-mcp print-config opencode     # or claude-code, codex, cursor, vscode, zed
-$ claude mcp add fachwerk -- uvx fachwerk-mcp stdio
+$ claude mcp add-json fachwerk '{"type":"stdio","command":"uvx","args":["fachwerk-mcp","stdio"],"alwaysLoad":true}'
 ```
 
 Requires Python 3.12+. MIT licensed.
@@ -20,6 +20,7 @@ gate
 security-checks
 ty-setup
 why-ruff-and-ty
+measurements
 python
 tools
 projects

@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """`read_library_source`: the source of installed packages and of the standard library of the interpreter of the project, nothing else."""
 
 from __future__ import annotations

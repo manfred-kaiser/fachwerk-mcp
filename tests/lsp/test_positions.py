@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """Columns in characters and in the units of the negotiated encoding; text edits; the position of a name."""
 
 from __future__ import annotations

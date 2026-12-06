@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """The settings file of a project: writing, the layers, and the table of the write gate."""
 
 from __future__ import annotations

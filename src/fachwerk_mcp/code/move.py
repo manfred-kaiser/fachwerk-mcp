@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """Moving one function or class from a module into another (C10): the text of both modules, the imports the moved code needs, and the imports of the other files that name it.
 
 Pure functions on texts; the toolbox reads the files, runs every changed file through the write gate and writes all or nothing.

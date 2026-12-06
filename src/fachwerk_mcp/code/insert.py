@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """Where `add_code` puts new code in a file when it is not next to a named definition (C5): the import block and the comments that belong to a definition."""
 
 from __future__ import annotations

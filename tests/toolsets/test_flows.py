@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """The code tools end to end through the server: reading, changing through the write gate, refusals, secrets, projects that stay apart."""
 
 from __future__ import annotations

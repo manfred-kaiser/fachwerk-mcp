@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """How a call runs: the settings of the project, time limits, a busy project, failures nobody planned for, the call log."""
 
 from __future__ import annotations

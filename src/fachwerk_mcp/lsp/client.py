@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 # pylint: disable=consider-using-with
 # (the lock of the client is taken for a whole session and released in `session`, `try_stop` and `close`, not in a `with` around one statement)
 """One language server for one project root and one role (`types`: ty, `lint`: ruff), as a synchronous client on top of `fachwerk_mcp.lsp.process`.

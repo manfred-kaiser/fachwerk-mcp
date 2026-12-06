@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """The profile `light`: a small, fixed check per write that does not depend on the configuration of the project.
 
 A write goes through exactly these steps (the gate does the first one, this module the others):

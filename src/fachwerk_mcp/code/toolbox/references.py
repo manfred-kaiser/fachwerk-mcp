@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """Reference tools of the toolbox: `find_references` and `find_implementations`.
 
 `find_references` assigns the uses of a definition through imports, `self` and the class family (`fachwerk_mcp.code.refs`) and groups them by how sure the assignment is;

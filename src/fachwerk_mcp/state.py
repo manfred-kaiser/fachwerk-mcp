@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """The process-wide state shared by all tool calls (there is no per-connection state)."""
 
 from __future__ import annotations

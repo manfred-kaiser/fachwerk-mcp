@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """Syntax helpers of the code tools: definitions with line ranges, the structure of a module and the structural comparison of two versions of a file.
 
 Standard library only (`ast`). The structural comparison is what keeps an edit honest: a tool that was meant to replace one function
@@ -342,6 +342,13 @@ def unexpected_changes(expect: tuple[str, str], diff: Diff) -> list[str]:
         ]
         bad += [f"removed {q}" for q in removed]
     return bad
+
+
+def new_definition_hint(bad: list[str]) -> str:
+    """Return the sentence that says where a new definition goes when the unexpected changes include an added one (empty otherwise)."""
+    if not any(item.startswith("added ") for item in bad):
+        return ""
+    return " A definition that is new belongs in its own change: `code_add_code` (`where` before or after a symbol), or several changes in one `code_apply_changes`."
 
 
 def structure_summary(diff: Diff) -> str:

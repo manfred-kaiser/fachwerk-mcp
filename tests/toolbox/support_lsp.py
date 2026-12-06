@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """Fixtures of the language-server tool tests: a toolbox made of the mixins of the group over the scripted fake server."""
 
 from __future__ import annotations

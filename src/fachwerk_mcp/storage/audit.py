@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """The audit log: one JSON line for every change of a setting (who proposed, who confirmed, old and new value, when).
 
 The file lives in the state directory of the server, never in a project. It is append only (a line is one `write` in append mode, so two processes do not mix their

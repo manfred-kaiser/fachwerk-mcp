@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """The tool that looks at the git repository of the project: `check_changed`.
 
 It only reads. Files that look like credentials (`FileAccess.is_secret`) never appear in an answer. `git` itself (one read-only call of the program) and `_changed_python`

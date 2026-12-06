@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """Hints for the findings of ty: fix the code first, and which ignore comment ty honors if the author decides to keep a finding.
 
 Nothing is suppressed here. The text says what ty honors on the line it reports: `# ty: ignore[rule]`, `# type: ignore[ty:rule]` and a bare `# type: ignore`, but not the

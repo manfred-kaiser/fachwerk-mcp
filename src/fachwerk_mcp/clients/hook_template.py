@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """Hint text and hook template for Claude Code.
 
 The symbolic code tools only help when the agent uses them. Claude Code reads whole files by habit; a hook can stop that and point to the symbol tools.

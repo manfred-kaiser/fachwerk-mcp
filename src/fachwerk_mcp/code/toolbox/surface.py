@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """`ToolboxSurface`: the methods one topic module calls on another.
 
 The topic mixins depend on each other in a cycle (writing needs the overview's follow-up text, the overview needs the rename module's places, ...), so no linear
@@ -24,6 +24,7 @@ from fachwerk_mcp.code.toolbox.base import ToolboxBase
 from fachwerk_mcp.code.toolbox.constants import MAX_OUTPUT
 
 if TYPE_CHECKING:
+    from collections.abc import Collection
 
     from fachwerk_mcp.code.gate_verdict import Verdict
     from fachwerk_mcp.code.refs import RefTarget
@@ -201,6 +202,18 @@ class ToolboxSurface(ToolboxBase):  # pylint: disable=too-many-public-methods
         allow_multiple: bool = False,
     ) -> Plan | str:
         """Owner: writing.py."""
+        raise unwired()
+
+    def _plan_delete_symbol(
+        self,
+        rel: str,
+        before: str,
+        symbol: str,
+        *,
+        force: bool = False,
+        ignore: Collection[str] = (),
+    ) -> Plan | str:
+        """Owner: deleting.py."""
         raise unwired()
 
     # --- file edits (owner: file_edits.py) ---

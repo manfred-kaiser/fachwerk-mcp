@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """The result of the write gate for one candidate text and the report the agent reads.
 
 The report names every finding completely (file, line, column, rule, severity, message, the source lines around it), sorted, without doubles, capped with "+N more".
@@ -81,6 +81,8 @@ class Verdict:
         limit = SHOWN_FINDINGS if limit is None else limit
         lines: list[str] = []
         source = (text if text is not None else self.text).split("\n")
+        if source[-1] == "":
+            source.pop()  # the line break that ends the text is no line of its own
         for position, f in enumerate(self.findings[:limit]):
             where = f"{f.path or self.rel}:{f.line}" + (f":{f.col}" if f.col else "")
             rule = f" {f.code}" if f.code and f.code != f.source else ""

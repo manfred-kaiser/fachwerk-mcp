@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """Implementations of a class or a method (`find_implementations`): subclasses, overrides, inherited members and, for protocols and abstract classes, classes that only fit by their method names."""
 
 from __future__ import annotations

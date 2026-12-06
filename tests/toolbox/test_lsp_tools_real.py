@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """The language-server tools against the real `ty`; skipped when it is not installed.
 
 Run in a memory-limited scope: `systemd-run --user --scope -p MemoryMax=3G -p MemorySwapMax=0 pytest tests/toolbox/test_lsp_tools_real.py`.

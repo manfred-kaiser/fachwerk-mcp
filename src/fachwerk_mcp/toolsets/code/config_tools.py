@@ -1,4 +1,4 @@
-# Copyright 2026 The Fachwerk authors. Released under the MIT license.
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
 """The configuration tools `config_get`, `config_propose` and `config_status`.
 
 The model reads what the server found (`config_get`: each setting with its source, the open questions with candidates and evidence, what is missing), proposes a change
