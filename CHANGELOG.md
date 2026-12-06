@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-06
+
 ### Added
 
 - `fachwerk-mcp measure tasks.toml`: runs tasks of your own with Claude Code, with its own tools and with the server (arms `own`, `on-demand`, `always`), in a copy of the project per run, decides with a check command whether each task was solved, and writes `runs.csv`, `summary.md` and the raw streams. It starts paid agent sessions, so it asks first (`--yes`, `--dry-run`), and it continues an interrupted measurement. See [measurements](docs/measurements.md).
