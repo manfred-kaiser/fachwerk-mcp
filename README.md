@@ -18,7 +18,7 @@
   <a href="https://github.com/manfred-kaiser/fachwerk-mcp/blob/main/LICENSE"><img src="https://img.shields.io/github/license/manfred-kaiser/fachwerk-mcp" alt="License"></a>
 </p>
 
-An MCP server for Python projects, for Claude Code, Codex, Cursor, OpenCode and VS Code. The agent finds, reads and renames code by name instead of searching text, and every change is checked with ruff and ty before it is written.
+An MCP server for Python projects, for Claude Code, Codex, Cursor, OpenCode and VS Code. The agent finds, reads and renames code by name instead of searching text, and every change made with its write tools is checked before it is written.
 
 ## Install
 
@@ -33,16 +33,16 @@ uvx fachwerk-mcp doctor    # checks the installation and the project (optional)
 
 ## Fewer turns, lower cost
 
-Sonnet in Claude Code, four tasks on [ssh-mitm](https://github.com/ssh-mitm/ssh-mitm) (about 150 files), 46 of 46 runs solved. "Own tools" are the search, read and edit tools of the client, 8 runs per task. With fachwerk-mcp: 5 runs per task for the first three, 8 for the last.
+Sonnet in Claude Code, four tasks on [ssh-mitm](https://github.com/ssh-mitm/ssh-mitm) (about 150 files), all 55 runs solved. "Own tools" are the search, read and edit tools of the client, 8 runs per task. With fachwerk-mcp: 5 runs per task for the first three, 8 for the last.
 
 | Task | Own tools | With fachwerk-mcp | Saving |
 |---|---|---|---|
 | Callers of a function | 6.0 turns, $0.061 | **3.0 turns, $0.046** | 50 % turns, 26 % cost |
 | Rename over three files | 15.2 turns, $0.084 | **5.4 turns, $0.062** | 65 % turns, 26 % cost |
 | Change a signature | 16.2 turns, $0.111 | **7.2 turns, $0.088** | 56 % turns, 21 % cost |
-| Find and fix a cause in the source | 16.8 turns, $0.177 | **14.0 turns, $0.151** | 16 % turns, 14 % cost |
+| Fix a real bug shown by an integration test | 16.8 turns, $0.177 | **14.0 turns, $0.151** | 16 % turns, 14 % cost |
 
-Cost is an API-price estimate. The tool descriptions add about 6,600 tokens to the first turn. One model, one project; turns and cost, not code quality. [The record](https://github.com/manfred-kaiser/fachwerk-mcp/blob/main/docs/measurements-0.3.md) has setup, prompts, checks and data; `fachwerk-mcp measure` runs your own tasks on your own project.
+Cost is an API-price estimate; a subscription does not pay it. The tool descriptions add about 6,600 tokens to the first turn (and so to every request). One model, one project; turns and cost, not code quality. [The record](https://github.com/manfred-kaiser/fachwerk-mcp/blob/main/docs/measurements-0.3.md) has setup, prompts, checks and data; `fachwerk-mcp measure` runs your own tasks on your own project.
 
 ## How it works
 
@@ -54,7 +54,7 @@ What you get:
 
 - A change with a syntax error, a dangerous call (`yaml.load`, `eval`, `pickle`) or an edit outside the code it names is blocked, and nothing is written.
 - A rename, move or edit over several files is written completely or not at all.
-- Every change can be previewed as a diff (`dry_run`) and taken back.
+- Every change can be previewed as a diff (`dry_run`) and taken back (changes made since the server started).
 - The agent finds callers, reads one method instead of the whole file and renames across files by name, with fewer turns and lower cost (table above).
 - Everything runs on your machine. The server makes no network calls of its own, and index, settings and logs are stored outside your project.
 - The server gives the agent no shell and no test runner. One server can serve several projects and clients (`fachwerk-mcp serve`).
