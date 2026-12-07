@@ -11,7 +11,6 @@ the report. The report names what the gate checked, what is still open (advice) 
 from __future__ import annotations
 
 import ast
-import difflib
 import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
@@ -40,7 +39,6 @@ from fachwerk_mcp.code.regex_edit import (
     regex_matches,
     regex_replace,
 )
-from fachwerk_mcp.code.replace import PREVIEW_MARK
 from fachwerk_mcp.code.search import source_lines
 from fachwerk_mcp.code.toolbox.constants import (
     NOTHING_WRITTEN_TEXT,
@@ -55,6 +53,7 @@ from fachwerk_mcp.code.toolbox.helpers import (
     tolerant_matches,
 )
 from fachwerk_mcp.code.toolbox.plans import Change, Plan
+from fachwerk_mcp.code.toolbox.previews import file_preview, preview_answer
 from fachwerk_mcp.code.toolbox.surface import ToolboxSurface
 
 if TYPE_CHECKING:
@@ -68,8 +67,6 @@ NOT_FOUND = (
     + NOTHING_WRITTEN_TEXT
 )
 WHERE_VALUES = {"before", "after", "start", "end"}
-#: most lines of the diff that the preview of a write shows
-PREVIEW_DIFF_LINES = 60
 
 
 @dataclass
@@ -139,27 +136,8 @@ class Writing(ToolboxSurface):
 
     @staticmethod
     def _preview(rel: str, before: str, verdict: Verdict) -> str:
-        """Return what a write would do, and write nothing: the report of the gate and the change as a diff (cut after `PREVIEW_DIFF_LINES` lines)."""
-        after = verdict.text
-        if after == before:
-            return f"{PREVIEW_MARK}\nNo change: {rel} is already like this."
-        diff = list(
-            difflib.unified_diff(
-                before.splitlines(),
-                after.splitlines(),
-                f"a/{rel}",
-                f"b/{rel}",
-                lineterm="",
-                n=2,
-            )
-        )
-        more = len(diff) - PREVIEW_DIFF_LINES
-        shown = "\n".join(diff[:PREVIEW_DIFF_LINES])
-        tail = f"\n[+{more} more lines]" if more > 0 else ""
-        verb = "changed" if before else "created"
-        return (
-            f"{PREVIEW_MARK}\n{rel} would be {verb}.\n{verdict.report()}\n{shown}{tail}"
-        )
+        """Return what a write would do, and write nothing: the report of the gate and the change as a diff."""
+        return preview_answer(file_preview(rel, before, verdict))
 
     def _commit(
         self,

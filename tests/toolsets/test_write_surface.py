@@ -92,6 +92,47 @@ DRY_RUNS = [
         {"target": "tests/test_pricing.py"},
         "tests/test_pricing.py would be deleted.",
     ),
+    (
+        "code_rename_symbol",
+        {"target": "shop/pricing.py:net", "new": "net_price"},
+        "+def net_price(gross: int, rate: int = 20) -> int:",
+    ),
+    (
+        "code_move_file",
+        {"target": "tests/test_pricing.py", "new": "tests/test_prices.py"},
+        "tests/test_pricing.py would be moved to tests/test_prices.py",
+    ),
+]
+PATCH = (
+    "diff --git a/shop/pricing.py b/shop/pricing.py\n"
+    "--- a/shop/pricing.py\n"
+    "+++ b/shop/pricing.py\n"
+    "@@ -1,5 +1,5 @@\n"
+    ' """Prices."""\n'
+    " \n"
+    " \n"
+    " def net(gross: int, rate: int = 20) -> int:\n"
+    '-    """Return the net price."""\n'
+    '+    """Return the price without tax."""\n'
+)
+PLAIN_DRY_RUNS = [
+    (
+        "code_apply_changes",
+        {
+            "ops": json.dumps(
+                [
+                    {
+                        "tool": "replace_in_symbol",
+                        "target": "shop/pricing.py:vat",
+                        "old": "Return the VAT part.",
+                        "new": "Return the sales tax.",
+                    }
+                ]
+            )
+        },
+        '+    """Return the sales tax."""',
+    ),
+    ("code_apply_patch", {"patch": PATCH}, '+    """Return the price without tax."""'),
 ]
 
 
@@ -448,6 +489,75 @@ async def test_a_dry_run_shows_the_change_and_writes_nothing(
         assert not failed, text
         assert not text.startswith("Preview")
     assert project_files(shop) != before
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("tool", "arguments", "expected"),
+    PLAIN_DRY_RUNS,
+    ids=[case[0] for case in PLAIN_DRY_RUNS],
+)
+async def test_a_dry_run_of_several_changes_shows_each_file_and_writes_nothing(
+    dirs: Dirs,
+    shop: Path,
+    tool: str,
+    arguments: dict[str, object],
+    expected: str,
+) -> None:
+    before = project_files(shop)
+    async with Client(make_server(dirs, shop)) as client:
+        failed, text = await call(client, tool, dry_run=True, **arguments)
+        assert not failed, text
+        assert text.splitlines()[0] == "Preview, nothing was written"
+        assert "shop/pricing.py would be changed." in text
+        assert expected in text
+        assert project_files(shop) == before
+        failed, text = await call(client, tool, **arguments)
+        assert not failed, text
+    assert project_files(shop) != before
+
+
+@pytest.mark.anyio
+async def test_a_dry_run_of_an_undo_shows_what_would_be_put_back(
+    dirs: Dirs, shop: Path
+) -> None:
+    async with Client(make_server(dirs, shop)) as client:
+        failed, text = await call(
+            client, "code_replace_symbol", target="shop/pricing.py:net", new=NEW_NET
+        )
+        assert not failed, text
+        changed = pricing(shop)
+        failed, text = await call(client, "code_undo_changes", dry_run=True)
+        assert not failed, text
+        assert text.splitlines()[0] == "Preview, nothing was written"
+        assert "shop/pricing.py would be put back." in text
+        assert "+    return gross * 100 // (100 + rate)" in text
+        assert pricing(shop) == changed
+        failed, text = await call(client, "code_undo_changes")
+        assert not failed, text
+    assert pricing(shop) == PRICING
+
+
+@pytest.mark.anyio
+async def test_a_module_variable_and_a_class_field_are_deleted_by_target(
+    dirs: Dirs, shop: Path
+) -> None:
+    source = "LIMIT = 3\nNAME = 'x'\n\n\nclass K:\n    field = 1\n    other = 2\n"
+    (shop / "shop" / "consts.py").write_text(source, encoding="utf-8")
+    async with Client(make_server(dirs, shop)) as client:
+        failed, text = await call(
+            client, "code_delete_symbol", target="shop/consts.py:LIMIT", force=True
+        )
+        assert not failed, text
+        failed, text = await call(
+            client, "code_delete_symbol", target="shop/consts.py:K.field", force=True
+        )
+        assert not failed, text
+    written = (shop / "shop" / "consts.py").read_text(encoding="utf-8")
+    assert "LIMIT" not in written
+    assert "field" not in written
+    assert "NAME = 'x'" in written
+    assert "other = 2" in written
 
 
 @pytest.mark.anyio

@@ -23,6 +23,7 @@ from fachwerk_mcp.code.toolbox.helpers import (
     rewrite_imports,
 )
 from fachwerk_mcp.code.toolbox.plans import Change
+from fachwerk_mcp.code.toolbox.previews import preview_answer
 from fachwerk_mcp.code.toolbox.surface import ToolboxSurface
 
 if TYPE_CHECKING:
@@ -190,6 +191,14 @@ class Moving(ToolboxSurface):
             return "Nothing was moved (all or nothing), the check refuses:\n" + clip(
                 "\n".join(blocked),
                 BLOCKED_LIMIT,
+            )
+        if self.preview:
+            # the new module was on disk while the importers were checked: take it away again
+            self.files.delete(new)
+            self._tell_servers([new], deleted=True)
+            return preview_answer(
+                f"{old} would be moved to {new}; imports would be adjusted in: {', '.join(rewritten) or 'no file'}.",
+                "(The new module existed for a moment so that the files that import it could be checked; it is removed again.)",
             )
         mark = self._history_mark()
         self.files.delete(old)

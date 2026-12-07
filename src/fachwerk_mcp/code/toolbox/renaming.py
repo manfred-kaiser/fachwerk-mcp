@@ -28,6 +28,7 @@ from fachwerk_mcp.code.rename import (
     split_by_sureness,
 )
 from fachwerk_mcp.code.toolbox.helpers import ToolError, clip
+from fachwerk_mcp.code.toolbox.previews import file_preview, preview_answer
 from fachwerk_mcp.code.toolbox.surface import ToolboxSurface
 from fachwerk_mcp.lsp.client import LspUnavailableError
 from fachwerk_mcp.lsp.hub import ROLE_TYPES
@@ -178,6 +179,17 @@ class Renaming(ToolboxSurface):
         if blocked:
             return "Nothing was renamed (all or nothing), the checks refuse:\n" + clip(
                 "\n".join(blocked), BLOCKED_LIMIT
+            )
+        if self.preview:
+            return clip(
+                preview_answer(
+                    f"Rename {old_name} -> {new_name}: {total} places in {len(changes)} files would change.{how}{left}",
+                    *(
+                        file_preview(rel, old, batch.verdicts[rel])
+                        for rel, (old, _new, _count) in changes.items()
+                    ),
+                ),
+                REPORTS_LIMIT,
             )
         reports = []
         history_mark = self._history_mark()

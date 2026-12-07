@@ -19,6 +19,7 @@ from fachwerk_mcp.code.pyast import (
     find_variable,
     imported_module,
     node_span,
+    parent_unit,
 )
 from fachwerk_mcp.code.refs import RefTarget
 from fachwerk_mcp.code.rename import refs_to_notes, split_by_sureness
@@ -36,6 +37,7 @@ from fachwerk_mcp.code.toolbox.helpers import (
     use_lines,
 )
 from fachwerk_mcp.code.toolbox.plans import Change, Plan
+from fachwerk_mcp.code.toolbox.previews import diff_text, preview_answer
 from fachwerk_mcp.code.toolbox.surface import ToolboxSurface
 
 if TYPE_CHECKING:
@@ -63,6 +65,8 @@ class Deleting(ToolboxSurface):
         """
         if not self.history:
             return "There is nothing to undo. Undo only works for changes these tools made since the server started."
+        if self.preview:
+            return self._undo_preview(count)
         taken: list[str] = []
         for _ in range(max(1, min(count, MAX_UNDO))):
             if not self.history:
@@ -88,6 +92,25 @@ class Deleting(ToolboxSurface):
             self.history.pop()
         self.version += 1
         return "Undone: " + ", ".join(dict.fromkeys(taken)) + "."
+
+    def _undo_preview(self, count: int) -> str:
+        """Return what `undo_changes` would take back, newest change first, and write nothing."""
+        rows: list[str] = []
+        for group in reversed(self.history[-max(1, min(count, MAX_UNDO)) :]):
+            changed = self._changed_since(group)
+            if changed:
+                rows.append(
+                    f"Not undone: {changed} was changed differently since the change; this change and the older ones stay."
+                )
+                break
+            for rel, before, after in reversed(group):
+                if before is None:
+                    rows.append(f"{rel} would be deleted.")
+                else:
+                    rows.append(
+                        f"{rel} would be put back.\n{diff_text(rel, after or '', before)}"
+                    )
+        return preview_answer(*rows)
 
     def _changed_since(self, group: list[HistoryEntry]) -> str:
         """Return the first file of an undo group that is not in the state the change left it in, or an empty string."""
@@ -254,10 +277,8 @@ class Deleting(ToolboxSurface):
         """
         wanted = ".".join(parts_of(symbol))
         tree = ast.parse(before)
-        node = find_definition(tree, parts_of(wanted)) or find_variable(
-            tree,
-            parts_of(wanted),
-        )
+        definition = find_definition(tree, parts_of(wanted))
+        node = definition or find_variable(tree, parts_of(wanted))
         if node is None:
             return f"{wanted} not found in {rel}. outline {rel} shows the names. Nothing was written."
         start, end = node_span(node)
@@ -274,7 +295,13 @@ class Deleting(ToolboxSurface):
         first = comment_block_start(lines, start - 1, node.col_offset) + 1
         kept = remove_lines(lines, first, end, node.col_offset)
         after = "\n".join(kept) + ("\n" if before.endswith("\n") else "")
-        return Plan(after, ("subtree", re.sub(r"#1$", "", wanted)))
+        # a variable is no unit of the check: deleting it changes the module or the class around it
+        expect = (
+            ("subtree", re.sub(r"#1$", "", wanted))
+            if definition
+            else ("container", parent_unit(wanted))
+        )
+        return Plan(after, expect)
 
     def delete_symbol(self, path: str, symbol: str, force: bool = False) -> str:
         """Delete a whole definition (function, class, method, module variable) with its decorators; while it is still used nothing happens, unless force=true.

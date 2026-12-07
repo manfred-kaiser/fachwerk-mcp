@@ -244,7 +244,12 @@ class WriteSurface:  # pylint: disable=too-many-public-methods
             dry_run=dry_run,
         )
 
-    def move_file(self, target: str, new: str) -> str:
+    def move_file(
+        self,
+        target: str,
+        new: str,
+        dry_run: bool = False,  # noqa: FBT001, FBT002 - a parameter of the tool
+    ) -> str:
         """Move or rename a Python file and fix the imports of the other files (relative ones too) and the relative imports of the file itself; anything else that names the old name stays and is listed.
 
         With a definition as `target` (`path.py:name`) only that function or class moves into the file `new`, with the imports it needs. All or nothing; undo_changes takes it back.
@@ -252,6 +257,7 @@ class WriteSurface:  # pylint: disable=too-many-public-methods
         Args:
             target: the Python file to move, or a function or class of it (`path.py:name`, module level) to move into another file
             new: the new place (a new file, or for a definition an existing module)
+            dry_run: only check and show what the call would change, write nothing (a moved file is created for a moment so that the files that import it can be checked)
 
         """
         found = self._box.resolve_target(target, write=True)
@@ -261,7 +267,11 @@ class WriteSurface:  # pylint: disable=too-many-public-methods
             rel, symbol = found.rel, ""
         else:
             raise self._needs(target, "move_file", "a Python file or a definition")
-        return self._run(found, lambda: self._box.move_file(rel, new, symbol))
+        return self._run(
+            found,
+            lambda: self._box.move_file(rel, new, symbol),
+            dry_run=dry_run,
+        )
 
     def rename_symbol(
         self,
@@ -269,6 +279,7 @@ class WriteSurface:  # pylint: disable=too-many-public-methods
         new: str,
         by_name: bool = False,  # noqa: FBT001, FBT002 - a parameter of the tool
         scope: str = "",
+        dry_run: bool = False,  # noqa: FBT001, FBT002 - a parameter of the tool
     ) -> str:
         """Change Python files only with the write tools, not an editor or shell: only they check. Rename a definition and its references, all or nothing: every changed file passes the write gate, or nothing is written.
 
@@ -279,6 +290,7 @@ class WriteSurface:  # pylint: disable=too-many-public-methods
             new: the new name (a valid identifier that is no keyword)
             by_name: rename every identifier of that name, not only this definition
             scope: optional, limit the rename to this file or folder
+            dry_run: only check and show the places and files the rename would change, write nothing
 
         """
         found = self._definition(target, twins_ok=True)
@@ -287,6 +299,7 @@ class WriteSurface:  # pylint: disable=too-many-public-methods
         return self._run(
             found,
             lambda: self._box.rename_symbol(f"{rel}:{record['q']}", new, scope, mode),
+            dry_run=dry_run,
         )
 
     def replace_in_files(
@@ -322,34 +335,50 @@ class WriteSurface:  # pylint: disable=too-many-public-methods
             hits=hits,
         )
 
-    def apply_patch(self, patch: str) -> str:
+    def apply_patch(
+        self,
+        patch: str,
+        dry_run: bool = False,  # noqa: FBT001, FBT002 - a parameter of the tool
+    ) -> str:
         """Apply a unified diff of Python files (git diff; several files and new files with /dev/null are fine), all or nothing: every file goes through the write gate, a refusal names the file and the hunk.
 
         Args:
             patch: the diff (diff --git / --- a/path / +++ b/path / @@ sections); context and removed lines must stand in the file exactly like this
+            dry_run: only check and show what the diff would change, write nothing
 
         """
-        return self._box.apply_patch(patch)
+        return self._plain(lambda: self._box.apply_patch(patch), dry_run=dry_run)
 
-    def apply_changes(self, ops: str) -> str:
+    def apply_changes(
+        self,
+        ops: str,
+        dry_run: bool = False,  # noqa: FBT001, FBT002 - a parameter of the tool
+    ) -> str:
         """Change Python files only with the write tools, not an editor or shell: only they check. Make several changes in one call, all or nothing; the check runs once per file at the end. At most 20 changes in 10 files; later changes build on earlier ones.
 
         Args:
             ops: JSON list of objects with tool (replace_symbol, replace_in_symbol, add_code, delete_symbol, edit_file, write_file), target (a path, or `path.py:Class.method` for a definition) and the fields of that tool, for example [{"tool":"replace_symbol","target":"a.py:A.f","new":"..."}]
+            dry_run: only check and show what the changes would do to each file, write nothing
 
         """
-        return self._box.apply_changes(self._old_changes(ops))
+        changes = self._old_changes(ops)
+        return self._plain(lambda: self._box.apply_changes(changes), dry_run=dry_run)
 
-    def undo_changes(self, count: int = 1) -> str:
+    def undo_changes(
+        self,
+        count: int = 1,
+        dry_run: bool = False,  # noqa: FBT001, FBT002 - a parameter of the tool
+    ) -> str:
         """Take back the last changes the write tools made (newest first); a file that was changed differently since stays untouched.
 
         Only changes made since the server started can be taken back. Use it when a change turned out wrong; the answer names the files that were put back.
 
         Args:
             count: how many changes to take back (1 to 10)
+            dry_run: only show what would be taken back, as a diff, write nothing
 
         """
-        return self._box.undo_changes(count)
+        return self._plain(lambda: self._box.undo_changes(count), dry_run=dry_run)
 
     # --- resolving and answering ---
 
@@ -407,6 +436,14 @@ class WriteSurface:  # pylint: disable=too-many-public-methods
             first, _, rest = text.partition("\n")
             return f"{first}\n{echo}\n{rest}"
         return f"{echo}\n{text}"
+
+    def _plain(self, call: Callable[[], str], *, dry_run: bool) -> str:
+        """Run a call of the toolbox that has no single target: its answer as it is, or the preview."""
+        self._box.preview = dry_run
+        try:
+            return str(call())
+        finally:
+            self._box.preview = False
 
     @staticmethod
     def _needs(target: str, tool: str, what: str) -> ToolError:

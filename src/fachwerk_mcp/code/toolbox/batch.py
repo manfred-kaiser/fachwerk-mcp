@@ -26,6 +26,7 @@ from fachwerk_mcp.code.regex_edit import wants_multiple
 from fachwerk_mcp.code.toolbox.constants import BATCH_REPORT, NOTHING_WRITTEN
 from fachwerk_mcp.code.toolbox.helpers import ToolError, clip
 from fachwerk_mcp.code.toolbox.plans import Plan
+from fachwerk_mcp.code.toolbox.previews import file_preview, preview_answer
 from fachwerk_mcp.code.toolbox.surface import ToolboxSurface
 from fachwerk_mcp.lsp.freshness import (
     FILE_CHANGED,
@@ -243,8 +244,17 @@ class Batch(ToolboxSurface):
     ) -> str:
         """Write the checked files one by one (a file that cannot be written puts the earlier ones back) and build the answer: one report per file, then the facts for all.
 
-        Before the first write the files outside the batch that use what it changes are type checked; one that it breaks stops the batch (`ToolError`, nothing written).
+        Before the first write the files outside the batch that use what it changes are type checked; one that it breaks stops the batch (`ToolError`, nothing written). In a preview nothing is written: the answer shows each file as a diff.
         """
+        if self.preview:
+            return clip(
+                preview_answer(
+                    f"{len(files)} files would be changed (checked once per file at the end):",
+                    *notes,
+                    *(file_preview(rel, original[rel], verdicts[rel]) for rel in files),
+                ),
+                BATCH_REPORT,
+            )
         mark = len(self.changes)
         history_mark = self._history_mark()
         reports: list[str] = []
