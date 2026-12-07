@@ -26,6 +26,7 @@ from mcp.server.elicitation import (
 from mcp.server.mcpserver import Context  # noqa: TC002
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.mcpserver.resolve import Elicit, Resolve
+from mcp_types.version import is_version_at_least
 from pydantic import BaseModel, Field
 
 from fachwerk_mcp.code.project_settings import GateSettings
@@ -48,6 +49,12 @@ if TYPE_CHECKING:
 USER: Final = "user (through the client)"
 #: the tools and the level each needs (a proposal is not a change of code: the right to propose settings is enough, see `Caller.permit`)
 LEVELS: Final = {"config": "write"}
+#: the reason of a question that the user did not answer in time
+UNANSWERED: Final = "no answer"
+#: seconds to wait for the answer of a question that is a request in the middle of the call (before the 2026 protocol); then the proposal stays pending
+ASK_SECONDS: Final = 120.0
+#: the first protocol revision whose question is a round trip of its own: the SDK asks it without waiting inside the call
+ROUND_TRIP_VERSION: Final = "2026-07-28"
 CHANGES_HELP: Final = (
     'the settings to change as an object, for example {"python": "/path/to/venv/bin/python"}; keys: '
     + ", ".join(keys.NAMES)
@@ -66,7 +73,7 @@ class Confirm(BaseModel):
 
 
 class NotAsked:
-    """Marker: the question was not put to the user (no form, or nothing to ask)."""
+    """Marker: the question was not put to the user (no form, or nothing to ask), or the user did not answer it in time (`UNANSWERED`)."""
 
     def __init__(self, reason: str = "") -> None:
         """Keep the reason."""
@@ -136,8 +143,11 @@ class ConfigTools:
         settings: object,
         reason: str,
         ctx: Context,
-    ) -> Elicit[Confirm] | NotAsked:
-        """Ask the user to confirm a valid, new proposal (the resolver of `config`), when the client can show a form."""
+    ) -> Elicit[Confirm] | NotAsked | ElicitationResult[Confirm]:
+        """Ask the user to confirm a valid, new proposal (the resolver of `config`), when the client can show a form.
+
+        Before the 2026 protocol the question is a request in the middle of the call that the client may never answer; it is asked here, with a time limit (`ASK_SECONDS`), and an unanswered question leaves the proposal pending.
+        """
         if not can_ask(ctx):
             return NotAsked("the client cannot ask")
         try:
@@ -158,7 +168,14 @@ class ConfigTools:
             checked,
             reason,
         )
-        return Elicit(text, Confirm)
+        version = ctx.protocol_version
+        if version is not None and is_version_at_least(version, ROUND_TRIP_VERSION):
+            return Elicit(text, Confirm)
+        try:
+            with anyio.fail_after(ASK_SECONDS):
+                return await ctx.elicit(text, Confirm)
+        except (TimeoutError, ValueError):
+            return NotAsked(UNANSWERED)
 
     # -- the tools -------------------------------------------------------------------------
 
@@ -275,6 +292,11 @@ class ConfigTools:
         proposal = found.proposal
         if proposal is None:
             return f"Nothing recorded: {found.note}."
+        # before the 2026 protocol the resolver asks the question itself and hands in the outcome
+        if isinstance(outcome, AcceptedElicitation) and isinstance(
+            outcome.data, AcceptedElicitation | DeclinedElicitation
+        ):
+            outcome = outcome.data
         try:
             if isinstance(outcome, AcceptedElicitation):
                 if isinstance(outcome.data, Confirm):
@@ -286,7 +308,11 @@ class ConfigTools:
                         )
                     self.service.reject(proposal.id, USER, ELICITATION)
                     return f"Proposal {proposal.id}: the user declined. Do not propose it again in this session."
-                return pending_text(proposal.id, asked=False)
+                unanswered = (
+                    isinstance(outcome.data, NotAsked)
+                    and outcome.data.reason == UNANSWERED
+                )
+                return pending_text(proposal.id, asked=unanswered)
             if isinstance(outcome, DeclinedElicitation):
                 self.service.reject(proposal.id, USER, ELICITATION)
                 return f"Proposal {proposal.id}: the user declined. Do not propose it again in this session."

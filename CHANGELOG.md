@@ -15,6 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The refusal of a change outside the named code says which part the edit covers.
 - `code_edit_file` accepts a text that reaches over several definitions (the end of one class and the head of the next).
 - `code_delete_symbol` deletes a module level or class level variable.
+- The language servers and the type advice of the write gate use the `python` setting of the project, also for an environment outside the project folder.
+- `config` no longer waits without end for a question the client never answers: after two minutes the proposal stays pending.
 
 ### Changed
 

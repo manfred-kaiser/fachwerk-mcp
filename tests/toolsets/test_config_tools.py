@@ -10,11 +10,13 @@ import json
 import sys
 from typing import TYPE_CHECKING, Any
 
+import anyio
 import pytest
 from mcp.client import Client
 from mcp_types import ElicitResult
 
 from fachwerk_mcp.projectconfig import service, store
+from fachwerk_mcp.toolsets.code import config_tools
 from tests.toolsets.support import call, make_server
 
 if TYPE_CHECKING:
@@ -228,6 +230,37 @@ async def test_a_question_without_an_answer_leaves_the_proposal_pending(
             settings={"ignore": ["build/"]},
             reason="r",
         )
+        _, status = await call(client, "fachwerk", topic="proposals")
+    assert "The user did not answer" in text
+    assert "NOT applied" in text
+    assert " pending " in status
+    assert not settings_file(dirs, shop)
+
+
+@pytest.mark.anyio
+async def test_a_question_that_is_never_answered_does_not_hold_the_call(
+    dirs: Dirs,
+    shop: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def silent(
+        context: ClientRequestContext, params: ElicitRequestParams
+    ) -> ElicitResult:
+        del context, params
+        await anyio.sleep(3600)
+        return ElicitResult(action="cancel")
+
+    monkeypatch.setattr(config_tools, "ASK_SECONDS", 0.3)
+    async with Client(
+        make_server(dirs, shop), elicitation_callback=silent, mode="legacy"
+    ) as client:
+        with anyio.fail_after(20):
+            _, text = await call(
+                client,
+                "config",
+                settings={"ignore": ["build/"]},
+                reason="r",
+            )
         _, status = await call(client, "fachwerk", topic="proposals")
     assert "The user did not answer" in text
     assert "NOT applied" in text

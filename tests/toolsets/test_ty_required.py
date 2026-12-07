@@ -13,7 +13,13 @@ import pytest
 from mcp.client import Client
 
 from fachwerk_mcp.code import ty_setup
-from tests.toolsets.support import NEW_NET, call, make_server, production_server
+from tests.toolsets.support import (
+    NEW_NET,
+    call,
+    make_server,
+    production_server,
+    replace_net,
+)
 
 if TYPE_CHECKING:
     from fachwerk_mcp.storage.dirs import Dirs
@@ -228,12 +234,7 @@ async def test_a_ready_project_changes_the_files_as_before(
     shop: Path, dirs: Dirs
 ) -> None:
     async with Client(make_server(dirs, shop)) as client:
-        failed, text = await call(
-            client,
-            "code_replace_symbol",
-            target="shop/pricing.py:net",
-            new=NEW_NET,
-        )
+        failed, text = await replace_net(client, NEW_NET)
     assert not failed, text
     assert "(gross * 100) // (100 + rate)" in (shop / "shop" / "pricing.py").read_text()
 
