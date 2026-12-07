@@ -226,7 +226,10 @@ class FileEdits(ToolboxSurface):  # pylint: disable=too-many-public-methods
     def _insertion_anchor(
         before: str, after: str, anchor: tuple[str, str] | None
     ) -> tuple[str, str] | None:
-        """Return what an edit may change: the anchor, or the container of the anchor when the edit only puts new definitions next to the definition it names (in front of or behind it) and leaves every existing one as it was."""
+        """Return what an edit may change: the anchor, or the container of the anchor when the edit only puts new code next to the definition it names (in front of or behind it) and leaves that definition and every other one as it was.
+
+        New code next to the definition is new definitions, or statements of the class or module around it (a field put in front of a method).
+        """
         if anchor is None or anchor[0] != "subtree":
             return anchor
         try:
@@ -238,6 +241,8 @@ class FileEdits(ToolboxSurface):  # pylint: disable=too-many-public-methods
             others = [q for q in changed if q not in {parent, MODULE_UNIT}]
             if not others:
                 return ("container", parent)
+        if not added and not removed and changed == [parent]:
+            return ("container", parent)
         return anchor
 
     def _regex_anchor(
@@ -285,7 +290,10 @@ class FileEdits(ToolboxSurface):  # pylint: disable=too-many-public-methods
         offset: int,
         length: int,
     ) -> tuple[str, str] | None:
-        """Return the part of a Python file a text edit may change: the innermost definition around the text (`subtree`), else the module level (`container`). None for other files."""
+        """Return the part of a Python file a text edit may change: the innermost definition around the text (`subtree`), else the module level (`container`). None for other files.
+
+        A text that reaches from one definition into another place (the last line of a class and the code behind it) names both: the definitions at its first and at its last line (`subtrees`).
+        """
         if not rel.endswith(".py"):
             return None
         try:
@@ -295,7 +303,7 @@ class FileEdits(ToolboxSurface):  # pylint: disable=too-many-public-methods
         first = before.count("\n", 0, offset) + 1
         # the last line is the one that holds the last character: a text that ends with a line break does not reach into the next line
         last = first + before.count("\n", offset, max(offset, offset + length - 1))
-        best: list[tuple[int, str]] = []
+        spans: list[tuple[int, int, str]] = []
 
         def walk(body: list[ast.stmt], prefix: str) -> None:
             for node in body:
@@ -305,17 +313,28 @@ class FileEdits(ToolboxSurface):  # pylint: disable=too-many-public-methods
                 ):
                     start, end = node_span(node)
                     qual = prefix + node.name
-                    if (
-                        start <= first
-                        and last <= end
-                        and (not best or end - start < best[0][0])
-                    ):
-                        best[:] = [(end - start, qual)]
+                    spans.append((start, end, qual))
                     if isinstance(node, ast.ClassDef):
                         walk(node.body, qual + ".")
 
         walk(tree.body, "")
-        return ("subtree", best[0][1]) if best else ("container", "<module>")
+
+        def around(low: int, high: int) -> str | None:
+            """Return the smallest definition that holds the lines `low` to `high`."""
+            found = [
+                (end - start, qual)
+                for start, end, qual in spans
+                if start <= low and high <= end
+            ]
+            return min(found)[1] if found else None
+
+        whole = around(first, last)
+        if whole is not None:
+            return ("subtree", whole)
+        names = {around(first, first), around(last, last)}
+        if names == {None}:
+            return ("container", MODULE_UNIT)
+        return ("subtrees", "\n".join(sorted(name or MODULE_UNIT for name in names)))
 
     def write_file(self, path: str, content: str) -> str:
         """Change Python files only with the write tools, not an editor or shell: only they check. Create a new Python file (.py, .pyi). Change existing Python code with replace_symbol instead.

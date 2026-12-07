@@ -873,3 +873,105 @@ def test_apply_changes_takes_allow_multiple_for_a_literal_text(tmp_path: Path) -
     }
     box.apply_changes(json.dumps([change]))
     assert text(box, "twins.py").count("limit = 4") == 2
+
+
+# -- edit_file: code of the class or module next to the definition the text names
+FIELD_CLASS = (
+    "class K:\n"
+    "    count: int = 0\n"
+    "\n"
+    "    def a(self) -> int:\n"
+    "        return 1\n"
+    "\n"
+    "    def b(self) -> int:\n"
+    "        return 2\n"
+)
+
+
+def _edit(box: EditBox, rel: str, old: str, new: str, *, batch: bool) -> None:
+    """Make one `edit_file` change, alone or as a batch of one."""
+    if batch:
+        change = {
+            "tool": "edit_file",
+            "path": rel,
+            "old_string": old,
+            "new_string": new,
+        }
+        box.apply_changes(json.dumps([change]))
+    else:
+        box.edit_file(rel, old, new)
+
+
+@pytest.mark.parametrize("batch", [False, True], ids=["edit_file", "apply_changes"])
+def test_a_field_put_in_front_of_a_method_is_accepted(
+    tmp_path: Path, *, batch: bool
+) -> None:
+    """The text names the header of the method, the new line is a statement of the class: the edit belongs to the class, the method stays as it was."""
+    box = make_box(tmp_path / "proj", extra={"k.py": FIELD_CLASS})
+    _edit(
+        box,
+        "k.py",
+        "    def b(self) -> int:",
+        "    extra: int = 0\n\n    def b(self) -> int:",
+        batch=batch,
+    )
+    assert "    extra: int = 0\n\n    def b(self) -> int:" in text(box, "k.py")
+
+
+@pytest.mark.parametrize("batch", [False, True], ids=["edit_file", "apply_changes"])
+def test_a_field_and_a_changed_method_in_one_edit_are_still_refused(
+    tmp_path: Path, *, batch: bool
+) -> None:
+    box = make_box(tmp_path / "proj", extra={"k.py": FIELD_CLASS})
+    message = refused(
+        box,
+        lambda: _edit(
+            box,
+            "k.py",
+            "    def b(self) -> int:",
+            "    extra: int = 0\n\n    def b(self, n: int) -> int:",
+            batch=batch,
+        ),
+    )
+    assert "outside of what was meant" in message
+    assert "changed K" in message
+    assert "The edit covers the definition K.b." in message
+
+
+@pytest.mark.parametrize("batch", [False, True], ids=["edit_file", "apply_changes"])
+def test_a_text_that_reaches_from_a_class_into_the_module_code_may_change_both(
+    tmp_path: Path, *, batch: bool
+) -> None:
+    """The text names the last line of the class and the line after it: a field at the end of the class and the module code belong to what the text names."""
+    source = "class Row:\n    task: str\n    arm: str\n\n\nCOLUMNS = ('task', 'arm')\n"
+    box = make_box(tmp_path / "proj", extra={"row.py": source})
+    _edit(
+        box,
+        "row.py",
+        "    arm: str\n\n\nCOLUMNS = ('task', 'arm')\n",
+        "    arm: str\n    run: int = 0\n\n\nCOLUMNS = ('task', 'arm', 'run')\n",
+        batch=batch,
+    )
+    written = text(box, "row.py")
+    assert "    run: int = 0\n" in written
+    assert "'run')" in written
+
+
+def test_a_text_that_reaches_into_the_module_code_may_not_change_another_class(
+    tmp_path: Path,
+) -> None:
+    """A decorator at the end of the new text lands on the class behind it, which the text does not name: that class changed by accident."""
+    source = (
+        "class Row:\n    task: str\n\n\nCOLUMNS = ('task',)\n\n\n"
+        "class Other:\n    name: str\n"
+    )
+    box = make_box(tmp_path / "proj", extra={"row.py": source})
+    message = refused(
+        box,
+        lambda: box.edit_file(
+            "row.py",
+            "    task: str\n\n\nCOLUMNS = ('task',)\n",
+            "    task: str\n\n\nCOLUMNS = ('task',)\n\n\n@register\n",
+        ),
+    )
+    assert "changed Other" in message

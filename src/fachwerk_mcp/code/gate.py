@@ -33,6 +33,7 @@ from fachwerk_mcp.code.pyast import (
     constant_docstrings,
     find_definition,
     head_dump,
+    meant_text,
     new_definition_hint,
     structure_diff,
     structure_summary,
@@ -200,7 +201,7 @@ class CodeGate:
             bad = unexpected_changes(expect, diff)
             if bad:
                 verdict.blocked = (
-                    f"The change would also change code outside of what was meant: {', '.join(bad[:8])}. "
+                    f"The change would also change code outside of what was meant: {', '.join(bad[:8])}.{meant_text(expect)} "
                     "That usually means wrong indentation or an inserted block that does not fit."
                     f"{new_definition_hint(bad)} Nothing was written. Check the code and try again."
                 )

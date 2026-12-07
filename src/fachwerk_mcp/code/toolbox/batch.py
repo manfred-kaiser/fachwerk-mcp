@@ -17,6 +17,7 @@ from fachwerk_mcp.code import timing
 from fachwerk_mcp.code.pyast import (
     find_definition,
     head_dump,
+    meant_text,
     new_definition_hint,
     structure_diff,
     unexpected_changes,
@@ -178,7 +179,7 @@ class Batch(ToolboxSurface):
                 )
                 if bad:
                     msg = (
-                        f"The change would also alter code outside of what was meant: {', '.join(bad[:8])}. "
+                        f"The change would also alter code outside of what was meant: {', '.join(bad[:8])}.{meant_text(plan.expect)} "
                         "That usually means wrong indentation or an inserted block that does not fit."
                         + new_definition_hint(bad)
                     )

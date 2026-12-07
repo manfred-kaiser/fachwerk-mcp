@@ -501,3 +501,22 @@ def test_child_bodies() -> None:
     assert len(pyast.child_bodies(try_node)) == 4
     star = ast.parse("try:\n    pass\nexcept* E:\n    pass\n").body[0]
     assert len(pyast.child_bodies(star)) == 4
+
+
+@pytest.mark.parametrize(
+    ("expect", "sentence"),
+    [
+        (("subtree", "A.f"), " The edit covers the definition A.f."),
+        (
+            ("container", "A"),
+            " The edit covers A itself, not the other definitions in it.",
+        ),
+        (
+            ("container", "<module>"),
+            " The edit covers the module level, not the other definitions in it.",
+        ),
+        (("subtrees", "A.f\nA.g"), " The edit covers A.f, A.g."),
+    ],
+)
+def test_the_meant_part_is_named(expect: tuple[str, str], sentence: str) -> None:
+    assert pyast.meant_text(expect) == sentence

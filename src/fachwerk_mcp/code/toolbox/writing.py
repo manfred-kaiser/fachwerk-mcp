@@ -281,7 +281,8 @@ class Writing(ToolboxSurface):
     ) -> Plan | str:
         """Plan the replacement of one definition in the text `before`: the new text and what the gate must hold to, or the refusal."""
         symbol = ".".join(parts_of(symbol))
-        node = find_definition(ast.parse(before), parts_of(symbol))
+        tree = ast.parse(before)
+        node = find_definition(tree, parts_of(symbol))
         if node is None:
             variable = self._plan_replace_variable(rel, before, symbol, new_source)
             if variable is not None:
@@ -307,15 +308,31 @@ class Writing(ToolboxSurface):
             for name, head in intended_heads(text).items()
         }
         if (
-            plain in intended
+            plain != wanted and plain in intended
         ):  # the ordinal of a name that is defined twice stays on the key
-            intended = {wanted: intended[plain]}
+            intended = {
+                **{qual: head for qual, head in intended.items() if qual != plain},
+                wanted: intended[plain],
+            }
         if intended and wanted not in intended:
             return (
                 f"new_source contains {', '.join(intended)}, but {wanted} is to be replaced: "
                 f"name or symbol do not match. {NOTHING_WRITTEN_TEXT} To rename use rename_symbol."
             )
-        return Plan(after, ("subtree", wanted), intended, problem, formatted)
+        # definitions the file does not have yet, beside the replaced one (same parent): the call means them too
+        siblings = [
+            qual
+            for qual in intended
+            if qual != wanted
+            and parent_unit(qual) == parent_unit(wanted)
+            and find_definition(tree, parts_of(qual)) is None
+        ]
+        anchor = (
+            ("subtrees", "\n".join([wanted, *siblings]))
+            if siblings
+            else ("subtree", wanted)
+        )
+        return Plan(after, anchor, intended, problem, formatted)
 
     # -- add_code
     def add_code(
@@ -368,17 +385,33 @@ class Writing(ToolboxSurface):
             return Spot(indent, 2 if indent == 0 else 1, end, 0, is_variable)
         if not isinstance(node, DEFINITIONS):
             return f"{symbol} is a variable without a body: use where=before or after. {NOTHING_WRITTEN_TEXT}"
+        if where == "start":
+            return Writing._spot_at_start(node, lines)
+        first = node.body[0]
+        has_nested = any(isinstance(n, DEFINITIONS) for n in node.body)
+        return Spot(first.col_offset, 1 if has_nested else 0, end)
+
+    @staticmethod
+    def _spot_at_start(node: Definition, lines: list[str]) -> Spot:
+        """Return the place at the start of the body of a definition: in front of the first statement behind the docstring (next to the fields that are there, with a blank line before a definition), or behind the docstring when that is all there is."""
         first = node.body[0]
         has_doc = (
             isinstance(first, ast.Expr)
             and isinstance(first.value, ast.Constant)
             and isinstance(first.value.value, str)
         )
-        if where == "start":
-            index = (first.end_lineno or first.lineno) if has_doc else first.lineno - 1
-            return Spot(first.col_offset, 0, index)
-        has_nested = any(isinstance(n, DEFINITIONS) for n in node.body)
-        return Spot(first.col_offset, 1 if has_nested else 0, end)
+        if not has_doc:
+            return Spot(first.col_offset, 0, first.lineno - 1)
+        rest = node.body[1:]
+        if not rest:
+            return Spot(first.col_offset, 1, first.end_lineno or first.lineno)
+        begin = comment_block_start(lines, node_span(rest[0])[0] - 1, first.col_offset)
+        return Spot(
+            first.col_offset,
+            0,
+            begin,
+            1 if isinstance(rest[0], DEFINITIONS) else 0,
+        )
 
     @staticmethod
     def _spot_in_file(

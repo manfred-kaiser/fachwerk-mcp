@@ -168,6 +168,69 @@ def test_a_pasted_block_that_does_not_fit_is_refused_and_the_file_stays(
     assert box.version == 0
 
 
+def test_a_new_helper_next_to_the_replaced_function_is_accepted(
+    root: Path, box: Box
+) -> None:
+    """New definitions in `new_source` that sit beside the replaced one (same parent, not in the file yet) are part of what the call means."""
+    submitted = (
+        "def _words(title: str) -> list[str]:\n    return title.split()\n\n\n"
+        "def slugify_title(title: str) -> str:\n"
+        "    return '-'.join(_words(title)).lower()\n"
+    )
+    answer = box.replace_symbol("pkg/services.py", "slugify_title", submitted)
+    after = text(root, "pkg/services.py")
+    assert answer.startswith("pkg/services.py written.")
+    assert "def _words(title: str) -> list[str]:" in after
+    assert "return '-'.join(_words(title)).lower()" in after
+
+
+def test_a_new_method_next_to_the_replaced_method_is_accepted(
+    root: Path, box: Box
+) -> None:
+    submitted = (
+        HEADLINE + "\n    def subtitle(self) -> str:\n        return self.title\n"
+    )
+    answer = box.replace_symbol("pkg/models.py", "Article.headline", submitted)
+    after = text(root, "pkg/models.py")
+    assert answer.startswith("pkg/models.py written.")
+    assert "    def subtitle(self) -> str:" in after
+    assert "def publish" in after
+
+
+def test_a_definition_that_the_file_already_has_cannot_ride_along_in_new_source(
+    root: Path, box: Box
+) -> None:
+    """`publish` is already a method of `Article`: pasting it next to the replaced one would define it twice."""
+    before = snapshot(root)
+    message = refused(
+        box,
+        lambda: box.replace_symbol(
+            "pkg/models.py",
+            "Article.headline",
+            HEADLINE + "\n    def publish(self) -> None:\n        pass\n",
+        ),
+    )
+    assert "outside of what was meant" in message
+    assert snapshot(root) == before
+
+
+def test_a_new_definition_in_another_place_than_the_replaced_one_is_still_refused(
+    root: Path, box: Box
+) -> None:
+    """The new class is not beside the method (another parent): it belongs in its own change."""
+    before = snapshot(root)
+    message = refused(
+        box,
+        lambda: box.replace_symbol(
+            "pkg/models.py",
+            "Article.headline",
+            HEADLINE + "\n\nclass Extra:\n    pass\n",
+        ),
+    )
+    assert "added Extra" in message
+    assert snapshot(root) == before
+
+
 def test_a_wrong_name_is_refused_and_points_to_rename_symbol(
     root: Path, box: Box
 ) -> None:
@@ -257,6 +320,42 @@ def test_add_code_in_every_place(root: Path, box: Box) -> None:
     assert written.rstrip().endswith("return 1")
     assert "\n\n\ndef first() -> int:\n    return 0\n\n\nclass Article" in written
     assert "def shout(self) -> str:" in written
+
+
+START_CLASSES = {
+    "fields.py": (
+        'class Row:\n    """Doc."""\n\n    task: str\n    arm: str = "own"\n\n'
+        "    def total(self) -> int:\n        return 1\n"
+    ),
+    "methods.py": (
+        'class Row:\n    """Doc."""\n\n    def total(self) -> int:\n        return 1\n'
+    ),
+    "only_doc.py": 'class Row:\n    """Doc."""\n',
+}
+
+
+@pytest.mark.parametrize(
+    ("rel", "expected"),
+    [
+        (
+            "fields.py",
+            'class Row:\n    """Doc."""\n\n    extra: int = 0\n    task: str\n',
+        ),
+        (
+            "methods.py",
+            'class Row:\n    """Doc."""\n\n    extra: int = 0\n\n    def total(self)',
+        ),
+        ("only_doc.py", 'class Row:\n    """Doc."""\n\n    extra: int = 0\n'),
+    ],
+    ids=["next to the fields", "in front of a method", "after the docstring only"],
+)
+def test_add_code_at_the_start_of_a_class_goes_behind_the_docstring_next_to_the_fields(
+    tmp_path: Path, rel: str, expected: str
+) -> None:
+    project = build_project(tmp_path / "shop", START_CLASSES)
+    box = make_box(project)
+    box.add_code(rel, "    extra: int = 0", "Row", "start")
+    assert text(project, rel).startswith(expected)
 
 
 def test_add_code_without_a_symbol_goes_below_the_imports_or_to_the_end(

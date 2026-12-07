@@ -351,6 +351,17 @@ def new_definition_hint(bad: list[str]) -> str:
     return " A definition that is new belongs in its own change: `code_add_code` (`where` before or after a symbol), or several changes in one `code_apply_changes`."
 
 
+def meant_text(expect: tuple[str, str]) -> str:
+    """Return the sentence that says which part of the file an edit was allowed to change (starts with a space, so it follows another sentence)."""
+    kind, name = expect
+    if kind == "subtrees":
+        return f" The edit covers {', '.join(name.split(chr(10)))}."
+    if kind == "container":
+        where = "the module level" if name == MODULE_UNIT else f"{name} itself"
+        return f" The edit covers {where}, not the other definitions in it."
+    return f" The edit covers the definition {name}."
+
+
 def structure_summary(diff: Diff) -> str:
     """Return a short text of what changed in the structure of a file (`changed: x`), empty without a change in the code."""
     changed, added, removed = diff
