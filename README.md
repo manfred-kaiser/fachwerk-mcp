@@ -32,7 +32,7 @@ uvx fachwerk-mcp init
 
 **2. Check it** (optional): `uvx fachwerk-mcp doctor` checks the installation and the project, starts the server once as a client would, and says how to fix each problem.
 
-**3. Start working.** ruff and ty come with the server and need no configuration; ty uses your ty configuration if you have one. If something is wrong (no environment found, a ty rule the checks depend on switched off), the server says what and gives the command that fixes it; `setup_status` lists the same. More: [ty setup](https://github.com/manfred-kaiser/fachwerk-mcp/blob/main/docs/ty-setup.md), [Quick start in detail](https://github.com/manfred-kaiser/fachwerk-mcp/blob/main/docs/quickstart.md).
+**3. Start working.** ruff and ty come with the server and need no configuration; ty uses your ty configuration if you have one. If something is wrong (no environment found, a ty rule the checks depend on switched off), the server says what and gives the command that fixes it; `fachwerk` with `topic=status` lists the same. More: [ty setup](https://github.com/manfred-kaiser/fachwerk-mcp/blob/main/docs/ty-setup.md), [Quick start in detail](https://github.com/manfred-kaiser/fachwerk-mcp/blob/main/docs/quickstart.md).
 
 ## Fewer turns
 
@@ -56,16 +56,17 @@ One project, six tasks, 2 or 3 runs each; the measurement covers turns and token
 
 ## Tools
 
-37 tools. The main ones are below; the [full list](https://github.com/manfred-kaiser/fachwerk-mcp/blob/main/docs/tools.md) describes each one. Access is `read` or `write` (default). The server gives the agent no shell and no test runner; it runs only ruff, ty and a read-only `git` (to find the files `code_check_changed` checks).
+19 tools. The [full list](https://github.com/manfred-kaiser/fachwerk-mcp/blob/main/docs/tools.md) describes each one, [the interface](https://github.com/manfred-kaiser/fachwerk-mcp/blob/main/docs/tool-interface.md) the argument names and the way to name a target. Access is `read` or `write` (default). The server gives the agent no shell and no test runner; it runs only ruff, ty and a read-only `git` (to find the files `code_check` checks).
 
-- **Read and navigate:** `code_project_overview`, `code_outline`, `code_read_symbol` (one method, not the whole file), `code_grep` (hits grouped by the definition they are in), `code_read_library_source`
-- **Find and inspect:** `code_find_references`, `code_find_implementations` (from the index); `code_lsp_definition`, `code_lsp_hover`, `code_lsp_diagnostics` (ty)
-- **Change:** `code_rename_symbol`, `code_replace_symbol`, `code_replace_in_symbol`, `code_apply_changes`, `code_move_file`, `code_undo_changes`
-- **Check without writing:** `code_check`, `code_check_changed`
+- **Read:** `code_read` (a definition, a file, an outline, `path:10-40`, a library with `pkg:module`, the uses of a name with `view=refs`, the project overview with no target), `code_find` (by part of a name or kind), `code_grep` (hits grouped by the definition they are in)
+- **Check without writing:** `code_check` (the changed files, one file, or the type findings of ty)
+- **Change:** `code_rename_symbol`, `code_replace_symbol`, `code_replace_in_symbol`, `code_edit_file`, `code_apply_changes`, `code_move_file`, `code_undo_changes` and six more; every one takes `dry_run`
+- **State and settings:** `fachwerk` (the manual and the state of the server), `config` (propose a setting; the user confirms)
 
 How they behave:
 
-- **Rename by definition.** `code_rename_symbol` renames one definition with its overrides and calls; a second function of the same name stays, and a name already in use in that scope is refused. Calls whose receiver it cannot resolve are listed with file and line, so nothing is skipped silently (`mode="by_name"` renames them too). Strings, comments and other files are not touched, and the answer says so.
+- **One target syntax.** A path, `path:Class.method`, `path:10-40`, a name or `pkg:module` names what a call is about, in every tool. A write that names several definitions is refused with the matches.
+- **Rename by definition.** `code_rename_symbol` renames one definition with its overrides and calls; a second function of the same name stays, and a name already in use in that scope is refused. Calls whose receiver it cannot resolve are listed with file and line, so nothing is skipped silently (`by_name=true` renames them too). Strings, comments and other files are not touched, and the answer says so.
 - **All or nothing.** A change over several files (a rename, `code_apply_changes`, `code_move_file`) is written only if every file passes the gate.
 - **Moves keep imports working.** `code_move_file` fixes the imports in other files, relative ones too, and can move a single function or class with the imports it needs.
 - **Undo.** `code_undo_changes` takes back the last changes of the write tools; a change whose files you edited differently since stays untouched. Only changes made since the server started can be undone.

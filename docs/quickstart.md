@@ -45,7 +45,7 @@ Claude Code:
 claude mcp add-json fachwerk '{"type":"stdio","command":"uvx","args":["fachwerk-mcp","stdio"],"alwaysLoad":true}'
 ```
 
-`alwaysLoad` keeps the tools in the context of Claude Code from the first turn. Without it Claude Code loads the tools of a server only when the model searches for them, and the model then writes with them but reads with its own search tools. In a measured comparison (ssh-mitm, two runs per cell) a question about the callers of a function took six turns and four text searches without it, and two turns with one `code_find_references` call with it; a rename took 4 turns instead of 15.
+`alwaysLoad` keeps the tools in the context of Claude Code from the first turn. Without it Claude Code loads the tools of a server only when the model searches for them, and the model then writes with them but reads with its own search tools. In a measured comparison (ssh-mitm, two runs per cell) a question about the callers of a function took six turns and four text searches without it, and two turns with one `code_read` with `view=refs` call with it; a rename took 4 turns instead of 15.
 
 That is the whole setup. Add `--level write` to turn tests off, or `--level read` for a read-only server
 (in OpenCode as two more items of `command`).
@@ -53,7 +53,7 @@ That is the whole setup. Add `--level write` to turn tests off, or `--level read
 - `uvx` runs the server without installing it; `fachwerk-mcp print-config <client>` writes the absolute path of the installed script instead when `uvx` is not on the PATH. With `pip`: `pip install fachwerk-mcp`,
   then use `fachwerk-mcp stdio` as the command (`fachwerk-mcp print-config claude-code` prints the command).
 - Without `--root`, the folder you are in is the project root.
-- One session can work on several projects: give the server every root (`fachwerk-mcp print-config claude-code --root ~/projects/app --root ~/projects/lib` writes them into the entry) and name the project in each call (`project="lib"`). `server_info` without a name lists the projects. Each project has its own settings and sees its own packages (`setup_status` with the project name).
+- One session can work on several projects: give the server every root (`fachwerk-mcp print-config claude-code --root ~/projects/app --root ~/projects/lib` writes them into the entry) and name the project in each call (`project="lib"`). `fachwerk` with `topic=info` without a name lists the projects. Each project has its own settings and sees its own packages (`fachwerk` with `topic=status` with the project name).
 - ruff, which the write gate runs, and ty, which gives the advice, are installed with the package; nothing has to be set up in the project. A ty or a ty configuration the project has is respected (see [ty setup](ty-setup.md)). Install the dependencies of the project in its virtual environment, so that ty knows its packages.
 - The client starts the server and ends it again. Every client gets its own process.
 
@@ -68,7 +68,7 @@ Connecting a project does not stop the client from editing Python files with its
 { "permissions": { "deny": ["Edit(**/*.py)"] } }
 ```
 
-An `Edit` rule also covers `Write`, `MultiEdit` and `NotebookEdit`, and subagents inherit it. It does not block `Bash`, so `sed` or a script can still change a file. Set the rule only after the server works for the project (`setup_status`): while it refuses its tools, nothing could change a Python file.
+An `Edit` rule also covers `Write`, `MultiEdit` and `NotebookEdit`, and subagents inherit it. It does not block `Bash`, so `sed` or a script can still change a file. Set the rule only after the server works for the project (`fachwerk` with `topic=status`): while it refuses its tools, nothing could change a Python file.
 
 ## Several projects or several clients (HTTP)
 

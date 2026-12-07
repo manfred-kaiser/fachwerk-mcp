@@ -30,17 +30,17 @@ The rule lists are constants of `fachwerk_mcp.code.light`.
 The server works for a project when ty can run there. ty is installed with the server and needs no configuration; what is checked:
 
 1. A ty program is found: the one in the environment of the project interpreter (its scripts folder), else the one installed with the server, else the one on `PATH`. It is started with the environment of the project interpreter, so it knows the packages of the project.
-2. ty finds the environment of the project: the interpreter is found (`server_info` names it) or the ty configuration names `environment.python`.
+2. ty finds the environment of the project: the interpreter is found (`fachwerk` with `topic=info` names it) or the ty configuration names `environment.python`.
 3. The rules for a missing attribute, a missing argument, too many arguments and an import that cannot be resolved are not set to `ignore` (they are on by default). The rules for the attribute of an optional
    value, a name that is not in a module and a keyword argument that does not exist are reported when they are on and may be off.
 4. ty accepts the configuration of the project, if there is one.
 
-When one of them fails, every tool except `server_info`, `fachwerk_info`, `setup_status` and the `config_*` tools answers `fachwerk-mcp is not usable: ty is not set up for this project.`, names
+When one of them fails, every tool except `fachwerk` with `topic=info`, `fachwerk`, `fachwerk` with `topic=status` and the `config_*` tools answers `fachwerk-mcp is not usable: ty is not set up for this project.`, names
 what is missing and how to fix it. Nothing is read or written. The check is cached per project and runs again when `pyproject.toml`, `ty.toml`,
 the interpreter or the ty program change.
 
-`setup_status` lists each point (program, version, configuration, environment, rules) and tells what is still missing. The same instructions are in the manual topic `setup`
-(`fachwerk_info`), so a language model can do the setup together with the user: it looks at the project, asks the user which environment gets ty, whether it becomes a development
+`fachwerk` with `topic=status` lists each point (program, version, configuration, environment, rules) and tells what is still missing. The same instructions are in the manual topic `setup`
+(`fachwerk`), so a language model can do the setup together with the user: it looks at the project, asks the user which environment gets ty, whether it becomes a development
 dependency and which version is pinned, installs only after the answer, and never uses `pip install -e` or a system-wide install.
 
 A configuration that proved itself:
@@ -90,7 +90,7 @@ advice, whatever severity the configuration gives them.
 
 Measured on a 740 line module, one write through the gate: 0.22 s without ty, 0.32 s with ty on the first call (the server starts) and 0.27 s after that.
 
-The `code_lsp_*` tools use the same ty of the project. Without ty they are refused like every other tool.
+The `code_read` views `def` and `type` and `code_check` with `severity` use the same ty of the project. Without ty they are refused like every other tool.
 
 ## Settings of the gate
 
@@ -100,7 +100,7 @@ missing_tool = "block"   # block | warn: what a ruff that cannot run does to a w
 ```
 
 `missing_tool` is the only setting. A model can never propose it. The former settings of the profiles `recommended`, `project` and `custom` (`profile`, `mode`, `steps`, `tools`,
-`chosen`, `chain`, `pylint`) do not exist any more: a value other than `light` for `profile`, and every removed key, is named in `server_info` and `gate show` and ignored.
+`chosen`, `chain`, `pylint`) do not exist any more: a value other than `light` for `profile`, and every removed key, is named in `fachwerk` with `topic=info` and `gate show` and ignored.
 
 ```console
 $ fachwerk-mcp gate show --project ~/projects/app
@@ -112,7 +112,7 @@ prints the profile, the rules, the target version of the syntax check, what is n
 
 The server does not pin ruff exactly (`ruff>=0.17,<0.18`), so an update can bring other rules. The server records the version per project in
 `$XDG_STATE_HOME/fachwerk-mcp/projects/<hash>/tool-versions.json`, outside the project. When it differs, the first answer of a session for the project starts with a warning, and
-`server_info` and `fachwerk-mcp gate versions` show it. The warning does not block anything.
+`fachwerk` with `topic=info` and `fachwerk-mcp gate versions` show it. The warning does not block anything.
 
 ```console
 $ fachwerk-mcp gate versions --project ~/projects/app
@@ -121,7 +121,7 @@ Tool versions recorded 2026-11-20T09:12:40+00:00 (first use of the project): DIF
 $ fachwerk-mcp gate accept-versions --project ~/projects/app
 ```
 
-Only you accept a new version. There is no tool for it, and `config_propose` refuses the key. Each record is written to the audit log.
+Only you accept a new version. There is no tool for it, and `config` refuses the key. Each record is written to the audit log.
 
 ## Where the settings live
 

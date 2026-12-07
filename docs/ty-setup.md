@@ -21,7 +21,7 @@ ty is a required part of the server. It checks the attributes, arguments and imp
 
 **Nothing has to be set up.** ty is installed with the server (like ruff), and it needs no configuration: its defaults report everything the server uses. The server starts ty with the virtual environment of the project interpreter, so ty knows the packages the project installed, wherever the ty program itself lives. What the project brings is respected: a ty in the project environment is preferred over the one of the server (the version the project pins is the one that runs), and a `ty.toml` or `[tool.ty]` table is read as it is.
 
-The server refuses its tools (every tool except `server_info`, `fachwerk_info`, `setup_status` and `config_*`) only when something is really wrong: no ty program can be found, no environment of the project is known, a rule the gate needs is switched off, or ty rejects the configuration. The first refusal of a session holds the full instructions. Every later refusal is a note of about 200 characters, until the state of the project changes. Your agent can fix the cause with you (manual topic `setup`, tool `setup_status`). The full message is built from what the server finds in the project, see [What the agent gets](#what-the-agent-gets).
+The server refuses its tools (every tool except `fachwerk` with the topics `info`, `status`, `setup`, `settings` and `proposals`, and `config`) only when something is really wrong: no ty program can be found, no environment of the project is known, a rule the gate needs is switched off, or ty rejects the configuration. The first refusal of a session holds the full instructions. Every later refusal is a note of about 200 characters, until the state of the project changes. Your agent can fix the cause with you (manual topic `setup`, tool `fachwerk` with `topic=status`). The full message is built from what the server finds in the project, see [What the agent gets](#what-the-agent-gets).
 
 **Django.** Without django-stubs ty cannot see models, managers or fields and would report them as missing attributes. When the project has no ty configuration, Django is installed in its environment and django-stubs is not, the server gives ty a small configuration from its own state folder (`ty-django-<hash>.toml`, `replace-imports-with-any` for `django`). Nothing is written into the project. Install django-stubs to have the models checked, or write your own ty configuration, which then wins.
 
@@ -119,7 +119,7 @@ python = ".venv"             # only when ty does not find the environment itself
 
 </details>
 
-Never write `src.root`: ty 1.1.0 stops with `unknown field root` and `setup_status` shows that message. Package sources outside `src` go into `environment.extra-paths` (`[tool.ty.environment]` in `pyproject.toml`):
+Never write `src.root`: ty 1.1.0 stops with `unknown field root` and `fachwerk` with `topic=status` shows that message. Package sources outside `src` go into `environment.extra-paths` (`[tool.ty.environment]` in `pyproject.toml`):
 
 ```toml
 [environment]
@@ -139,18 +139,18 @@ Step 4 is the fallback. ty then misses the packages installed in the project and
 
 The server looks for the interpreter in this order:
 
-1. `python` in the settings of the project (what `config_propose` writes after you confirm it).
+1. `python` in the settings of the project (what `config` writes after you confirm it).
 2. The environment variable `FACHWERK_MCP_PYTHON`.
 3. The activated virtual environment (`VIRTUAL_ENV`) of the process that started the server, unless it is the venv of the server itself.
 4. `.venv`, `venv`, `env` or `.conda` in the project folder, then in the two folders above it.
 5. The folders where poetry, pipenv, conda and pyenv keep their environments.
 6. The `python3` of `PATH`, which counts as not found.
 
-A venv elsewhere is not found, for example a hatch environment or a venv in another folder. Your agent proposes it with `config_propose` (the interpreter and a reason). The proposal waits until you confirm it, in a question of your client or on the command line with `fachwerk-mcp config approve <id>`. Without a keyboard the command stops and asks for `--yes`.
+A venv elsewhere is not found, for example a hatch environment or a venv in another folder. Your agent proposes it with `config` (the interpreter and a reason). The proposal waits until you confirm it, in a question of your client or on the command line with `fachwerk-mcp config approve <id>`. Without a keyboard the command stops and asks for `--yes`.
 
-After the approval the ty program is searched in that environment too. `setup_status` can still print `WARNING environment: ty uses <path>, the project interpreter is <path>`. The warning compares ty on its own with the interpreter. The server hands the interpreter to ty, and ty finds the packages (tested with a venv outside the project). The warning disappears when you set `environment.python` in the ty configuration. Without `config_propose`, `environment.python` alone is not enough: the ty program must then be on `PATH`.
+After the approval the ty program is searched in that environment too. `fachwerk` with `topic=status` can still print `WARNING environment: ty uses <path>, the project interpreter is <path>`. The warning compares ty on its own with the interpreter. The server hands the interpreter to ty, and ty finds the packages (tested with a venv outside the project). The warning disappears when you set `environment.python` in the ty configuration. Without `config`, `environment.python` alone is not enough: the ty program must then be on `PATH`.
 
-Project roots are different. Only you release them: `--root` on the command line, or `roots` in `~/.config/fachwerk-mcp/config.toml`. `config_propose` cannot add one.
+Project roots are different. Only you release them: `--root` on the command line, or `roots` in `~/.config/fachwerk-mcp/config.toml`. `config` cannot add one.
 
 ### Target version and project layout
 
@@ -162,7 +162,7 @@ One root is one project with one interpreter. Monorepos with several independent
 
 ### Check
 
-`setup_status` reports each point: the program, the ty version, the configuration, the environment and the rules (`rule names: all 7 known`). With a ty that lacks a rule it says `rule names: 6 of 7 known, this ty has no rule for: ...` and prints the warning of ty. When ty is set up, it also runs `ty check` over the project (10 s at most). The result is one of these lines:
+`fachwerk` with `topic=status` reports each point: the program, the ty version, the configuration, the environment and the rules (`rule names: all 7 known`). With a ty that lacks a rule it says `rule names: 6 of 7 known, this ty has no rule for: ...` and prints the warning of ty. When ty is set up, it also runs `ty check` over the project (10 s at most). The result is one of these lines:
 
 - `environment: incomplete (N unresolved imports in M modules, sorted below)`, followed by rows that sort the modules:
   - `unresolved, but modules of the project itself: ...` names modules that lie in a folder ty does not search (scripts in `tests/` or `tools/` import their sibling modules, because the folder of a script is on `sys.path` when it runs). The row proposes the folders for `extra-paths`.
@@ -242,9 +242,9 @@ mypy reads only comments that start with `type:`, so the mypy comment must come 
 
 ### What the agent gets
 
-The first refused call of a session gets one full message (7.8 to 10 kB, measured on five small projects, the Django project is the largest). Every later refused call gets a short note of 200 to 225 characters with the missing points and a pointer to `setup_status` and `fachwerk_info` (topic `setup`). When the state changes (ty installed, configuration written), the next refusal is a full message again. The manual topic `setup` returns the same text without the `Missing:` list, at any time.
+The first refused call of a session gets one full message (7.8 to 10 kB, measured on five small projects, the Django project is the largest). Every later refused call gets a short note of 200 to 225 characters with the missing points and a pointer to `fachwerk` with `topic=status` and `fachwerk` (topic `setup`). When the state changes (ty installed, configuration written), the next refusal is a full message again. The manual topic `setup` returns the same text without the `Missing:` list, at any time.
 
-The full message has these parts, in this order (three short sections follow them: package sources outside `src`, a project without `pyproject.toml`, and the call of `setup_status` at the end):
+The full message has these parts, in this order (three short sections follow them: package sources outside `src`, a project without `pyproject.toml`, and the call of `fachwerk` with `topic=status` at the end):
 
 1. `Missing:` the list of what is missing.
 2. `What the server found in this project`: interpreter, ty, configuration, target Python version, layout, dependency tool, Django.
@@ -260,18 +260,18 @@ The decisions are five, in this order: the environment that holds ty, whether ty
 
 | Problem | Cause | Fix |
 |---|---|---|
-| All tools refuse | ty is not set up, or a required rule is `ignore` | Run `setup_status`, fix what it lists |
+| All tools refuse | ty is not set up, or a required rule is `ignore` | Run `fachwerk` with `topic=status`, fix what it lists |
 | Many `import-not-found` | ty uses the wrong environment, or packages are missing | Check the order under Environment, install the development packages |
 | ty reports nothing on a file | An optional rule is `ignore`, or an `[[overrides]]` entry for test files covers the file | Set the rule to `error`, check `include` of the overrides |
-| Rule not known | `setup_status` says `rule names: 6 of 7 known`, the ty version lacks a rule | Pin a version that has it (`ty explain rule <name>`) |
+| Rule not known | `fachwerk` with `topic=status` says `rule names: 6 of 7 known`, the ty version lacks a rule | Pin a version that has it (`ty explain rule <name>`) |
 | `unknown field root` | `src.root` in the configuration (ty 1.1.0) | Remove it, use `extra-paths` |
-| venv outside the searched places | The server does not find it | `config_propose`, then `fachwerk-mcp config approve <id>` |
+| venv outside the searched places | The server does not find it | `config`, then `fachwerk-mcp config approve <id>` |
 | `[tool.ty]` has no effect | `ty.toml` exists too, ty uses only `ty.toml` | Keep one |
 | Test overrides do not count | An `[[overrides]]` entry covers more than test files | Limit `include` to test files |
 | `ty timeout` | The check of a write got no answer in 5 s | The write went through. The next notes read `ty advice off (see server_info)`. After a second timeout ty is replaced |
 | `ty crashed` | The ty process ended | The server starts it again and repeats the request once |
 | `ty switched off` | Two crashes within 60 s | Ends after 60 s by itself, or run `restart_language_server` |
-| `ty not available` | ty is not installed or did not start | `setup_status`; see `server_info` |
+| `ty not available` | ty is not installed or did not start | `fachwerk` with `topic=status`; see `fachwerk` with `topic=info` |
 | ty hangs | The process does not answer | After two requests without answer the server replaces it. `restart_language_server` does it at once |
 
 A timeout is not a crash. Only when two requests in a row get no answer and a short probe fails too, ty is replaced, and that is not counted as a crash.

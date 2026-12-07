@@ -1,5 +1,7 @@
 # Measurements: turns with and without the tools
 
+The series was run with fachwerk-mcp 0.2.0.dev0. The tool names in it (`code_find_references`, `code_read_symbol` and so on) are those of 0.2; [the tool interface](tool-interface.md) lists what replaced them in 0.3.
+
 This page records one series of measurements exactly: what was run, with which versions, which prompts and checks, every result, and what the numbers do not show. The per-run data is in [measurements-runs.csv](https://github.com/manfred-kaiser/fachwerk-mcp/blob/main/docs/measurements-runs.csv) (147 runs, one row each; the column `series` tells the first series from the one after the fixes).
 
 ## Question

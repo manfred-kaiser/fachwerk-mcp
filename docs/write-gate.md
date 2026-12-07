@@ -20,7 +20,7 @@ Only findings the old text did not have block a write or are listed; findings th
 
 The write tools take only Python files (`.py`, `.pyi`). `code_edit_file`, `code_write_file`, `code_replace_in_files`, `code_apply_patch`, `code_delete_file` and the entries of
 `code_apply_changes` refuse any other file with a message, and one such file in a call over several files refuses the whole call. Reading stays open to the whole project
-(`code_read_file`, `code_grep`), except secret files and `.git`. Configuration, documentation and scripts are changed with the tools of your client.
+(`code_read`, `code_grep`), except secret files and `.git`. Configuration, documentation and scripts are changed with the tools of your client.
 
 A write is not reformatted and not fixed: the text on disk is the text the agent sent. A step that cannot run says so in the answer: ruff that is missing blocks the write
 (`missing_tool = "warn"` turns that into a notice), ty that is missing or slow never holds a write up.
@@ -57,7 +57,7 @@ run next without searching.
 ## Fewer calls to get there
 
 Reading is made cheap as well, so the agent spends its calls on the work and not on searching.
-`code_read_symbol` returns a definition together with base classes, subclasses,
+`code_read` returns a definition together with base classes, subclasses,
 overrides, where it is mentioned, its tests and the project code it calls; `code_grep` shows each
 hit inside its definition. The index updates only the files that changed. Counted for an ideal
 agent (not measured with a model): changing a method takes two calls (read, replace), and adding
