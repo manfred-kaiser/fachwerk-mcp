@@ -40,3 +40,11 @@ The first version of the task could not be verified by the agent: the test start
 Version 2: a `setup` step puts `run-tests.sh` (`PYTHONPATH=. exec .venv/bin/python -m pytest "$@"`) in the working copy, the prompt names it, and it is on the allow list. Identical for both arms, and to be used unchanged for 0.3.0. Checked: without the fix the target test fails (2 failed), with the fix of an earlier run applied it passes (2 passed), both through `run-tests.sh`.
 
 The first attempt at version 2 also failed: `measure` splits a `setup` text like a shell but runs it without one, so `>` and `&&` made no file and the script was missing in 5 runs (`honeypot-v2-excluded`, not used). The setup is now `["sh", "-c", "..."]`. The first counted runs of version 3 had the script, used it and confirmed their fix.
+
+## Comparison run with 0.3.0.dev0 (fixed before the first run, 2026-12-07)
+
+- Server: fachwerk-mcp 0.3.0.dev0 from commit `ae225d2` (19 tools, one argument vocabulary), own venv, `ruff 0.17.6`, `ty 1.2.0`, same project, model, tasks, task version 3 of `honeypot-fallback`, limits and allow list as in the baseline.
+- Arms: `own` (control: unchanged, shows drift of Claude Code, time of day and cache) and `always` (the new server). 5 runs per task and arm, one warm-up run per arm. 4 processes in parallel (one per task, both arms alternating).
+- Main measures: turns and cost per run. Secondary: solved, tool errors, calls by tool (`tools/mix.py`, `tools/errs.py`).
+- Decision rule, applied per task and over all tasks, on the paired difference of the means (`always` 0.3.0.dev0 minus `always` baseline, and the same for the control `own`), with a 95 % bootstrap interval: the new server is not worse if solved is at most 10 points lower and turns are at most 5 % higher; it is better if turns and cost are lower with intervals that exclude zero. If the control `own` moves by more than 5 % between the two series, the difference of the `always` arms is not read on its own, the change of the control is subtracted first (difference of differences). Anything else: the question stays open.
+- Not tested and to be said with the result: one model, one project, deterministic tasks (very small spread), new tool descriptions as well as fewer tools.
