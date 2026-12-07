@@ -85,10 +85,9 @@ No formatter, no automatic fix. On four projects the blocking rules refused none
 
 ## Related research
 
-Published work on coding agents mostly points the same way. Most entries are 2026 preprints, not peer reviewed unless noted. None tests this server. [All 15 with caveats](https://github.com/manfred-kaiser/fachwerk-mcp/blob/main/docs/related-research.md).
+The most relevant of 15 papers on coding agents, tools and cost. They are 2026 preprints, not peer reviewed unless noted, and none tests this server. [All 15 with caveats](https://github.com/manfred-kaiser/fachwerk-mcp/blob/main/docs/related-research.md).
 
 - [TurnCost](https://arxiv.org/abs/2610.15093) (Kumar, Pandey): the turn count explains 84 % of the variance in log cost over 600 trajectories.
-- [Limits of Long-Context Reasoning](https://arxiv.org/abs/2602.16069) (Raju et al.): successful trajectories usually stay under 20k to 30k tokens; a correlation.
 - [CODESTRUCT](https://arxiv.org/abs/2604.05407) (Kim et al., ACL 2026): editing named code entities gives 1.2 to 5.0 % higher Pass@1 and 12 to 38 % fewer tokens.
 - [Code Isn't Memory](https://arxiv.org/abs/2606.22417) (Bhola et al.): a structural index had a lower cost per solved task than agentic grep.
 - [Does a Language Server Save Tokens?](https://arxiv.org/abs/2608.13568) (Xu): "conditional and usually negative"; grep solved every multi-file rename. fachwerk-mcp answers from its own index, which the paper does not test.
