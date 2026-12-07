@@ -36,27 +36,16 @@ uvx fachwerk-mcp init
 
 ## Fewer turns
 
-Claude Code (Sonnet) ran four tasks on a Python project of about 150 files ([ssh-mitm](https://github.com/ssh-mitm/ssh-mitm), commit fcade6a): name the callers of a function, rename a function over three files, change a signature and its callers, and find the cause of a failing integration test. A check after each run (the tests, or the list of callers against the real one) decided whether the task was solved. All 46 runs were solved, 5 to 8 runs per arm. "Own tools" means the client's own search, read and edit tools; "With fachwerk-mcp" means the server loaded from the first turn ([the record](https://github.com/manfred-kaiser/fachwerk-mcp/blob/main/docs/measurements-0.3.md)). Turns per run:
+Sonnet in Claude Code, four tasks on [ssh-mitm](https://github.com/ssh-mitm/ssh-mitm) (about 150 files), 5 to 8 runs per arm, 46 of 46 solved. "Own tools" are the search, read and edit tools of the client.
 
 | Task | Own tools | With fachwerk-mcp | Saving |
 |---|---|---|---|
-| Callers of a function | 6.0 | **3.0** | 50 % |
-| Rename over three files | 15.2 | **5.4** | 65 % |
-| Change a signature | 16.2 | **7.2** | 56 % |
-| Find a cause without the test naming it | 16.8 | **14.0** | 16 % (interval 6 to 25 %) |
+| Callers of a function | 6.0 turns, $0.061 | **3.0 turns, $0.046** | 50 % turns, 26 % cost |
+| Rename over three files | 15.2 turns, $0.084 | **5.4 turns, $0.062** | 65 % turns, 26 % cost |
+| Change a signature | 16.2 turns, $0.111 | **7.2 turns, $0.088** | 56 % turns, 21 % cost |
+| Find a cause in the source | 16.8 turns, $0.177 | **14.0 turns, $0.151** | 16 % turns, 14 % cost |
 
-Cost per run in US dollars (an estimate at API prices; a subscription does not pay it, but the runs use up its quota):
-
-| Task | Own tools | With fachwerk-mcp | Saving |
-|---|---|---|---|
-| Callers of a function | $0.061 | **$0.046** | 26 % |
-| Rename over three files | $0.084 | **$0.062** | 26 % |
-| Change a signature | $0.111 | **$0.088** | 21 % |
-| Find a cause without the test naming it | $0.177 | **$0.151** | 14 % |
-
-The tool descriptions add about 6,600 tokens to the first turn. The tasks are regular, and the server's tool texts are short, so the numbers say what happens on these tasks and not how much of the gain comes from the number of tools. The fourth task was changed several times before the series; [the record](https://github.com/manfred-kaiser/fachwerk-mcp/blob/main/docs/measurements-0.3.md) says how.
-
-An earlier series ran Opus, Sonnet and Haiku on three other tasks of the same project, 2 or 3 runs each. The measurements cover turns and tokens, not code quality. [The first record](https://github.com/manfred-kaiser/fachwerk-mcp/blob/main/docs/measurements.md) has its setup, prompts, checks and data, and `fachwerk-mcp measure` runs your own tasks on your own project with the same method.
+Cost is an estimate at API prices; a subscription does not pay it. The tool descriptions add about 6,600 tokens to the first turn. One model, one project. [The record](https://github.com/manfred-kaiser/fachwerk-mcp/blob/main/docs/measurements-0.3.md) has setup, prompts, checks and data; an [earlier series](https://github.com/manfred-kaiser/fachwerk-mcp/blob/main/docs/measurements.md) used Opus, Sonnet and Haiku. `fachwerk-mcp measure` runs your own tasks on your own project.
 
 ## Tools
 
