@@ -42,7 +42,7 @@ The decision rule of the plan: the new server is not worse if solved is at most 
 ### Reading
 
 - Against 0.2, `callers` is unchanged, `rename` is 0.6 turns lower and `signature` 2.8 turns lower. The interval of 0.3 on `signature` (6.4 to 8.2) does not contain the mean of 0.2 (10.0). The old series had 3 runs per cell, the new one 5.
-- The cost falls less than the turns because the server adds about 9,000 tokens to every request.
+- The cost falls less than the turns because the server adds about 6,600 tokens to every request (about 9,200 with 0.2).
 - In the 23 runs of the arm `always`, an agent makes on average 1.8 `code_read`, 1.4 `code_grep`, 1.8 `Bash` and 1.0 own `Read` calls, and 0.9 calls of the write tools.
 - Calls of the server that the server refused: 0 in all 23 runs. The `own` arm has 1 to 2 refused Bash calls per run on the symbol tasks (the permission list of the test), as in the baseline.
 - On `signature`, the agent of 0.2 read a definition and then the file; 0.3 does that in one `code_read`. This is read from the calls, it is not an experiment.
