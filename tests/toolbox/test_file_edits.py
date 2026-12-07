@@ -433,7 +433,7 @@ def test_line_tools_refuse_secret_files(box: EditBox) -> None:
 def test_after_a_line_write_the_file_must_be_read_again(box: EditBox) -> None:
     box.files.mark_seen("stub.pyi")
     answer = box.delete_lines("stub.pyi", 1, 1)
-    assert "read_file before the next line change" in answer
+    assert "code_read before the next line change" in answer
     assert text(box, "stub.pyi") == "b\nc\n"
     assert "has not been read yet" in refused(
         box, lambda: box.delete_lines("stub.pyi", 1, 1)

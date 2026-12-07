@@ -625,7 +625,7 @@ class LspClient:  # pylint: disable=too-many-public-methods
                     )
                     self.degraded_brief = (
                         f"{self.name} crashed {len(self._crashes)} times within {self.limits.crash_window:g} s and is switched off for "
-                        f"{self.limits.cooldown:g} s (see server_info)"
+                        f"{self.limits.cooldown:g} s (see `fachwerk` with the topic `info`)"
                     )
         finally:
             with self._settled:

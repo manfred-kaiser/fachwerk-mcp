@@ -142,7 +142,7 @@ def test_without_the_programs_nothing_is_set_up(tmp_path: Path) -> None:
     program(folder, "python")
     assert not config.load(python=str(folder / "python"), path="")
     assert "ty" in config.setup_hint()
-    assert "setup_status" in config.setup_hint()
+    assert "the topic `status`" in config.setup_hint()
 
 
 def test_the_installed_programs_are_found() -> None:

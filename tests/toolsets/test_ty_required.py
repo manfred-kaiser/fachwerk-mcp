@@ -42,10 +42,15 @@ REFUSED_CALLS = [
         {"path": "shop/pricing.py", "symbol": "net", "new_source": NEW_NET},
     ),
     ("code_write_file", {"path": "shop/new.py", "content": "X = 1\n"}),
-    ("fachwerk_info", {"topic": "start"}),
+    ("fachwerk", {"topic": "start"}),
 ]
 #: what keeps working: the tools that say what is missing, the manual, the settings
-OPEN_CALLS = ["server_info", "setup_status", "config_get", "config_status"]
+OPEN_CALLS = [
+    ("fachwerk", {"topic": "info"}),
+    ("fachwerk", {"topic": "status"}),
+    ("fachwerk", {"topic": "settings"}),
+    ("fachwerk", {"topic": "proposals"}),
+]
 
 
 @pytest.fixture
@@ -79,7 +84,7 @@ async def test_every_tool_but_the_information_tools_refuses_without_the_configur
     assert "How to fix it" in text
     assert "- rules: remove the `ignore`" in text
     assert len(text) < 1500
-    assert text.endswith("`fachwerk_info` with the topic `setup`.")
+    assert text.endswith("`fachwerk` with the topic `setup`.")
     assert files_of(bare) == before
 
 
@@ -88,23 +93,23 @@ async def test_the_information_tools_work_and_say_what_is_missing(
     bare: Path, dirs: Dirs
 ) -> None:
     async with Client(make_server(dirs, bare)) as client:
-        failed, info = await call(client, "server_info")
+        failed, info = await call(client, "fachwerk", topic="info")
         assert not failed
         assert "ty: NOT SET UP" in info
-        failed, status = await call(client, "setup_status")
+        failed, status = await call(client, "fachwerk", topic="status")
         assert not failed
         assert status.startswith("ty is NOT set up")
         assert "ty configuration: ty.toml" in status
         assert "ty program: found, ty " in status
         assert "Requirements" not in status
-        failed, manual = await call(client, "fachwerk_info", topic="setup")
+        failed, manual = await call(client, "fachwerk", topic="setup")
         assert not failed
         assert "Requirements" in manual
-        assert "setup" in (await call(client, "fachwerk_info"))[1]
-        failed, config = await call(client, "config_get")
+        assert "setup" in (await call(client, "fachwerk"))[1]
+        failed, config = await call(client, "fachwerk", topic="settings")
         assert not failed
         assert "Settings of project" in config
-        failed, _ = await call(client, "config_status")
+        failed, _ = await call(client, "fachwerk", topic="proposals")
         assert not failed
 
 
@@ -119,12 +124,12 @@ async def test_after_the_setup_the_tools_work_and_setup_status_is_green(
         )
         failed, text = await call(client, "code_read")
         assert not failed, text
-        failed, status = await call(client, "setup_status")
+        failed, status = await call(client, "fachwerk", topic="status")
         assert not failed
         assert status.startswith("ty is set up")
         assert "environment: found" in status
         assert "rules active: yes" in status
-        _, info = await call(client, "server_info")
+        _, info = await call(client, "fachwerk", topic="info")
         assert "ty: set up (ty " in info
         assert ", project;" in info
 
@@ -178,11 +183,11 @@ async def test_a_project_without_any_ty_configuration_works_at_once(
             new_source=NEW_NET,
         )
         assert not failed, text
-        failed, status = await call(client, "setup_status")
+        failed, status = await call(client, "fachwerk", topic="status")
         assert not failed
         assert status.startswith("ty is set up")
         assert "ty configuration: none" in status
-        _, info = await call(client, "server_info")
+        _, info = await call(client, "fachwerk", topic="info")
     assert "configuration none, ty defaults" in info
 
 
@@ -247,8 +252,8 @@ async def test_the_first_refused_call_is_full_the_next_ones_are_short(
     assert "How to fix it" not in second
     assert BLOCKED.split(":", maxsplit=1)[0] in second
     assert "missing: required rules" in second
-    assert "`setup_status`" in second
-    assert "`fachwerk_info`" in second
+    assert "the topic `status`" in second
+    assert "`fachwerk`" in second
     assert len(second.split(": ", 1)[1]) < 300
     assert third.split(": ", 1)[1] == second.split(": ", 1)[1]
 

@@ -34,7 +34,7 @@ async def test_the_first_answer_of_a_session_carries_the_warning_and_no_other(
     async with Client(make_server(dirs, shop)) as client:
         _, first = await call(client, "code_read")
         _, second = await call(client, "code_read")
-        _, info = await call(client, "server_info")
+        _, info = await call(client, "fachwerk", topic="info")
     assert first.startswith("WARNING: the checking tool of the write gate differs")
     assert "- ruff: 0.0.1 -> " in first
     assert "recorded 2026-11-01T10:00:00+00:00, test" in first
@@ -50,7 +50,7 @@ async def test_server_info_first_counts_as_the_warning_of_the_session(
 ) -> None:
     record_old_ruff(dirs, shop)
     async with Client(make_server(dirs, shop)) as client:
-        _, info = await call(client, "server_info")
+        _, info = await call(client, "fachwerk", topic="info")
         _, later = await call(client, "code_read")
     assert "DIFFERENT now" in info
     assert "What this means" in info
@@ -63,7 +63,7 @@ async def test_a_first_session_records_the_versions_and_warns_about_nothing(
 ) -> None:
     async with Client(make_server(dirs, shop)) as client:
         _, first = await call(client, "code_read")
-        _, info = await call(client, "server_info")
+        _, info = await call(client, "fachwerk", topic="info")
         offered = await names(client)
     assert "WARNING" not in first
     found = tool_versions.read(dirs, shop)

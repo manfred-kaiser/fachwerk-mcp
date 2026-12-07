@@ -63,7 +63,7 @@ if TYPE_CHECKING:
 #: what a definition is in the syntax tree (a node of one of these has a body)
 DEFINITIONS = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
 NOT_FOUND = (
-    "{symbol} not found in {rel}. outline {rel} shows the names. "
+    "{symbol} not found in {rel}. code_read {rel} shows the names. "
     + NOTHING_WRITTEN_TEXT
 )
 WHERE_VALUES = {"before", "after", "start", "end"}

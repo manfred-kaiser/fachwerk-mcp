@@ -409,7 +409,7 @@ def test_a_ty_that_died_repeatedly_is_switched_off(
         reaper.join()
         assert first.notice.startswith("ty switched off: "), first.notice
         again = advice.check("m.py", "", "y = 4\n")
-        assert again.notice == "ty advice off (see server_info)"
+        assert again.notice == "ty advice off (see `fachwerk` with the topic `info`)"
     finally:
         done.set()
         made.close()
@@ -425,7 +425,7 @@ def test_the_notice_is_short_whole_once_and_then_one_line(root: Path) -> None:
         assert len(first) <= 250
         assert "/" not in first
         assert "boom" not in first
-        assert second == "ty advice off (see server_info)"
+        assert second == "ty advice off (see `fachwerk` with the topic `info`)"
         assert fake_advice(root, crashing).check("m.py", "", OLD).notice == second
         crashing.client(root).restart()
         assert not advice.check("a.py", "", "y = 2\n").notice

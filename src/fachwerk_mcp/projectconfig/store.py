@@ -7,7 +7,7 @@ of the proposals (`projectconfig.keys`) with their layers:
 
 1. `user`: the settings file of the project, then the table of the project in the global configuration file;
 2. `pyproject`: the table `[tool.fachwerk-mcp]` of the project, only read. It can set what cannot start a program or make the checks weaker (`KeySpec.from_pyproject`); for
-   every other key it is a *request*, shown by `config_get` and never applied;
+   every other key it is a *request*, shown by `fachwerk` with the topic `settings` and never applied;
 3. `detected` and `default`: the server's own findings and values.
 """
 

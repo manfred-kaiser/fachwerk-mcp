@@ -28,7 +28,7 @@ args = data.get("tool_input") or {}
 path = str(args.get("file_path", ""))
 if data.get("tool_name") == "Read" and path.endswith(".py") and not args.get("offset") and not args.get("limit"):
     sys.stderr.write(
-        "Do not read whole Python files: first {prefix}code_outline (outline), then {prefix}code_read_symbol (one definition). "
+        "Do not read whole Python files: {prefix}code_read with the file gives its outline, with a name or path:Class.method one definition. "
         "Read a whole file only with offset and limit.\\n",
     )
     sys.exit(2)
@@ -36,8 +36,8 @@ if data.get("tool_name") == "Read" and path.endswith(".py") and not args.get("of
 
 HINT_TEXT = """\
 Code tools ({server}): order is overview, symbols, change, check.
-- Start with code_project_overview, then use code_find_symbol and code_outline instead of reading whole files.
-- Read one definition with code_read_symbol and change it with code_replace_symbol or code_replace_in_symbol; write whole files only for new files.
+- Start with code_read (no target: the project overview), then use code_find and code_read instead of reading whole files.
+- Read one definition with code_read and change it with code_replace_symbol or code_replace_in_symbol; write whole files only for new files.
 - After every change read the check of the tool (format, lint, types); run the matching tests yourself with the tools of your client (the server runs no tests).
 """
 

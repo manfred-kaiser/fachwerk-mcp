@@ -47,7 +47,7 @@ SNIPPET_CHARS = 110
 REFERENCE_TITLES = {
     SURE: "assigned",
     LIKELY: "likely, the name belongs to this definition only in the project, the receiver is not proven",
-    MAYBE: "possible, receiver unknown; lsp_references checks more precisely",
+    MAYBE: "possible, receiver unknown; code_read with view=refs and precise checks more precisely",
 }
 REFERENCE_TAGS = {OVERRIDE: "  [override]"}
 
@@ -265,7 +265,7 @@ class ReferenceTools(ToolboxSurface):
             t for t in self._reference_targets(name) if t.kind in ("class", "method")
         ]
         if not targets:
-            return f"No class and no method named {name}. find_symbol searches by parts of a name."
+            return f"No class and no method named {name}. code_find searches by parts of a name."
         if len(targets) > 1:
             listing = "; ".join(
                 f"{t.rel}:{t.first} {t.qual}" for t in targets[:AMBIGUOUS_SHOWN]

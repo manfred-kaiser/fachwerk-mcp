@@ -280,7 +280,7 @@ def compute(root: Path, dirs: Dirs) -> Report:
 def assumptions(report: Report, names: Sequence[str]) -> list[str]:
     """Return one sentence per open question of the given keys: what the server assumed instead of an answer."""
     return [
-        f"Assumed {q.key}: {q.assumed}; open question, candidates: {', '.join(q.candidates)} (config_get lists them, the user decides through config_propose)."
+        f"Assumed {q.key}: {q.assumed}; open question, candidates: {', '.join(q.candidates)} (`fachwerk` with the topic `settings` lists them, the user decides through `config`)."
         for q in report.questions
         if q.key in names and q.assumed != ASSUMED_NOT_APPLIED
     ]
@@ -305,7 +305,7 @@ def render(name: str, report: Report) -> str:
         lines.append("Open questions: none.")
         return "\n".join(lines)
     lines.append(
-        "Open questions (the server did not decide; ask the user, then config_propose):",
+        "Open questions (the server did not decide; ask the user, then `config`):",
     )
     for number, question in enumerate(report.questions, 1):
         lines.append(f"  {number}. {question.key}: assumed {question.assumed}")

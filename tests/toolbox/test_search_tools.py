@@ -237,7 +237,7 @@ def test_read_file_cuts_changelogs_and_gives_the_outline_of_big_python_files(
     structure = blog.read_file("big.py")
     assert "big.py has 299 lines, so only the structure." in structure
     assert "Module head:" in structure
-    assert "[read_symbol reads one definition" in structure
+    assert "[code_read reads one definition" in structure
     assert "5: " in blog.read_file("big.py", 1, 10)
     assert blog.reads["big.py"]
 

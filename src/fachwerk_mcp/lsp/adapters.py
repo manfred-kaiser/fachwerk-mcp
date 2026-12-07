@@ -1,5 +1,5 @@
 # Copyright 2026 Manfred Kaiser. Released under the MIT license.
-"""Diagnostics of a language server as findings (`Finding`), for the tool `code_lsp_diagnostics`."""
+"""Diagnostics of a language server as findings (`Finding`), for `code_check` with a severity."""
 
 from __future__ import annotations
 

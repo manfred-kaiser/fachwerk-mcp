@@ -64,21 +64,20 @@ def settings_file(dirs: Dirs, root: Path) -> dict[str, Any]:
 
 
 @pytest.mark.anyio
-async def test_the_three_tools_are_listed_with_their_levels_and_there_is_no_tool_that_approves(
+async def test_the_proposal_is_a_tool_of_the_write_level_and_nothing_approves_it(
     dirs: Dirs,
     shop: Path,
 ) -> None:
     async with Client(make_server(dirs, shop)) as client:
         listed = {tool.name: tool for tool in (await client.list_tools()).tools}
-    assert {"config_get", "config_propose", "config_status"} <= set(listed)
+    assert {"fachwerk", "config"} <= set(listed)
     assert not [name for name in listed if "approve" in name or "confirm" in name]
-    assert listed["config_get"].annotations is not None
-    assert listed["config_get"].annotations.read_only_hint
+    assert listed["fachwerk"].annotations is not None
+    assert listed["fachwerk"].annotations.read_only_hint
     assert not (
-        listed["config_propose"].annotations
-        and listed["config_propose"].annotations.read_only_hint
+        listed["config"].annotations and listed["config"].annotations.read_only_hint
     )
-    assert set(listed["config_propose"].input_schema["properties"]) == {
+    assert set(listed["config"].input_schema["properties"]) == {
         "changes",
         "reason",
         "project",
@@ -91,14 +90,14 @@ async def test_a_read_caller_can_read_the_settings_but_not_propose(
     shop: Path,
 ) -> None:
     async with Client(make_server(dirs, shop, level="read")) as client:
-        failed, text = await call(client, "config_get")
+        failed, text = await call(client, "fachwerk", topic="settings")
         proposed, message = await call(
             client,
-            "config_propose",
+            "config",
             changes={"ignore": ["gen/"]},
             reason="x",
         )
-        status_failed, _ = await call(client, "config_status")
+        status_failed, _ = await call(client, "fachwerk", topic="proposals")
     assert not failed
     assert text.startswith("Settings of project shop")
     assert proposed
@@ -115,7 +114,7 @@ async def test_config_get_lists_settings_sources_questions_and_what_is_missing(
         (shop / name / "bin").mkdir(parents=True)
         (shop / name / "bin" / "python").symlink_to(sys.executable)
     async with Client(make_server(dirs, shop)) as client:
-        failed, text = await call(client, "config_get")
+        failed, text = await call(client, "fachwerk", topic="settings")
     assert not failed
     assert "language_server: on (default)" in text
     assert "test_runner: pytest (detected)" in text
@@ -144,12 +143,12 @@ async def test_an_accepted_proposal_is_applied_at_once(
     ) as client:
         failed, text = await call(
             client,
-            "config_propose",
+            "config",
             changes={"ignore": ["gen/"]},
             reason="we want it tight",
         )
-        _, got = await call(client, "config_get")
-        _, status = await call(client, "config_status")
+        _, got = await call(client, "fachwerk", topic="settings")
+        _, status = await call(client, "fachwerk", topic="proposals")
     assert not failed
     assert "the user confirmed and it is applied: ignore" in text
     assert len(user.asked) == 1
@@ -175,19 +174,19 @@ async def test_a_declined_proposal_is_not_applied_and_not_asked_again(
     ) as client:
         _, first = await call(
             client,
-            "config_propose",
+            "config",
             changes={"ignore": ["build/"]},
             reason="r",
         )
         _, again = await call(
             client,
-            "config_propose",
+            "config",
             changes={"ignore": ["build/"]},
             reason="r",
         )
         _, other = await call(
             client,
-            "config_propose",
+            "config",
             changes={"ignore": ["gen/"]},
             reason="r",
         )
@@ -208,7 +207,7 @@ async def test_the_user_can_accept_the_form_and_still_not_apply(
     async with Client(make_server(dirs, shop), elicitation_callback=user) as client:
         _, text = await call(
             client,
-            "config_propose",
+            "config",
             changes={"ignore": ["build/"]},
             reason="r",
         )
@@ -225,11 +224,11 @@ async def test_a_question_without_an_answer_leaves_the_proposal_pending(
     async with Client(make_server(dirs, shop), elicitation_callback=user) as client:
         _, text = await call(
             client,
-            "config_propose",
+            "config",
             changes={"ignore": ["build/"]},
             reason="r",
         )
-        _, status = await call(client, "config_status")
+        _, status = await call(client, "fachwerk", topic="proposals")
     assert "The user did not answer" in text
     assert "NOT applied" in text
     assert " pending " in status
@@ -244,7 +243,7 @@ async def test_a_client_that_cannot_ask_gets_a_pending_proposal_the_user_approve
     async with Client(make_server(dirs, shop)) as client:
         failed, text = await call(
             client,
-            "config_propose",
+            "config",
             changes={"protected": ["*.secret"]},
             reason="keys",
         )
@@ -260,7 +259,7 @@ async def test_a_client_that_cannot_ask_gets_a_pending_proposal_the_user_approve
         assert not settings_file(dirs, shop)
         # the user, in another process, decides
         service.ConfigService(dirs).approve(ident, "alice", service.CLI)
-        _, status = await call(client, "config_status")
+        _, status = await call(client, "fachwerk", topic="proposals")
         _, after = await call(client, "code_read", view="source", target="token.secret")
     assert "s3cret" in before
     assert (
@@ -277,7 +276,7 @@ async def test_the_model_cannot_approve_by_calling_a_tool_with_a_proposal_id(
     async with Client(make_server(dirs, shop)) as client:
         _, text = await call(
             client,
-            "config_propose",
+            "config",
             changes={"ignore": ["build/"]},
             reason="r",
         )
@@ -313,8 +312,8 @@ async def test_proposals_that_widen_or_weaken_or_are_wrong_are_refused_without_a
 ) -> None:
     user = User("accept")
     async with Client(make_server(dirs, shop), elicitation_callback=user) as client:
-        failed, text = await call(client, "config_propose", changes=changes, reason="r")
-        _, status = await call(client, "config_status")
+        failed, text = await call(client, "config", changes=changes, reason="r")
+        _, status = await call(client, "fachwerk", topic="proposals")
     assert failed
     assert "Not recorded" in text
     assert not user.asked
@@ -328,7 +327,7 @@ async def test_a_proposal_may_arrive_as_json_text(dirs: Dirs, shop: Path) -> Non
     async with Client(make_server(dirs, shop), elicitation_callback=user) as client:
         failed, text = await call(
             client,
-            "config_propose",
+            "config",
             changes=json.dumps({"ignore": ["gen/"]}),
             reason="r",
         )
@@ -345,7 +344,7 @@ async def test_the_audit_log_says_who_proposed_who_confirmed_and_what_changed(
     async with Client(make_server(dirs, shop), elicitation_callback=user) as client:
         await call(
             client,
-            "config_propose",
+            "config",
             changes={"ignore": ["gen/"]},
             reason="generated",
         )
@@ -382,11 +381,11 @@ async def test_ignored_folders_leave_the_index_and_the_language_server_switch_re
     user = User("accept")
     async with Client(make_server(dirs, shop), elicitation_callback=user) as client:
         _, before = await call(client, "code_find", name="generated_thing")
-        await call(client, "config_propose", changes={"ignore": ["gen/"]}, reason="r")
+        await call(client, "config", changes={"ignore": ["gen/"]}, reason="r")
         _, after = await call(client, "code_find", name="generated_thing")
         await call(
             client,
-            "config_propose",
+            "config",
             changes={"language_server": False},
             reason="r",
         )
@@ -430,7 +429,7 @@ async def test_no_question_is_put_to_the_user_about_the_gate(
     user = User("accept", {"choice": "custom"})
     async with Client(make_server(dirs, shop), elicitation_callback=user) as client:
         _, overview = await call(client, "code_read")
-        _, info = await call(client, "server_info")
+        _, info = await call(client, "fachwerk", topic="info")
     assert not user.asked
     assert "The user chose" not in overview
     assert "Gate profile: light (the only profile)" in info
@@ -446,8 +445,8 @@ async def test_a_former_profile_in_the_configuration_is_named_by_server_info(
     dirs.config.mkdir(parents=True, exist_ok=True)
     dirs.config_file.write_text('[code_gate]\nprofile = "recommended"\nmode = "off"\n')
     async with Client(make_server(dirs, shop)) as client:
-        _, info = await call(client, "server_info")
-        _, missing = await call(client, "config_get")
+        _, info = await call(client, "fachwerk", topic="info")
+        _, missing = await call(client, "fachwerk", topic="settings")
     assert "Gate profile: light (the only profile)" in info
     assert "code_gate.profile = 'recommended': not available" in info
     assert "code_gate.mode: this setting does not exist any more" in info

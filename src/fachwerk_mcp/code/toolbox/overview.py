@@ -281,7 +281,7 @@ class OverviewTools(ToolboxSurface):
                 else f"No Python files under {path}."
             )
         if not rel.endswith((".py", ".pyi")):
-            return f"{rel}: outline only outlines Python files (.py, .pyi); read other files with read_file or grep."
+            return f"{rel}: an outline only covers Python files (.py, .pyi); read other files with code_read or code_grep."
         return self.file_outline(rel, scope=scope, depth=depth, limit=limit)
 
     def file_outline(
@@ -378,7 +378,7 @@ class OverviewTools(ToolboxSurface):
                 rows.extend("    " + line for line in body[:BODY_LINES])
                 if len(body) > BODY_LINES:
                     rows.append(
-                        f"    [... {len(body) - BODY_LINES} more lines, read_symbol {rel}:{sym['q']}]",
+                        f"    [... {len(body) - BODY_LINES} more lines, code_read {rel}:{sym['q']}]",
                     )
         more = (
             f"\n[{len(hits) - shown} more, give a longer name, kind or max_matches]"
@@ -388,7 +388,7 @@ class OverviewTools(ToolboxSurface):
         return (
             clip("\n".join(rows) + more)
             if rows
-            else f"No definition matches {name}. Try grep."
+            else f"No definition matches {name}. Try code_grep."
         )
 
     def read_symbol(self, symbol: str, context: int = 0) -> str:
@@ -444,7 +444,7 @@ class OverviewTools(ToolboxSurface):
                 else "\n"
             )
             tail = f"\n# [... lines {high + 1}-{end} omitted ...]" if high < end else ""
-            note = f"# The definition has {end - start + 1} lines; shown: the beginning and lines {low}-{high} around line {focus}. For other parts use read_file with offset and limit.\n"
+            note = f"# The definition has {end - start + 1} lines; shown: the beginning and lines {low}-{high} around line {focus}. For other parts use code_read with a range, `path:first-last`.\n"
             text = (
                 header
                 + note
@@ -454,7 +454,7 @@ class OverviewTools(ToolboxSurface):
         else:
             shown = lines[start - 1 : min(end, start + cap - 1)]
             more = (
-                f"\n[cut at {cap} lines, the definition ends at line {sym['e']}; read the rest with read_file offset and limit]"
+                f"\n[cut at {cap} lines, the definition ends at line {sym['e']}; read the rest with code_read and `path:first-last`]"
                 if end - start + 1 > cap
                 else ""
             )

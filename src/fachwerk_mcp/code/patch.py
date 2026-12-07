@@ -273,8 +273,8 @@ def mismatch_hint(content: list[str], block: list[str], expected: int) -> str:
     close = difflib.get_close_matches(first.strip(), stripped, n=2, cutoff=0.6)
     if close:
         where = stripped.index(close[0]) + 1
-        return f" Line {where} is similar: {close[0][:90]!r}; the diff expects {first.strip()[:90]!r}. Build the diff again from the current text of the file (read_file)."
-    return f" The line {first.strip()[:90]!r} does not occur in the file. Build the diff again from the current text of the file (read_file)."
+        return f" Line {where} is similar: {close[0][:90]!r}; the diff expects {first.strip()[:90]!r}. Build the diff again from the current text of the file (code_read)."
+    return f" The line {first.strip()[:90]!r} does not occur in the file. Build the diff again from the current text of the file (code_read)."
 
 
 def apply_hunks(text: str, hunks: list[Hunk]) -> str:

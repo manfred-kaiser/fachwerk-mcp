@@ -80,7 +80,7 @@ class Rights:
     quiet: bool
     #: tools that are not offered (names without the prefix `code_`)
     excluded: frozenset[str]
-    #: why a request was narrowed (shown by `server_info`)
+    #: why a request was narrowed (shown by `fachwerk` with the topic `info`)
     notes: tuple[str, ...] = ()
 
 

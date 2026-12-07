@@ -1,5 +1,5 @@
 # Copyright 2026 Manfred Kaiser. Released under the MIT license.
-"""The manual on demand (`fachwerk_info`): short topics, so that the tool descriptions do not have to carry them.
+"""The manual on demand (`fachwerk`): short topics, so that the tool descriptions do not have to carry them.
 
 The texts that explain the whole server (order of work, what the checks mean, limits) live here and are fetched by the model when it needs them, not sent with
 every request.
@@ -36,7 +36,7 @@ TOPICS: Final[dict[str, tuple[str, str]]] = {
             "a docstring like their neighbours; imports stay at the top and follow the project's way; change existing Python files through symbols, do not rewrite them "
             "whole; move files only with code_move_file (it adjusts the imports); run the tests of the module after a change, with the tools of your client. "
             "The write tools take only Python files (.py, .pyi); other files (pyproject.toml, documentation, scripts) are changed with the tools of the client, "
-            "read_file and code_grep read them."
+            "code_read and code_grep read them."
         ),
     ),
     "checks": (
@@ -46,7 +46,7 @@ TOPICS: Final[dict[str, tuple[str, str]]] = {
             "a fixed set of ruff rules and security rules. A new syntax error, a new serious ruff finding or a new insecure pattern prevents the write, and the text says why; "
             "advice never blocks. Nothing is formatted or fixed for you: the text is written as you sent it. code_check checks "
             "one file without changing it and names the interpreter that ran; code_check_changed checks every changed file. A report always names the checks that "
-            "ran and those that could not. Unresolved imports: look at the interpreter (server_info) and set it in the user configuration "
+            "ran and those that could not. Unresolved imports: look at the interpreter (`fachwerk` with the topic `info`) and set it in the user configuration "
             '(`[projects."<folder>"] python`).'
         ),
     ),
@@ -59,7 +59,7 @@ TOPICS: Final[dict[str, tuple[str, str]]] = {
         (
             "The level of the token (read, write) is the upper limit; a profile only restricts: read (read only), plan (read only, may propose settings), edit (change code), "
             "auto (change code, the tools do not report themselves as destructive). The profile comes from the user configuration of the project "
-            '(`[projects."<folder>"] profile`, `read_only`, `exclude_tools`). server_info names the effective profile.'
+            '(`[projects."<folder>"] profile`, `read_only`, `exclude_tools`). `fachwerk` with the topic `info` names the effective profile.'
         ),
     ),
     "projects": (
@@ -112,4 +112,4 @@ def answer(
     if key in TOPICS:
         return TOPICS[key][1]
     prefix = f"Unknown topic {topic!r}. " if topic.strip() else ""
-    return f"{prefix}Topics of fachwerk_info:\n{topic_list()}"
+    return f"{prefix}Topics of `fachwerk`:\n{topic_list()}"

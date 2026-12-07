@@ -36,8 +36,7 @@ def test_the_hook_stops_a_whole_python_file(tmp_path: Path) -> None:
         tmp_path, {"tool_name": "Read", "tool_input": {"file_path": "/p/a.py"}}
     )
     assert stopped.returncode == 2
-    assert "mcp__fachwerk__code_outline" in stopped.stderr
-    assert "mcp__fachwerk__code_read_symbol" in stopped.stderr
+    assert "mcp__fachwerk__code_read" in stopped.stderr
 
 
 @pytest.mark.parametrize(
@@ -69,7 +68,7 @@ def test_the_template_has_three_parts_and_valid_settings() -> None:
 
 def test_the_tool_names_follow_the_server_name() -> None:
     assert hook_template.tool_prefix("work") == "mcp__work__"
-    assert "mcp__work__code_outline" in hook_template.hook_script("work")
+    assert "mcp__work__code_read" in hook_template.hook_script("work")
     assert "{prefix}" not in hook_template.hook_script("work")
     assert "{server}" not in hook_template.render("work")
 

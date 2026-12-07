@@ -132,7 +132,7 @@ def missing_text_hint(text: str, wanted: str) -> str:
     """Return what to tell the model when the text it wants to replace is not in `text`: a text that differs only in those is named as such; else the most similar lines."""
     squash = re.compile(r"\s+")
     if wanted.strip() and squash.sub("", wanted) in squash.sub("", text):
-        return " The text is in the file, but with different spaces, indentation or line breaks (compare them exactly): read the current version with read_symbol and give it exactly like that."
+        return " The text is in the file, but with different spaces, indentation or line breaks (compare them exactly): read the current version with code_read and give it exactly like that."
     return similar_lines(text, wanted)
 
 

@@ -372,7 +372,7 @@ class FileEdits(ToolboxSurface):  # pylint: disable=too-many-public-methods
             )
             raise ToolError(msg)
         if before and rel not in self.files.seen:
-            msg = f"{rel} exists already and you have not read it. Read it with read_file first (or change it in a targeted way with edit_file); nothing was written."
+            msg = f"{rel} exists already and you have not read it. Read it with code_read first (or change it in a targeted way with code_edit_file); nothing was written."
             raise ToolError(msg)
         if before and self.files.stale(rel):
             msg = f"{rel} has changed since you read it (perhaps by the user in an editor). Read it again; nothing was written."
@@ -616,11 +616,11 @@ class FileEdits(ToolboxSurface):  # pylint: disable=too-many-public-methods
 
     # -- the tools by line number
     def _require_read(self, rel: str, tool: str) -> str:
-        """Return the text of a Python file a line tool works on: it must have been read (`read_file`) and not changed since."""
+        """Return the text of a Python file a line tool works on: it must have been read (`code_read`) and not changed since."""
         self._refuse_secret(rel, "changed")
         self._require_python(rel, tool)
         if rel not in self.files.seen:
-            msg = f"{rel} has not been read yet: line numbers are only right for the state that was read. Read it with read_file first. Nothing was written."
+            msg = f"{rel} has not been read yet: line numbers are only right for the state that was read. Read it with code_read first. Nothing was written."
             raise ToolError(msg)
         if self.files.stale(rel):
             msg = f"{rel} has changed since you read it (perhaps by the user in an editor). Read it again so that the line numbers are right. Nothing was written."
@@ -638,7 +638,7 @@ class FileEdits(ToolboxSurface):  # pylint: disable=too-many-public-methods
         """Plan replacing the lines `first`..`last` (1-based, `last` = `first - 1` inserts before `first`) by `new_text`; a Python file is anchored to the definition around the lines."""
         lines = source_lines(before)
         if first < 1 or last < first - 1 or last > len(lines) or first > len(lines) + 1:
-            return f"Lines {first} to {last} do not exist ({rel} has {len(lines)} lines). Nothing was written. Check the lines with read_file and give them again."
+            return f"Lines {first} to {last} do not exist ({rel} has {len(lines)} lines). Nothing was written. Check the lines with code_read and give them again."
         new = new_text.removesuffix("\n").split("\n") if new_text else []
         after = "\n".join([*lines[: first - 1], *new, *lines[last:]])
         after += "\n" if after and (before.endswith("\n") or not lines) else ""
@@ -656,7 +656,7 @@ class FileEdits(ToolboxSurface):  # pylint: disable=too-many-public-methods
         if isinstance(plan, Plan):
             self.files.seen.pop(rel, None)
             text += (
-                " The line numbers have moved: read_file before the next line change."
+                " The line numbers have moved: code_read before the next line change."
             )
         return text
 
@@ -667,7 +667,7 @@ class FileEdits(ToolboxSurface):  # pylint: disable=too-many-public-methods
         end_line: int,
         new_text: str,
     ) -> str:
-        """Replace the lines start_line to end_line (1-based, inclusive) of a Python file that was read with read_file first; only when the symbol tools do not fit.
+        """Replace the lines start_line to end_line (1-based, inclusive) of a Python file that was read with code_read first; only when the symbol tools do not fit.
 
         Args:
             path: the file, relative to the project
@@ -685,7 +685,7 @@ class FileEdits(ToolboxSurface):  # pylint: disable=too-many-public-methods
         )
 
     def delete_lines(self, path: str, start_line: int, end_line: int) -> str:
-        """Delete the lines start_line to end_line (1-based, inclusive) of a Python file that was read with read_file first.
+        """Delete the lines start_line to end_line (1-based, inclusive) of a Python file that was read with code_read first.
 
         Args:
             path: the file, relative to the project

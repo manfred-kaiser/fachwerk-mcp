@@ -87,7 +87,7 @@ class ReadSurface:
         kind: str = "",
         scope: str = "",
         exact: bool = False,
-        depth: int = 0,
+        depth: int = -1,
         limit: int = 0,
         max_chars: int = 0,
     ) -> str:
@@ -100,7 +100,7 @@ class ReadSurface:
             kind: class, function, method, variable or type (comma for several, `!` excludes)
             scope: a file or folder to search in; empty: the whole project
             exact: the name must match whole, not as a part
-            depth: show the members of a match down to this level
+            depth: show the members of a match down to this level (default: none)
             limit: matches to show (default 30)
             max_chars: cut the answer after this many characters
 
@@ -108,7 +108,7 @@ class ReadSurface:
         answer = self.box.find_symbol(
             query,
             kind=kind,
-            depth=depth,
+            depth=max(depth, 0),
             substring=not exact,
             max_matches=limit if limit > 0 else FIND_LIMIT,
             scope=scope,

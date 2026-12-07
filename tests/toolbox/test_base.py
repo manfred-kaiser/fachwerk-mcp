@@ -242,7 +242,7 @@ def test_a_file_hint_that_fits_several_files_lists_them(box: Toolbox) -> None:
 
 
 def test_an_unknown_name_is_refused_with_a_hint(box: Toolbox) -> None:
-    with pytest.raises(ToolError, match=r"No definition named nothing.*find_symbol"):
+    with pytest.raises(ToolError, match=r"No definition named nothing.*code_find"):
         box.locate("nothing")
 
 
@@ -257,12 +257,12 @@ def test_a_guessed_name_is_answered_with_the_similar_definitions(box: Toolbox) -
 def test_a_guessed_name_in_a_named_file_looks_only_in_that_file(box: Toolbox) -> None:
     with pytest.raises(ToolError, match=r"Did you mean pkg/base.py:Base.stop\?"):
         box.locate("pkg/base.py:Base.stopp")
-    with pytest.raises(ToolError, match=r"Use find_symbol"):
+    with pytest.raises(ToolError, match=r"Use code_find"):
         box.locate("pkg/leaf.py:Base.stopp")
 
 
 def test_a_non_python_file_is_refused(box: Toolbox) -> None:
-    with pytest.raises(ToolError, match=r"understands only Python files.*notes.txt"):
+    with pytest.raises(ToolError, match=r"only in Python files.*notes.txt"):
         box.locate("docs/notes.txt:5")
 
 

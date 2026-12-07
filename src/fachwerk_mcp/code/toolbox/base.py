@@ -168,7 +168,7 @@ class ToolboxBase:
         """Return the relative path of a Python file; `ToolError` for other files (the index, the syntax tree and the type server only understand Python)."""
         rel = self.files.rel(path)
         if not rel.endswith(PYTHON_SUFFIXES):
-            msg = f"{tool} understands only Python files (.py, .pyi); {rel} is not one. Read other files with read_file and grep; change them with the tools of your client."
+            msg = f"{tool} understands only Python files (.py, .pyi); {rel} is not one. Read other files with code_read and code_grep; change them with the tools of your client."
             raise ToolError(msg)
         return rel
 
@@ -224,7 +224,7 @@ class ToolboxBase:
         if found:
             msg = f"{hint} names {len(found)} files: {', '.join(found[:8])}. Give more of the path."
             raise ToolError(msg)
-        msg = f"There is no Python file {hint} in the project. Use find_symbol with the name of the definition, or outline to see the files."
+        msg = f"There is no Python file {hint} in the project. Use code_find with the name of the definition, or code_read with a folder to see the files."
         raise ToolError(msg)
 
     def _similar_names(self, name: str, hint: str) -> str:
@@ -236,7 +236,7 @@ class ToolboxBase:
                 names.setdefault(sym["n"].lower(), f"{rel}:{sym['q']}")
         close = difflib.get_close_matches(wanted, list(names), n=3, cutoff=0.7)
         if not close:
-            return "Use find_symbol with part of the name."
+            return "Use code_find with part of the name."
         return "Did you mean " + " or ".join(names[item] for item in close) + "?"
 
     # -- lookups
@@ -245,7 +245,7 @@ class ToolboxBase:
         hint, name = "", symbol.strip()
         other = re.fullmatch(r"([^:\s]+\.\w{1,8}):.+", name)
         if other and not other.group(1).endswith(PYTHON_SUFFIXES):
-            msg = f"read_symbol understands only Python files (.py, .pyi); {other.group(1)} is not one. Read other files with read_file and grep."
+            msg = f"A definition is only in Python files (.py, .pyi); {other.group(1)} is not one. Read other files with code_read and code_grep."
             raise ToolError(msg)
         by_line = re.fullmatch(r"(.+\.py):(\d+)", name)
         if by_line:
@@ -256,7 +256,7 @@ class ToolboxBase:
                 s for s in record.get("variables", []) if s["l"] <= number <= s["e"]
             ]
             if not covering:
-                msg = f"Line {number} of {rel_line} is in no definition (module level code). Use read_file with offset and limit."
+                msg = f"Line {number} of {rel_line} is in no definition (module level code). Use code_read with `path:first-last`."
                 raise ToolError(msg)
             return rel_line, min(covering, key=lambda s: s["e"] - s["l"])
         if ":" in name and name.split(":", 1)[0].endswith(".py"):
@@ -427,7 +427,7 @@ class ToolboxBase:
             ):
                 post = self._symbol(rel, f"{qual}.__post_init__")
                 msg = (
-                    f"{owner}.__init__ is not in the source: @dataclass generates it from the fields of the class ({rel}:{node.lineno}, read_symbol {owner} shows them)."
+                    f"{owner}.__init__ is not in the source: @dataclass generates it from the fields of the class ({rel}:{node.lineno}, code_read {owner} shows them)."
                     + (
                         f" Own steps afterwards: {owner}.__post_init__ ({rel}:{post['l']})."
                         if post

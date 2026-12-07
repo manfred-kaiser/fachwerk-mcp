@@ -156,7 +156,7 @@ def test_delete_symbol_deletes_an_unused_definition_without_force(box: Harness) 
 
 def test_a_name_that_is_not_there_is_reported(box: Harness) -> None:
     assert box.delete_symbol("shop/services.py", "nope") == (
-        "nope not found in shop/services.py. outline shop/services.py shows the names. Nothing was written."
+        "nope not found in shop/services.py. code_read shop/services.py shows the names. Nothing was written."
     )
 
 
@@ -201,7 +201,9 @@ def test_more_files_than_listed_are_counted(box: Harness) -> None:
     box.index.build()
     text = box.delete_symbol("shop/services.py", "count_by_author", force=True)
     assert f"also occurs in {count * 2} places in {count} files" in text
-    assert "plus 4 more files (all with find_references count_by_author)" in text
+    assert (
+        "plus 4 more files (all with code_read count_by_author and view=refs)" in text
+    )
 
 
 def test_delete_symbol_ignores_the_uses_inside_the_deleted_lines(box: Harness) -> None:
@@ -315,7 +317,7 @@ def test_delete_file_refuses_folders_and_missing_files(box: Harness) -> None:
         "shop is a folder; folders are not deleted."
     )
     assert box.delete_file("shop/nope.py") == (
-        "shop/nope.py does not exist. Nothing was changed. outline of a folder shows the existing paths."
+        "shop/nope.py does not exist. Nothing was changed. code_read of a folder shows the existing paths."
     )
     assert (box.root / "shop").is_dir()
     assert not box.history

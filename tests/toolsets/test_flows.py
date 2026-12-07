@@ -180,8 +180,8 @@ async def test_secrets_are_never_returned(dirs: Dirs, shop: Path) -> None:
             ),
             await call(client, "code_write_file", path=".env", content="x"),
             await call(client, "code_check"),
-            await call(client, "server_info"),
-            await call(client, "fachwerk_info", topic="start"),
+            await call(client, "fachwerk", topic="info"),
+            await call(client, "fachwerk", topic="start"),
         ]
     assert SECRET not in "\n".join(text for _, text in answers)
     assert (shop / ".env").read_text() == f"SECRET_TOKEN={SECRET}\n"

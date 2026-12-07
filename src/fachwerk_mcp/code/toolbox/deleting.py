@@ -143,7 +143,7 @@ class Deleting(ToolboxSurface):
         if not total:
             return ""
         more = (
-            f"; plus {files - len(rows)} more files (all with find_references {name})"
+            f"; plus {files - len(rows)} more files (all with code_read {name} and view=refs)"
             if files > len(rows)
             else ""
         )
@@ -280,7 +280,7 @@ class Deleting(ToolboxSurface):
         definition = find_definition(tree, parts_of(wanted))
         node = definition or find_variable(tree, parts_of(wanted))
         if node is None:
-            return f"{wanted} not found in {rel}. outline {rel} shows the names. Nothing was written."
+            return f"{wanted} not found in {rel}. code_read {rel} shows the names. Nothing was written."
         start, end = node_span(node)
         if not force:
             rows, total = self._delete_blockers(rel, wanted, start, end, ignore)
@@ -350,7 +350,7 @@ class Deleting(ToolboxSurface):
             raise ToolError(msg)
         self._require_python(rel, "delete_file")
         if not self.files.exists(rel):
-            return f"{rel} does not exist. Nothing was changed. outline of a folder shows the existing paths."
+            return f"{rel} does not exist. Nothing was changed. code_read of a folder shows the existing paths."
         before = self.files.read(rel)
         indexed = rel in self.index.files
         importers = self.index.importers(rel) if indexed else []

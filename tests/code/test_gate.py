@@ -188,7 +188,7 @@ def test_the_report_caps_findings_and_counts_the_rest_by_rule() -> None:
     lines = verdict.finding_lines()
     assert len([line for line in lines if line.startswith("- ")]) == 10
     assert lines[-1].startswith("(+10 more findings, by rule:")
-    assert "`check` with all_findings=true shows all" in lines[-1]
+    assert "`code_check` with all_findings=true shows all" in lines[-1]
     assert len(verdict.finding_lines(limit=20)) > len(lines)
 
 

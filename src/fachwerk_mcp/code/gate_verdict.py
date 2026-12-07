@@ -75,7 +75,7 @@ class Verdict:
         self,
         text: str | None = None,
         limit: int | None = None,
-        tool: str = "check",
+        tool: str = "code_check",
     ) -> list[str]:
         """Return the findings as lines: where, source, rule, severity, message and the source lines around it; capped at `limit` (default `SHOWN_FINDINGS`), the rest counted by rule. `tool` is the tool whose `all_findings` the cap names."""
         limit = SHOWN_FINDINGS if limit is None else limit

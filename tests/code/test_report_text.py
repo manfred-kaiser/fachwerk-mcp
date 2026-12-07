@@ -92,16 +92,16 @@ def test_the_cap_counts_the_rest_by_rule_most_frequent_first() -> None:
     lines = verdict(findings).finding_lines(limit=1)
     assert lines[-1] == (
         "(+5 more findings, by rule: E501 (2x), W291 (2x), W605 (1x); "
-        "`check` with all_findings=true shows all)"
+        "`code_check` with all_findings=true shows all)"
     )
 
 
 def test_the_count_by_rule_names_five_rules_and_marks_the_rest() -> None:
     findings = [warning(n, f"R{n}") for n in range(1, 9)]
-    lines = verdict(findings).finding_lines(limit=1, tool="check_changed")
+    lines = verdict(findings).finding_lines(limit=1, tool="code_check")
     assert lines[-1] == (
         "(+7 more findings, by rule: R2 (1x), R3 (1x), R4 (1x), R5 (1x), R6 (1x) ...; "
-        "`check_changed` with all_findings=true shows all)"
+        "`code_check` with all_findings=true shows all)"
     )
 
 

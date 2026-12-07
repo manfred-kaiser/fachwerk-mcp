@@ -6,7 +6,7 @@ The server works for a project only when ty is set up there: the program is in t
 no ty and no default configuration: which version runs and how it is configured is the decision of the user.
 
 `inspect_ty` looks at the files only (and asks the program for its version and its rule names, a few milliseconds); `blocker_message` is the text every tool answers with
-while something is missing, `status_text` the report of `setup_status`, `SETUP_GUIDE` the instructions for the language model (manual topic `setup`).
+while something is missing, `status_text` the report of `fachwerk` with the topic `status`, `SETUP_GUIDE` the instructions for the language model (manual topic `setup`).
 """
 
 from __future__ import annotations

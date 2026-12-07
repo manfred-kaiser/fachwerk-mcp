@@ -65,7 +65,7 @@ async def write(dirs: Dirs, root: Path) -> str:
             client, "code_write_file", path="models.py", content=MODEL
         )
         assert not failed, text
-        _, status = await call(client, "setup_status")
+        _, status = await call(client, "fachwerk", topic="status")
     return text + "\n" + status
 
 

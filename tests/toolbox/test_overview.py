@@ -195,7 +195,7 @@ def test_a_long_outline_continues_where_it_stopped(sample: ReadingBox) -> None:
         }
         if cut not in text:
             break
-        resume = text.splitlines()[-1].split("outline big.py:")[1].split("-")[0]
+        resume = text.splitlines()[-1].split("code_read big.py:")[1].split("-")[0]
         text = sample.outline(f"big.py:{resume}-", max_chars=1500)
     assert names == {f"f{i}" for i in range(120)}
 
@@ -220,7 +220,7 @@ def test_outline_of_a_folder_and_of_several_paths(blog: ReadingBox) -> None:
 
 def test_outline_refuses_other_files_and_paths_outside(sample: ReadingBox) -> None:
     write_files(sample.root, {"README.md": "# Title\n\nText\n"})
-    assert "outline only outlines Python files" in sample.outline("README.md")
+    assert "an outline only covers Python files" in sample.outline("README.md")
     with pytest.raises(ToolError):
         sample.outline("../x")
 
@@ -263,7 +263,7 @@ def test_find_symbol_substring_matching_and_the_limit_of_matches(
     sample: ReadingBox,
 ) -> None:
     assert "Crate" in sample.find_symbol("rat")
-    assert "No definition matches rat. Try grep." in sample.find_symbol(
+    assert "No definition matches rat. Try code_grep." in sample.find_symbol(
         "rat",
         substring=False,
     )
@@ -287,7 +287,7 @@ def test_find_symbol_cuts_a_long_body(tmp_path: Path) -> None:
     lines = "".join(f"    x{n} = {n}\n" for n in range(60))
     box = project_box(tmp_path / "proj", {"long.py": f"def long():\n{lines}"})
     text = box.find_symbol("long", include_body=True)
-    assert "[... 21 more lines, read_symbol long.py:long]" in text
+    assert "[... 21 more lines, code_read long.py:long]" in text
     assert "x38 = 38" in text
     assert "x39 = 39" not in text
 
@@ -326,7 +326,7 @@ def test_read_symbol_shows_the_header_the_source_and_facts_from_the_index(
     assert "Article.headline" in by_line
     assert "is ambiguous" in error_text(lambda: blog.read_symbol("__str__"))
     assert "No definition named gone." in error_text(lambda: blog.read_symbol("gone"))
-    assert "Use find_symbol" in error_text(lambda: blog.read_symbol("gone"))
+    assert "Use code_find" in error_text(lambda: blog.read_symbol("gone"))
 
 
 def test_read_symbol_of_a_class_names_bases_and_subclasses(blog: ReadingBox) -> None:
@@ -428,7 +428,7 @@ def test_a_very_long_definition_is_cut_at_the_cap(tmp_path: Path) -> None:
     box = project_box(tmp_path / "proj", {"long.py": f"def long():\n{body}"})
     text = box.read_symbol("long")
     assert (
-        "[cut at 400 lines, the definition ends at line 501; read the rest with read_file offset and limit]"
+        "[cut at 400 lines, the definition ends at line 501; read the rest with code_read and `path:first-last`]"
         in text
     )
     assert "x399 = 399" in text

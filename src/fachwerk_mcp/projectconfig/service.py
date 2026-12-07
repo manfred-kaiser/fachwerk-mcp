@@ -3,7 +3,7 @@
 
 The model proposes (`propose`: only known keys, valid values, nothing is applied). The **user** decides: through the question of the client (`elicitation`) or on the command
 line (`cli`). There is deliberately no function here that a tool could call on its own authority: `approve` and `reject` are called by the code that carries the user's
-answer (the resolver of `config_propose` and `fachwerk-mcp config`), never from a tool argument.
+answer (the resolver of `config` and `fachwerk-mcp config`), never from a tool argument.
 """
 
 from __future__ import annotations

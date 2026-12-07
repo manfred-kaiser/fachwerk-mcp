@@ -95,7 +95,7 @@ class LibraryTools(ToolboxSurface):
         if located is None:
             folders = library_roots(self.python)
             where = f" in {len(folders)} library folders" if folders else ""
-            msg = f"The module {name or '(none)'} is not installed{where} (or the interpreter of the project is not known). server_info names the interpreter."
+            msg = f"The module {name or '(none)'} is not installed{where} (or the interpreter of the project is not known). `fachwerk` with the topic `info` names the interpreter."
             raise ToolError(msg)
         path, rest = located
         wanted = (

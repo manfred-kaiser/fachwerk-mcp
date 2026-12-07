@@ -51,14 +51,18 @@ if TYPE_CHECKING:
     from fachwerk_mcp.lsp.operations import Operations
 
 #: what the answer suggests when the server cannot answer: the tool that needs no language server
-INSTEAD_DEFINITION = "Use find_symbol, read_symbol or grep to find the definition."
-INSTEAD_REFERENCES = "Use find_references (it needs no language server) or grep."
-INSTEAD_HOVER = "Use read_symbol to see the signature."
-INSTEAD_SYMBOLS = "Use outline (one file) or find_symbol (the project)."
-INSTEAD_DIAGNOSTICS = "Use check, which runs the other checks of the write gate."
-RESTART_HINT = "restart_language_server starts it again."
+INSTEAD_DEFINITION = "Use code_find, code_read or code_grep to find the definition."
+INSTEAD_REFERENCES = (
+    "Use code_read with view=refs (it needs no language server) or code_grep."
+)
+INSTEAD_HOVER = "Use code_read to see the signature."
+INSTEAD_SYMBOLS = "Use code_read (one file) or code_find (the project)."
+INSTEAD_DIAGNOSTICS = (
+    "Use code_check without severity, which runs the other checks of the write gate."
+)
+RESTART_HINT = "`fachwerk` with the topic `servers` and `restart` starts it again."
 #: the answer of a tool that asked the server a question about one place
-LSP_NO_SERVER = "language-server checks unavailable: no language server is set up for this project. Use find_references, find_symbol and grep instead."
+LSP_NO_SERVER = "language-server checks unavailable: no language server is set up for this project. Use code_read with view=refs, code_find and code_grep instead."
 #: how many places `lsp_symbols` lists for a search in the project
 MAX_SYMBOLS = 30
 #: the servers `restart_language_server` knows by name
@@ -355,7 +359,7 @@ class LspTools(ToolboxSurface):
         if rows:
             return clip("\n".join(rows))
         if query:
-            return f"The language server knows no symbol matching {query}. find_symbol searches the index by name."
+            return f"The language server knows no symbol matching {query}. code_find searches the index by name."
         return "The language server found no symbols."
 
     # -- diagnostics ----------------------------------------------------------------------
@@ -429,7 +433,7 @@ class LspTools(ToolboxSurface):
                         hits,
                         self.index.refresh(other)["symbols"],
                         limit=limit,
-                        tool="lsp_diagnostics",
+                        tool="code_check",
                     ),
                 )
         return sections, ""
@@ -480,7 +484,7 @@ class LspTools(ToolboxSurface):
                     found,
                     self.index.refresh(rel)["symbols"],
                     limit=limit,
-                    tool="lsp_diagnostics",
+                    tool="code_check",
                 ),
             )
         if references and name:

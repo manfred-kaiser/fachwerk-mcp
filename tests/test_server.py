@@ -130,6 +130,6 @@ async def test_the_instructions_tell_the_client_to_write_python_only_through_the
     assert "must use the code_* write tools" in text[:200]
     assert "Do not change Python files with other tools" in text[:400]
     assert "Fix findings first; ignore one only if it cannot be fixed" in text
-    assert "setup_status" in text
+    assert "the topic `status`" in text
     assert "do not silently fall back" in text
     assert "Exception: files that are not Python" in text

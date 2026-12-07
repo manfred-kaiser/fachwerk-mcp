@@ -394,11 +394,11 @@ def test_the_uses_of_a_changed_definition_can_be_checked_too(
 
 # -- what is said when the server cannot answer
 TOOLS_AND_ALTERNATIVES: list[tuple[str, Callable[[LspBox], str], str]] = [
-    ("definition", lambda b: b.lsp_definition("m.py", 3, "TARGET"), "find_symbol"),
-    ("references", lambda b: b.lsp_references("m.py", 3, "TARGET"), "find_references"),
-    ("hover", lambda b: b.lsp_hover("m.py", 3, "TARGET"), "read_symbol"),
-    ("symbols", lambda b: b.lsp_symbols("m.py"), "outline"),
-    ("project symbols", lambda b: b.lsp_symbols(query="Foo"), "find_symbol"),
+    ("definition", lambda b: b.lsp_definition("m.py", 3, "TARGET"), "code_find"),
+    ("references", lambda b: b.lsp_references("m.py", 3, "TARGET"), "view=refs"),
+    ("hover", lambda b: b.lsp_hover("m.py", 3, "TARGET"), "code_read"),
+    ("symbols", lambda b: b.lsp_symbols("m.py"), "code_read"),
+    ("project symbols", lambda b: b.lsp_symbols(query="Foo"), "code_find"),
     ("diagnostics", lambda b: b.lsp_diagnostics("m.py"), "check"),
 ]
 
@@ -421,7 +421,7 @@ def test_a_missing_server_is_said_plainly_and_a_tool_without_one_is_named(
     assert text.startswith("language-server checks unavailable: the program `ty`")
     assert alternative in text
     assert "no references" not in text.lower()
-    assert "restart_language_server" not in text  # a restart cannot install a program
+    assert "`restart`" not in text  # a restart cannot install a program
 
 
 def test_without_a_hub_the_tools_say_so_instead_of_returning_nothing(
@@ -435,7 +435,7 @@ def test_without_a_hub_the_tools_say_so_instead_of_returning_nothing(
     ):
         message = fails(call)
         assert message.startswith("language-server checks unavailable")
-        assert "find_references" in message
+        assert "view=refs" in message
 
 
 def test_a_server_that_keeps_crashing_is_switched_off_and_a_restart_ends_it(
@@ -450,8 +450,8 @@ def test_a_server_that_keeps_crashing_is_switched_off_and_a_restart_ends_it(
     assert wait_for(lambda: all(c.degraded for c in hubs[0].clients()))
     again = box.lsp_references("m.py", 3, "TARGET")
     assert again.startswith("language-server checks unavailable:")
-    assert "find_references" in again
-    assert "restart_language_server" in again
+    assert "view=refs" in again
+    assert "`restart`" in again
     state = box.restart_language_server("python", restart=False)
     assert "switched off" in state
     report = box.restart_language_server("python")
@@ -467,7 +467,7 @@ def test_one_failed_request_is_reported_and_switches_nothing_off(
     first = box.lsp_diagnostics("m.py")
     assert first.startswith("language-server checks unavailable:")
     assert "one failure" in first
-    assert "restart_language_server" not in first  # nothing was switched off
+    assert "`restart`" not in first  # nothing was switched off
     assert "no errors or warnings" in box.lsp_diagnostics("m.py")
 
 

@@ -109,7 +109,7 @@ def test_the_server_is_started_the_way_a_client_does(project: Path) -> None:
     venv.create(project / ".venv", with_pip=False)
     check = doctor.start_check(project)
     assert check.status == doctor.OK, check.text
-    assert "offers 24 tools" in check.text
+    assert "offers 19 tools" in check.text
 
 
 def test_the_command_line_prints_the_report_and_the_exit_status(
@@ -233,3 +233,38 @@ def test_init_with_an_unknown_client_is_an_error(
 ) -> None:
     assert main(["init", "emacs", "--project", str(project)]) == 2
     assert "unknown client 'emacs'" in capsys.readouterr().err
+
+
+def test_a_settings_file_that_names_a_removed_tool_is_warned_about(
+    project: Path, tmp_path: Path
+) -> None:
+    home = tmp_path / "home"
+    (project / ".claude").mkdir()
+    (project / ".claude" / "settings.json").write_text(
+        '{"permissions": {"allow": ["mcp__fachwerk__code_read_symbol", "mcp__fachwerk__code_read"]}}',
+        encoding="utf-8",
+    )
+    (home / ".claude").mkdir(parents=True)
+    (home / ".claude" / "settings.json").write_text(
+        '{"allow": ["mcp__fachwerk__server_info"]}', encoding="utf-8"
+    )
+    check = doctor.removed_tools_check(project, home)
+    assert check is not None
+    assert check.status == doctor.WARN
+    assert "code_read_symbol" in check.text
+    assert "mcp__fachwerk__server_info" in check.text
+    assert "fachwerk-mcp init" in check.text
+    assert str(project / ".claude" / "settings.json") in check.text
+
+
+def test_the_new_tool_names_and_missing_files_give_no_warning(
+    project: Path, tmp_path: Path
+) -> None:
+    home = tmp_path / "home"
+    assert doctor.removed_tools_check(project, home) is None
+    (project / ".claude").mkdir()
+    (project / ".claude" / "settings.json").write_text(
+        '{"allow": ["mcp__fachwerk__code_read", "mcp__fachwerk__fachwerk", "mcp__fachwerk__config"]}',
+        encoding="utf-8",
+    )
+    assert doctor.removed_tools_check(project, home) is None

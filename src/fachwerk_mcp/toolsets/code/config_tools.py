@@ -1,8 +1,8 @@
 # Copyright 2026 Manfred Kaiser. Released under the MIT license.
-"""The configuration tools `config_get`, `config_propose` and `config_status`.
+"""The configuration tool `config`, and the answers of the topics `settings` and `proposals` of `fachwerk`.
 
-The model reads what the server found (`config_get`: each setting with its source, the open questions with candidates and evidence, what is missing), proposes a change
-(`config_propose`) and reads the state of its proposals (`config_status`). **The user confirms, never the model**: there is no tool that approves.
+The model reads what the server found (`fachwerk` with the topic `settings`: each setting with its source, the open questions with candidates and evidence, what is missing), proposes a change
+(`config`) and reads the state of its proposals (`fachwerk` with the topic `proposals`). **The user confirms, never the model**: there is no tool that approves.
 
 - With a client that can show a form, the question is asked by a **resolver** of the tool (`Resolve`): the SDK puts it to the user with the means of the negotiated protocol
   (one round trip of its own with the 2026 protocol, a request in the middle of the call before), the tool body only receives the answer. Accepted: the change is applied at once. Declined: the proposal is rejected and the model is not asked again in this session.
@@ -47,11 +47,7 @@ if TYPE_CHECKING:
 
 USER: Final = "user (through the client)"
 #: the tools and the level each needs (a proposal is not a change of code: the right to propose settings is enough, see `Caller.permit`)
-LEVELS: Final = {
-    "config_get": "read",
-    "config_propose": "write",
-    "config_status": "read",
-}
+LEVELS: Final = {"config": "write"}
 CHANGES_HELP: Final = (
     'the settings to change as an object, for example {"python": "/path/to/venv/bin/python"}; keys: '
     + ", ".join(keys.NAMES)
@@ -141,12 +137,12 @@ class ConfigTools:
         reason: str,
         ctx: Context,
     ) -> Elicit[Confirm] | NotAsked:
-        """Ask the user to confirm a valid, new proposal (the resolver of `config_propose`), when the client can show a form."""
+        """Ask the user to confirm a valid, new proposal (the resolver of `config`), when the client can show a form."""
         if not can_ask(ctx):
             return NotAsked("the client cannot ask")
         try:
             caller = self.runtime.caller(project)
-            caller.permit("config_propose", "write", proposal=True)
+            caller.permit("config", "write", proposal=True)
             checked = self.service.check(caller.project.root, parse_changes(changes))
         except (
             ToolError,
@@ -166,31 +162,31 @@ class ConfigTools:
 
     # -- the tools -------------------------------------------------------------------------
 
-    async def config_get(self, project: str = "") -> str:
+    async def settings(self, project: str = "") -> str:
         """Show the effective settings of the project, each with its source (default, detected, pyproject, user), the open questions with candidates and evidence, and what is missing."""
         runtime = self.runtime
         return await runtime.dispatch(
-            "config_get",
+            "fachwerk",
             "read",
             project,
-            {},
+            {"topic": "settings"},
             lambda caller: lambda _cancel, _record: self._get(caller),
         )
 
-    async def config_status(self, project: str = "") -> str:
+    async def proposals(self, project: str = "") -> str:
         """List the proposals for this project: pending, approved and rejected."""
         runtime = self.runtime
         return await runtime.dispatch(
-            "config_status",
+            "fachwerk",
             "read",
             project,
-            {},
+            {"topic": "proposals"},
             lambda caller: lambda _cancel, _record: self.service.status_text(
                 caller.project.root,
             ),
         )
 
-    async def config_propose(
+    async def propose(
         self,
         changes: object,
         reason: str,
@@ -208,7 +204,7 @@ class ConfigTools:
             return work
 
         return await runtime.dispatch(
-            "config_propose",
+            "config",
             "write",
             project,
             arguments,
@@ -227,7 +223,7 @@ class ConfigTools:
         lines.append("Missing or degraded:" if missing else "Nothing missing.")
         lines.extend(f"  - {item}" for item in missing)
         lines.append(
-            "Propose with config_propose(changes, reason); keys: "
+            "Propose with config(changes, reason); keys: "
             + ", ".join(keys.NAMES)
             + ". "
             "The user confirms. Never proposable: the access level, allowed roots, the gate profile and its per-tool switches (only the user sets them).",
@@ -254,7 +250,9 @@ class ConfigTools:
         out.extend(f"gate settings: {problem}" for problem in gate.problems)
         pending = self.service.pending_count(caller.project.root)
         if pending:
-            out.append(f"{pending} proposal(s) wait for the user (config_status)")
+            out.append(
+                f"{pending} proposal(s) wait for the user (`fachwerk` with the topic `proposals`)"
+            )
         return out
 
     def _propose(
@@ -306,12 +304,12 @@ def pending_text(ident: str, *, asked: bool) -> str:
     )
     return (
         f"Proposal {ident} is recorded and NOT applied. {how} The user decides on the command line: `fachwerk-mcp config approve {ident}` "
-        "(or `config reject`). Do not ask again; config_status shows the state."
+        "(or `config reject`). Do not ask again; `fachwerk` with the topic `proposals` shows the state."
     )
 
 
 def register_config(kit: Toolkit, runtime: CodeRuntime) -> ConfigTools:
-    """Register `config_get`, `config_propose` and `config_status`; returns the object that holds the question."""
+    """Register `config`, the proposal of a change of the settings; returns the object that holds the question and answers the topics `settings` and `proposals` of `fachwerk`."""
     tools = ConfigTools(runtime)
     project = inspect.Parameter(
         "project",
@@ -321,14 +319,8 @@ def register_config(kit: Toolkit, runtime: CodeRuntime) -> ConfigTools:
     )
     keyword = inspect.Parameter.KEYWORD_ONLY
 
-    async def get(project: str = "") -> str:
-        return await tools.config_get(project)
-
-    async def status(project: str = "") -> str:
-        return await tools.config_status(project)
-
     async def propose(**arguments: object) -> str:
-        return await tools.config_propose(
+        return await tools.propose(
             arguments["changes"],
             str(arguments["reason"]),
             str(arguments.get("project", "")),
@@ -357,23 +349,11 @@ def register_config(kit: Toolkit, runtime: CodeRuntime) -> ConfigTools:
         ],
     )
     built: dict[str, Callable[..., Awaitable[str]]] = {
-        "config_get": _signature(
-            get,
-            [project],
-            "config_get",
-            tools.config_get.__doc__ or "",
-        ),
-        "config_propose": _signature(
+        "config": _signature(
             propose,
             [changes, reason, project, confirmation],
-            "config_propose",
-            tools.config_propose.__doc__ or "",
-        ),
-        "config_status": _signature(
-            status,
-            [project],
-            "config_status",
-            tools.config_status.__doc__ or "",
+            "config",
+            tools.propose.__doc__ or "",
         ),
     }
     for name, level in LEVELS.items():
@@ -381,7 +361,7 @@ def register_config(kit: Toolkit, runtime: CodeRuntime) -> ConfigTools:
             built[name],
             name=name,
             level=level,
-            description=inspect.getdoc(getattr(tools, name)) or "",
+            description=inspect.getdoc(tools.propose) or "",
             read_only=level == "read",
         )
         runtime.tools[name] = level

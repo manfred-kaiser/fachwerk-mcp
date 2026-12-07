@@ -54,7 +54,7 @@ HEAD_LINES = 40
 
 NOISY_NOTE = (
     f"[This looks like a changelog, license, configuration, lock or generated file: at most {NOISY_LINES} lines per call. "
-    "project_overview already summarises style and check commands; use grep to find the entry.]"
+    "code_read without a target already summarises style and check commands; use code_grep to find the entry.]"
 )
 INVALID_PATTERN = "The search pattern is invalid: {error}. Correct the pattern (protect special characters like ( or [ with a backslash) or search for plain text."
 
@@ -257,7 +257,7 @@ class SearchTools(ToolboxSurface):
         )
         answer = clip(
             f"{rel} has {len(lines)} lines, so only the structure.\nModule head:\n{head}\n\n{self.file_outline(rel)}\n"
-            "[read_symbol reads one definition (also 'path:line' for a grep hit), read_file with offset and limit a range of lines.]",
+            "[code_read reads one definition (also 'path:line' for a grep hit) or a range of lines, 'path:first-last'.]",
         )
         self.count_read(rel, answer)
         return answer

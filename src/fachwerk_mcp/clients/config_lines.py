@@ -110,7 +110,7 @@ def claude_code_entry(
 
     Claude Code otherwise loads the tools of a server only when the model searches for them, and in a measured comparison the model then never searched for the
     reading tools: it answered a question about callers with four text searches, six turns and about 1,000 output tokens; with `alwaysLoad` it used one
-    `code_find_references` call, two turns and 170 tokens.
+    `code_read` call with view refs, two turns and 170 tokens.
     """
     command = stdio_command(level, roots)
     return {

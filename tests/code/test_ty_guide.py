@@ -73,7 +73,7 @@ def test_a_small_pyproject_project_gets_its_facts_commands_configuration_and_dec
     assert "groups and extras found: dev, docs" in text
     assert "Proposed: a new `.venv`" in text
     assert text.endswith(
-        "After setup call `setup_status`; no restart of the server is needed."
+        "After setup call `fachwerk` with the topic `status`; no restart of the server is needed."
     )
 
 
@@ -220,7 +220,10 @@ def test_the_restart_advice_is_corrected() -> None:
     text = ty_guide.GENERIC_GUIDE
     assert "call `restart_language_server` afterwards" not in text
     assert "restarts ty by itself (0.1 to 0.15 s)" in text
-    assert "only a ty that hangs needs `restart_language_server`" in text
+    assert (
+        "only a ty that hangs needs `fachwerk` with the topic `servers` and `restart`"
+        in text
+    )
     assert "`ruff.toml`" in text
 
 
@@ -234,7 +237,7 @@ def test_the_guide_has_the_measured_advice_and_the_lists() -> None:
         "missing-module-member",
         "`pip index versions ty`",
         "no setuptools or pip",
-        "`config_propose`",
+        "`config`",
         "`[environment] extra-paths`",
         "uv add --dev ty==<version>",
         "(PEP 735)",

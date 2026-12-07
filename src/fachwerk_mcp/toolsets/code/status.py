@@ -1,5 +1,5 @@
 # Copyright 2026 Manfred Kaiser. Released under the MIT license.
-"""`server_info`: what this conversation can do and what is degraded, in plain words.
+"""The topic `info` of `fachwerk`: what this conversation can do and what is degraded, in plain words.
 
 Profile and tools, interpreter, checking tool, language servers (missing or degraded ones are named with their effect), the index, the settings of the
 project and the limits. Nothing here changes anything; the self test (`self_test`) works on a temporary copy.
@@ -91,7 +91,7 @@ def _ty_line(runtime: CodeRuntime, caller: Caller) -> str:
     return (
         f"ty: set up ({setup.origin_text}; configuration {setup.config or 'none, ty defaults'}; environment found; rules active: {', '.join(setup.rules)})"
         if setup.ready
-        else "ty: NOT SET UP, the server refuses its tools (see setup_status): "
+        else "ty: NOT SET UP, the server refuses its tools (see `fachwerk` with the topic `status`): "
         + "; ".join(setup.missing())
     )
 
@@ -124,7 +124,7 @@ def _config_lines(runtime: CodeRuntime, caller: Caller) -> list[str]:
     if questions:
         names = ", ".join(q.key for q in questions)
         lines.append(
-            f"Open questions about the settings: {names} (config_get lists the candidates)",
+            f"Open questions about the settings: {names} (`fachwerk` with the topic `settings` lists the candidates)",
         )
     pending = [
         p

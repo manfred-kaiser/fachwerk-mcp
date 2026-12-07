@@ -83,7 +83,7 @@ REQUIRES_PYTHON: Final = "requires-python"
 PYTHON_REQUIRES: Final = "python_requires"
 SERVER_PYTHON: Final = "Python of the server"
 _BOUND: Final = re.compile(r"^(>=|>|~=|==)\s*(\d+)(?:\.(\d+))?")
-#: what the profile does not check (shown by `gate show` and `server_info`)
+#: what the profile does not check (shown by `gate show` and `fachwerk` with the topic `info`)
 NOT_CHECKED: Final = (
     "format, import order, style and design rules, type checks, the files that use a changed name"
 )
@@ -192,7 +192,7 @@ def _rules(value: str) -> tuple[str, ...]:
 
 
 def describe(root: Path | None = None) -> list[str]:
-    """Return what the profile checks and what it does not, as lines (for `gate show` and `server_info`); with the project root, also the target version."""
+    """Return what the profile checks and what it does not, as lines (for `gate show` and `fachwerk` with the topic `info`); with the project root, also the target version."""
     target_text = (
         f"{target_version(root)}"
         if root is not None

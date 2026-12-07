@@ -6,9 +6,9 @@ of ruff ran and says so when that changes:
 
 - The record is written at the first call of a project (nothing recorded yet) and again when the user accepts the new version (`fachwerk-mcp gate accept-versions`). It lives
   in the state folder of the project (`Dirs.tool_versions_file`), never in the project.
-- When the version differs, the first answer of a session for the project carries a warning (`SessionWarnings`), and `server_info` and `fachwerk-mcp gate versions` show the
+- When the version differs, the first answer of a session for the project carries a warning (`SessionWarnings`), and `fachwerk` with the topic `info` and `fachwerk-mcp gate versions` show the
   difference. The warning does not block anything.
-- Only the user accepts new versions. There is no tool for it, and `config_propose` refuses the key (`projectconfig.keys`).
+- Only the user accepts new versions. There is no tool for it, and `config` refuses the key (`projectconfig.keys`).
 """
 
 from __future__ import annotations
@@ -187,7 +187,7 @@ class Status:
     changed: list[Difference] = field(default_factory=list)
 
     def lines(self, root: Path) -> list[str]:
-        """Return the state as lines for `server_info` and `fachwerk-mcp gate versions`."""
+        """Return the state as lines for `fachwerk` with the topic `info` and `fachwerk-mcp gate versions`."""
         if self.before is None:
             return [
                 "Tool versions: nothing recorded yet (the first call of the project records them). Now: "

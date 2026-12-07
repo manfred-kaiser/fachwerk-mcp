@@ -85,7 +85,7 @@ def test_an_ambiguous_name_offers_the_ordinals_one_by_one(syntax: ReadingBox) ->
 
 
 def test_a_missing_definition_points_to_find_symbol(syntax: ReadingBox) -> None:
-    with pytest.raises(ToolError, match="find_symbol"):
+    with pytest.raises(ToolError, match="code_find"):
         syntax.read_symbol("it_is_not_there")
 
 

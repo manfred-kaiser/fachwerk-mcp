@@ -1,5 +1,5 @@
 # Copyright 2026 Manfred Kaiser. Released under the MIT license.
-"""Self test of the code tools for one project (`server_info` with `self_test`).
+"""Self test of the code tools for one project (`fachwerk` with the topic `info` with `self_test`).
 
 Answers yes or no with the reason. The checks: ruff, the index of the project (read only), the write gate with a **probe write in a temporary copy**
 (the configuration files of the project and one small module are copied; the project itself is never written: check, replace, take back, create a file) and the

@@ -60,7 +60,7 @@ async def test_a_read_only_project_refuses_every_write(dirs: Dirs, shop: Path) -
         read_failed, _ = await call(
             client, "code_read", view="source", target="shop/pricing.py"
         )
-        info_failed, info = await call(client, "server_info")
+        info_failed, info = await call(client, "fachwerk", topic="info")
     assert failed
     assert "read only" in text
     assert new_failed
@@ -81,7 +81,7 @@ async def test_an_excluded_tool_is_refused_and_named_by_the_server_info(
         failed, text = await call(
             client, "code_write_file", path="shop/new.py", content="X = 1\n"
         )
-        _, info = await call(client, "server_info")
+        _, info = await call(client, "fachwerk", topic="info")
     assert failed
     assert "switched off for this project" in text
     assert not (shop / "shop" / "new.py").exists()
@@ -97,7 +97,7 @@ async def test_the_plan_profile_proposes_settings_but_changes_no_code(
     async with Client(make_server(dirs, shop)) as client:
         code_failed, _ = await replace_net(client, NEW_NET)
         proposal_failed, proposal = await call(
-            client, "config_propose", changes={"ignore": ["gen/"]}, reason="x"
+            client, "config", changes={"ignore": ["gen/"]}, reason="x"
         )
     assert code_failed
     assert not proposal_failed, proposal
@@ -240,8 +240,8 @@ async def test_every_call_is_logged_without_contents(dirs: Dirs, shop: Path) -> 
         await call(client, "code_read", view="source", target=".env")
         await replace_net(client, NEW_NET)
         await call(client, "code_read")
-        await call(client, "fachwerk_info", topic="tools")
-        await call(client, "server_info")
+        await call(client, "fachwerk", topic="tools")
+        await call(client, "fachwerk", topic="info")
     raw = (dirs.state / "mcp-calls.jsonl").read_text()
     rows = records(dirs)
     assert [r["tool"] for r in rows] == [
@@ -249,8 +249,8 @@ async def test_every_call_is_logged_without_contents(dirs: Dirs, shop: Path) -> 
         "code_read",
         "code_replace_symbol",
         "code_read",
-        "fachwerk_info",
-        "server_info",
+        "fachwerk",
+        "fachwerk",
     ]
     assert [r["kind"] for r in rows] == ["ok", "refused", "ok", "ok", "ok", "ok"]
     assert rows[1]["reason"] == "secret"

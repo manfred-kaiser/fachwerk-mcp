@@ -108,7 +108,10 @@ def test_an_unknown_receiver_is_only_possible_and_says_what_it_is(
     maybe = "\n".join(rows(report, "possible"))
     assert "pkg/user.py:26" in maybe
     assert "[receiver: thing]" in maybe
-    assert "receiver unknown; lsp_references checks more precisely" in report
+    assert (
+        "receiver unknown; code_read with view=refs and precise checks more precisely"
+        in report
+    )
 
 
 def test_a_member_of_an_unrelated_class_stays_out(refs: ReadingBox) -> None:

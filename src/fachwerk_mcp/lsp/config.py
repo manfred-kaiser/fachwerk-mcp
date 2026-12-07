@@ -59,7 +59,7 @@ DEFAULT_LANGUAGE = "python"
 DEFAULT_ROLES = {"ty": ROLE_TYPES, "ruff": ROLE_LINT}
 SETUP_HINT = (
     "No language server is available. `ruff` is installed together with fachwerk-mcp (check the scripts folder of the Python environment that runs it, or PATH); "
-    "`ty` is the one set up in the project (`setup_status` shows what is missing)."
+    "`ty` is the one set up in the project (`fachwerk` with the topic `status` shows what is missing)."
 )
 
 

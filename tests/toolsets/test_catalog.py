@@ -20,7 +20,7 @@ from fachwerk_mcp.code.toolbox.constants import (
 )
 from fachwerk_mcp.lsp.hub import LspHub
 from fachwerk_mcp.toolsets.code import catalog
-from fachwerk_mcp.toolsets.code.surface_read import READ_SURFACE_TOOLS
+from fachwerk_mcp.toolsets.code.surface_read import READ_SURFACE_TOOLS, ReadSurface
 from fachwerk_mcp.toolsets.code.surface_write import WriteSurface
 from tests.lsp.support import fake_config
 from tests.toolsets.support import make_server
@@ -31,9 +31,9 @@ if TYPE_CHECKING:
     from fachwerk_mcp.storage.dirs import Dirs
 
 #: characters of the whole tool list as the client receives it (names, descriptions, schemas, hints as compact JSON), by whether the tools by line number are on;
-#: measured 27,386 and 29,030 (47 and 50 tools, with the three config tools and `read_library_source`), with room for a few more words
-WEIGHT_BUDGETS = {False: 27_500, True: 29_150}
-#: the most characters one tool may weigh (name, description and schema); the heaviest, `code_grep`, measures 1,131
+#: measured 16,869 and about 18,500 (19 and 22 tools; 0.2.0 had 22,473 with 37), with room for a few more words
+WEIGHT_BUDGETS = {False: 17_000, True: 18_700}
+#: the most characters one tool may weigh (name, description and schema); the heaviest, `code_replace_in_files`, measures 1,241
 TOOL_BUDGET = 1_300
 
 
@@ -104,12 +104,12 @@ def test_a_description_without_args_section_keeps_its_parameter_words(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(
-        Toolbox.restart_language_server,
+        ReadSurface.find,
         "__doc__",
-        "Restart the servers.\n\nThe parameter name picks the server.",
+        "Find things.\n\nThe parameter query is the name.",
     )
-    spec = next(s for s in catalog.derive() if s.short == "restart_language_server")
-    assert "The parameter name picks the server." in spec.description
+    spec = next(s for s in catalog.derive() if s.short == "find")
+    assert "The parameter query is the name." in spec.description
     other = next(s for s in catalog.derive() if s.short == "replace_symbol")
     assert "Args" not in other.description
     assert "\n\n" not in other.description
@@ -135,14 +135,7 @@ async def test_the_list_has_every_tool_and_stays_below_the_weight_budget(
     assert ("code_delete_lines" in registered) is line_tools
     assert all(n.startswith("code_") for n in expected)
     extras = registered - expected
-    assert extras == {
-        "server_info",
-        "setup_status",
-        "fachwerk_info",
-        "config_get",
-        "config_propose",
-        "config_status",
-    }
+    assert extras == {"fachwerk", "config"}
     weights = {
         t.name: len(
             json.dumps(

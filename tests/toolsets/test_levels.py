@@ -17,14 +17,8 @@ if TYPE_CHECKING:
     from fachwerk_mcp.storage.dirs import Dirs
 
 EXTRAS = {
-    "read": {
-        "server_info",
-        "setup_status",
-        "fachwerk_info",
-        "config_get",
-        "config_status",
-    },
-    "write": {"config_propose"},
+    "read": {"fachwerk"},
+    "write": {"config"},
 }
 
 
@@ -45,7 +39,7 @@ async def test_level_write_lists_every_tool(dirs: Dirs, shop: Path) -> None:
 
 
 @pytest.mark.anyio
-async def test_the_server_offers_24_tools_10_read_and_14_write(
+async def test_the_server_offers_19_tools_5_read_and_14_write(
     dirs: Dirs,
     shop: Path,
 ) -> None:
@@ -53,8 +47,8 @@ async def test_the_server_offers_24_tools_10_read_and_14_write(
         listed = await names(client)
     async with Client(make_server(dirs, shop, level="read")) as client:
         readable = await names(client)
-    assert len(listed) == len(set(listed)) == 24
-    assert len(readable) == 10
+    assert len(listed) == len(set(listed)) == 19
+    assert len(readable) == 5
     assert len(set(listed) - set(readable)) == 14
 
 

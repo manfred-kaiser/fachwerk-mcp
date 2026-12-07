@@ -246,7 +246,7 @@ def test_a_wrong_name_is_refused_and_points_to_rename_symbol(
 def test_a_missing_symbol_points_to_outline(box: Box) -> None:
     answer = box.replace_symbol("pkg/models.py", "Article.nope", HEADLINE)
     assert answer == (
-        "Article.nope not found in pkg/models.py. outline pkg/models.py shows the names. Nothing was written."
+        "Article.nope not found in pkg/models.py. code_read pkg/models.py shows the names. Nothing was written."
     )
 
 
@@ -607,7 +607,7 @@ def test_check_caps_the_findings_and_gives_the_rest_on_request(root: Path) -> No
     assert "15 advice" in answer
     assert answer.count("F401 [") == 10
     assert (
-        "(+5 more findings, by rule: F401 (5x); `check` with all_findings=true shows all)"
+        "(+5 more findings, by rule: F401 (5x); `code_check` with all_findings=true shows all)"
         in answer
     )
     everything = box.check("many.py", all_findings=True)

@@ -35,7 +35,7 @@ if TYPE_CHECKING:
 #: hard limit of the whole ty step of one write (seconds)
 SECONDS: Final = 5.0
 #: what a notice says after the first one of a session and project
-OFF_NOTICE: Final = "ty advice off (see server_info)"
+OFF_NOTICE: Final = "ty advice off (see `fachwerk` with the topic `info`)"
 #: the longest reason in a notice (characters)
 REASON_LIMIT: Final = 150
 _PATH = re.compile(r"(/[^\s`'\"()]+)")
@@ -176,7 +176,7 @@ class TyAdvice:
         """Return the notice for a ty that did not answer: at most about 250 characters, without paths and log lines.
 
         The state (`timeout`, `crashed`, `switched off`, `not available`) comes from the client, not from the text. The whole notice is given once per session and
-        project, afterwards only `ty advice off (see server_info)`; a ty that answers again starts it over.
+        project, afterwards only the notice `ty advice off`; a ty that answers again starts it over.
         """
         if not self.hub.tell_once(self.root, ROLE_TYPES):
             return OFF_NOTICE
@@ -218,7 +218,7 @@ class TyAdvice:
             fresh = self.hints.annotate(
                 [f for f in fresh if f.code not in IMPORT_RULES], after
             )
-            notice = f"ty: environment not found or incomplete, advice unreliable ({len(imports)} imports cannot be resolved; check `setup_status` and `server_info`)."
+            notice = f"ty: environment not found or incomplete, advice unreliable ({len(imports)} imports cannot be resolved; check `fachwerk` with the topic `status` and `fachwerk` with the topic `info`)."
             return TyResult(
                 fresh, f"{self.setup.origin_text}: {len(fresh)} new findings", notice
             )

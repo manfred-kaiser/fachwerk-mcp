@@ -1,8 +1,8 @@
 # Copyright 2026 Manfred Kaiser. Released under the MIT license.
-"""The texts about the requirement ty: the report of `setup_status`, the answer of a refused tool and the instructions for the language model (manual topic `setup`).
+"""The texts about the requirement ty: the report of `fachwerk` with the topic `status`, the answer of a refused tool and the instructions for the language model (manual topic `setup`).
 
 One source: `instructions` builds the instructions from what the server found in the project (`ty_probe.ProjectFacts`); the first refused call of a session answers with
-them, `fachwerk_info` with the topic `setup` returns the same text, and without a project (`GENERIC_GUIDE`) they hold the general part only.
+them, `fachwerk` with the topic `setup` returns the same text, and without a project (`GENERIC_GUIDE`) they hold the general part only.
 """
 
 from __future__ import annotations
@@ -54,7 +54,7 @@ REQUIREMENTS: Final = (
     "1. A ty program: the one in the environment of the project interpreter (its scripts folder) comes first, so a version the project pins is the one that runs; "
     "else the ty installed with the server, else the one on PATH. Whichever it is, the server starts it with the environment of the project interpreter, so ty knows the packages of the project.\n"
     "2. A ty configuration is optional: with none, ty runs with its defaults, which report everything the server uses. A configuration of the project (`ty.toml`, or `[tool.ty]` in `pyproject.toml`) is respected.\n"
-    "3. ty finds the environment of the project: the project interpreter is found (`server_info` names it), or `environment.python` is set in the ty configuration; "
+    "3. ty finds the environment of the project: the project interpreter is found (`fachwerk` with the topic `info` names it), or `environment.python` is set in the ty configuration; "
     "ty needs the environment with the dependencies of the project in their pinned versions; never write `src.root` in a configuration (ty stops with `unknown field root`).\n"
     "4. The rules for a missing attribute, a missing argument, too many arguments and an import that cannot be resolved are not set to `ignore` "
     "(rule names of the installed version: `ty explain rule`; for example `missing-attribute` or `unresolved-attribute`, `missing-argument`, `too-many-positional-arguments`, "
@@ -69,7 +69,7 @@ PROCEDURE: Final = (
     "What the language model does (with the user):\n"
     "1. Check the facts above against the project. Is the interpreter the right one? With a wrong interpreter ty reports hundreds of findings instead of none. "
     "The server looks for the interpreter in the project folder (`.venv`, `venv`, `env`, `.conda`) and in the usual places of the environment tools. "
-    'A venv elsewhere is not found by itself: propose it with `config_propose` (`changes`: `{"python": "<absolute path of the interpreter>"}`, with a `reason`). '
+    'A venv elsewhere is not found by itself: propose it with `config` (`changes`: `{"python": "<absolute path of the interpreter>"}`, with a `reason`). '
     "The user decides: the proposal waits until they confirm it (a question of the client, or `fachwerk-mcp config approve <id>` on the command line). "
     "Choosing the interpreter is the decision of the user, not of the language model.\n"
     "2. Put the decisions above to the user, one concrete question each with the proposed answer. Install and write only after the answers. Nothing system wide, never `pip install -e`.\n"
@@ -79,10 +79,10 @@ PROCEDURE: Final = (
     "Do not use a newer version without telling the user.\n"
     "4. Write a ty configuration only when there is a reason (a required rule that is switched off, `extra-paths`, Django). Tell the user that existing `# type: ignore[code]` comments with a mypy code are not "
     "honoured by ty (only a bare `# type: ignore` is), so ty can report things on code that did not change; the gate reports only findings a change brought new.\n"
-    "5. Call `setup_status`. It lists what is still missing and, once ty is set up, runs `ty check` over the project: unresolved imports show an incomplete environment, and it sorts them: modules of the project itself (the folder for `extra-paths`) and packages that are not installed (install them, or ask the user whether the rule is switched off for the files that import them). "
+    "5. Call `fachwerk` with the topic `status`. It lists what is still missing and, once ty is set up, runs `ty check` over the project: unresolved imports show an incomplete environment, and it sorts them: modules of the project itself (the folder for `extra-paths`) and packages that are not installed (install them, or ask the user whether the rule is switched off for the files that import them). "
     "Do not run `ty check` by hand to find out: ty takes the environment from `VIRTUAL_ENV` when it is set, so a shell with another environment gives other findings. If you must, pass the project interpreter: `ty check --python <interpreter>`. "
-    "The server works as soon as it reports everything as present, without a restart: tools other than `server_info`, `fachwerk_info`, `setup_status` and the `config_*` tools refuse until then.\n"
-    "A change of `pyproject.toml`, `ty.toml`, `ruff.toml` or of the virtual environment restarts ty by itself (0.1 to 0.15 s); only a ty that hangs needs `restart_language_server`."
+    "The server works as soon as it reports everything as present, without a restart: `fachwerk` with the topics `info`, `status`, `setup`, `settings` and `proposals` and the tool `config` work; the other tools refuse until then.\n"
+    "A change of `pyproject.toml`, `ty.toml`, `ruff.toml` or of the virtual environment restarts ty by itself (0.1 to 0.15 s); only a ty that hangs needs `fachwerk` with the topic `servers` and `restart`."
 )
 
 DEPENDENCY_GROUPS_EXAMPLE: Final = """[dependency-groups]
@@ -206,7 +206,9 @@ SAMPLE_FOLDERS: Final = frozenset(
         "third_party",
     }
 )
-CLOSING: Final = "After setup call `setup_status`; no restart of the server is needed."
+CLOSING: Final = (
+    "After setup call `fachwerk` with the topic `status`; no restart of the server is needed."
+)
 GENERIC_GUIDE: Final = f"{SETUP_GUIDE}\n\n{CLOSING}"
 LAYOUTS: Final = {
     "pyproject": "`pyproject.toml` in the project root",
@@ -516,7 +518,7 @@ MANAGER_COMMANDS: Final = {
     "uv": "uv sync --all-extras --all-groups",
     "poetry": "poetry install",
     "pdm": "pdm install",
-    "hatch": "hatch env create   # then give the server the interpreter: `hatch env find` prints the folder, `config_propose` with `python`",
+    "hatch": "hatch env create   # then give the server the interpreter: `hatch env find` prints the folder, `config` with `python`",
 }
 
 
@@ -541,7 +543,7 @@ def fix_lines(setup: TySetup, facts: ty_probe.ProjectFacts) -> list[str]:
         lines.append(
             "- environment: create one for the project, in its root, with its dependencies: "
             f"`{environment_command(facts)}`. The server finds `.venv`, `venv`, `env` and `.conda` in the project folder by itself "
-            "(`poetry`, `pipenv`, `conda` and `pyenv` environments too). An environment elsewhere: `config_propose` with `python` (the user confirms), or `FACHWERK_MCP_PYTHON`."
+            "(`poetry`, `pipenv`, `conda` and `pyenv` environments too). An environment elsewhere: `config` with `python` (the user confirms), or `FACHWERK_MCP_PYTHON`."
         )
     if not setup.program:
         lines.append(
@@ -572,7 +574,7 @@ def first_message(setup: TySetup) -> str:
         "How to fix it (run the commands yourself in the project root and tell the user what you ran; ask only if a command fails):",
         *fix_lines(setup, facts),
         "",
-        "Then call `setup_status`; no restart of the server is needed. More: `fachwerk_info` with the topic `setup`.",
+        "Then call `fachwerk` with the topic `status`; no restart of the server is needed. More: `fachwerk` with the topic `setup`.",
     ]
     return "\n".join(lines)
 
@@ -595,13 +597,13 @@ def short_message(setup: TySetup) -> str:
         points.append("required rules")
     return (
         f"fachwerk-mcp is not usable: ty is not set up (missing: {', '.join(points)}). "
-        "The full instructions were in the first answer of this session; see `setup_status` and `fachwerk_info` with the topic `setup`."
+        "The full instructions were in the first answer of this session; see `fachwerk` with the topic `status` and `fachwerk` with the topic `setup`."
     )
 
 
 @dataclass(frozen=True)
 class LiveChecks:
-    """What ty says when it is run for `setup_status`: the sweep over the project and the environment it uses."""
+    """What ty says when it is run for `fachwerk` with the topic `status`: the sweep over the project and the environment it uses."""
 
     sweep: ty_probe.Sweep = field(default_factory=ty_probe.Sweep)
     #: the warning that ty uses another environment than the project interpreter (empty: the same, or not checked)
@@ -772,7 +774,7 @@ def _sweep_rows(setup: TySetup, live: LiveChecks) -> list[str]:
 
 
 def status_text(setup: TySetup, live: LiveChecks | None = None) -> str:
-    """Return the report of `setup_status`: each point of the requirement, present or missing, what ty found in the project (`live`), and the list of what is missing."""
+    """Return the report of `fachwerk` with the topic `status`: each point of the requirement, present or missing, what ty found in the project (`live`), and the list of what is missing."""
     live = live or LiveChecks()
     if not setup.program:
         rules = "unknown (no ty program)"
@@ -805,6 +807,6 @@ def status_text(setup: TySetup, live: LiveChecks | None = None) -> str:
             *rows,
             "Missing:",
             *(f"- {item}" for item in setup.missing()),
-            "Instructions: `fachwerk_info` with the topic `setup`.",
+            "Instructions: `fachwerk` with the topic `setup`.",
         ]
     )

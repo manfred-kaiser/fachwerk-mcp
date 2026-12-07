@@ -233,7 +233,7 @@ def page(rows: list[tuple[int, str]], head: list[str], rel: str, limit: int) -> 
         if used > limit - OUTLINE_RESERVE and shown:
             lines.append(
                 f"[Outline cut off after {shown} of {len(rows)} rows, {len(rows) - shown} more. "
-                f"Continue with outline {rel}:{max(line_number, 1)}- ; the top level with depth=0, one class with outline {rel}:ClassName.]",
+                f"Continue with code_read {rel}:{max(line_number, 1)}- ; the top level with depth=0, one class with code_read {rel}:ClassName.]",
             )
             break
         lines.append(text)

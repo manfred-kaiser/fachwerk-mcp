@@ -80,10 +80,12 @@ ASSUMING: Final = {
     "check": ("python", "source_roots"),
 }
 #: the tools that show the state of the tool versions themselves: they do not carry the once-per-session warning
-SHOWS_VERSIONS: Final = frozenset({"server_info"})
-#: the tools that work without ty: the ones that tell what is missing and the ones that set up the interpreter (`fachwerk_info` is not run per project at all)
-WITHOUT_TY: Final = frozenset(
-    {"server_info", "setup_status", "config_get", "config_status", "config_propose"}
+SHOWS_VERSIONS: Final = frozenset({"info"})
+#: the tools that work without ty: the ones that tell what is missing and the ones that set up the interpreter (`fachwerk` is not run per project at all)
+WITHOUT_TY: Final = frozenset({"config"})
+#: the topics of `fachwerk` that work without ty (`start` and `servers` need it; the manual topics need no project)
+TOPICS_WITHOUT_TY: Final = frozenset(
+    {"info", "status", "setup", "settings", "proposals"}
 )
 
 
@@ -264,7 +266,7 @@ class CodeRuntime:
             state = (
                 "ty is set up"
                 if self.ty_setup(root).ready
-                else "ty is NOT set up (`setup_status` with this project says what is missing)"
+                else "ty is NOT set up (`fachwerk` with the topic `status` with this project says what is missing)"
             )
             lines.append(f"- {root.name} ({root}): {state}")
         return "\n".join(lines)
@@ -503,11 +505,11 @@ class CodeRuntime:
         except CallFailedError as failure:
             self._log_refusal(name, failure.message, project=caller.project)
             raise ToolError(failure.message) from None
-        manual_setup = (
-            name == "fachwerk_info"
-            and str(arguments.get("topic", "")).strip().lower() == "setup"
+        topic = str(arguments.get("topic", "")).strip().lower()
+        works_without_ty = name in WITHOUT_TY or (
+            name == "fachwerk" and topic in TOPICS_WITHOUT_TY
         )
-        if name not in WITHOUT_TY and not manual_setup:
+        if not works_without_ty:
             setup = self.ty_setup(caller.project.root)
             key = (caller.project.root, caller.principal.name)
             if setup.ready:
@@ -520,7 +522,7 @@ class CodeRuntime:
                 self._log_refusal(name, "ty is not set up", project=caller.project)
                 raise ToolError(text)
         work = make_work(caller)
-        if name not in SHOWS_VERSIONS:
+        if not (name == "fachwerk" and topic in SHOWS_VERSIONS):
             work = self._with_version_warning(caller, work)
         return await self.execute(name, caller, arguments, work)
 

@@ -63,6 +63,7 @@ EXCLUDED: Final[dict[str, str]] = {
     "find_symbol": "merged into `code_find`",
     "lsp_symbols": "merged into `code_find` and `code_read` (a library outline)",
     "find_strings": "merged into `code_grep` (region=strings or sql)",
+    "restart_language_server": "merged into `fachwerk` (topic servers, restart)",
     "check_changed": "merged into `code_check` (changed, or no target)",
     "lsp_diagnostics": "merged into `code_check` (severity, references or a definition)",
 }

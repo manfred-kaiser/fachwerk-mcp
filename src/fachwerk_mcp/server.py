@@ -34,9 +34,9 @@ INSTRUCTIONS = (
     "Do not change Python files with other tools: not with an editor or write tool of the client, not with shell redirects, sed, heredocs or scripts. "
     "These tools check every change before it is written; a change made another way is not checked. "
     "They change only .py and .pyi files; change other files with the tools of your client. "
-    "Read with code_project_overview, code_find_symbol, code_read_symbol and code_grep instead of whole files. "
+    "Read with code_read, code_find and code_grep instead of whole files. "
     "Fix findings first; ignore one only if it cannot be fixed or the line already has a `# type: ignore`. "
-    "If the server reports it is not usable (see setup_status), say so to the user and help with the setup (fachwerk_info, topic setup); do not silently fall back to other tools. "
+    "If the server reports it is not usable (see `fachwerk` with the topic `status`), say so to the user and help with the setup (`fachwerk` with the topic `setup`); do not silently fall back to other tools. "
     "Exception: files that are not Python. "
     "Every tool takes an optional `project`."
 )

@@ -181,7 +181,7 @@ def test_a_long_outline_continues_where_it_stopped(tmp_path: Path) -> None:
             for line in text.splitlines()
             if line.startswith("L")
         }
-        match = re.search(r"Continue with outline big\.py:(\d+)-", text)
+        match = re.search(r"Continue with code_read big\.py:(\d+)-", text)
         assert len(text) <= 1500
         if match is None:
             break

@@ -38,12 +38,12 @@ async def test_real_servers_start_on_demand_and_find_a_type_error(
 ) -> None:
     hub = real_hub()
     async with Client(make_server(dirs, shop, hub=hub)) as client:
-        _, text = await call(client, "server_info")
+        _, text = await call(client, "fachwerk", topic="info")
         assert "Language server for types (ty " in text
         assert "ready, starts at the first use" in text
         text = await write_type_error_and_diagnose(client, TYPE_ERROR_NET)
         assert "net (lines 4-6)" in text
-        _, text = await call(client, "server_info")
+        _, text = await call(client, "fachwerk", topic="info")
         assert "Language server for types (ty " in text
         assert "): running" in text
     assert not hub.clients()

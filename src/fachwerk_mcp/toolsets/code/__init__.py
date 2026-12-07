@@ -18,8 +18,8 @@ if TYPE_CHECKING:
 def register(kit: Toolkit, hub: LspHub | None = None) -> CodeRuntime:
     """Add the tools of this set to the server; `hub` is the language-server hub (default: the servers of the configuration). Returns the runtime that serves the calls."""
     runtime = CodeRuntime(kit.state, hub=hub)
-    register_config(kit, runtime)
+    config = register_config(kit, runtime)
     for spec in register_toolbox(kit, runtime):
         runtime.tools[spec.name] = spec.level
-    register_extras(kit, runtime)
+    register_extras(kit, runtime, config)
     return runtime

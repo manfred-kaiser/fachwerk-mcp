@@ -194,7 +194,7 @@ def test_the_first_message_names_what_is_missing_and_carries_the_instructions(
     assert "the ty program was not found (searched: " in text
     assert "no environment" in text
     assert "How to fix it" in text
-    assert text.endswith("`fachwerk_info` with the topic `setup`.")
+    assert text.endswith("`fachwerk` with the topic `setup`.")
 
 
 def test_the_guide_is_the_manual_topic_setup() -> None:
@@ -347,7 +347,7 @@ def test_the_guide_says_that_monorepos_are_not_supported() -> None:
 def test_the_guide_sends_a_venv_elsewhere_through_config_propose_and_the_user() -> None:
     text = ty_guide.SETUP_GUIDE
     assert "`.venv`, `venv`, `env`, `.conda`" in text
-    assert "`config_propose`" in text
+    assert "`config`" in text
     assert '{"python": "<absolute path of the interpreter>"}' in text
     assert "`fachwerk-mcp config approve <id>`" in text
     assert "decision of the user, not of the language model" in text
