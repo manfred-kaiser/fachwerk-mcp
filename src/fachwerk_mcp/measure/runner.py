@@ -8,9 +8,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from fachwerk_mcp.measure import agent
+from fachwerk_mcp.measure import agent, report, stream, workspace
 from fachwerk_mcp.measure import record as saved
-from fachwerk_mcp.measure import report, stream, workspace
 from fachwerk_mcp.measure.tasks import MeasureError
 
 if TYPE_CHECKING:
@@ -38,6 +37,8 @@ class Options:
     seconds: float
     #: make one run per arm first that is not counted, so that no arm pays for a cold prompt cache
     warmup: bool = False
+    #: the program that starts the server of the arms with the server (empty: the one of this installation), to compare two installed versions
+    server: str = ""
 
 
 Plan = list[tuple[int, "Task", str]]
@@ -121,7 +122,7 @@ def one_run(
     with tempfile.TemporaryDirectory() as folder:
         scratch = Path(folder)
         target = _prepared(options.project, scratch, task)
-        text = agent.server_config(arm, scratch / "server")
+        text = agent.server_config(arm, scratch / "server", options.server)
         config = None
         if text is not None:
             config = scratch / "mcp.json"
@@ -189,7 +190,10 @@ def execute(
     """Make the planned runs that the CSV file of the output folder does not have yet, and return all rows; `say` gets one line per run."""
     options.out.mkdir(parents=True, exist_ok=True)
     saved.write_environment(
-        options.out / "environment.json", project=options.project, model=options.model
+        options.out / "environment.json",
+        project=options.project,
+        model=options.model,
+        server=options.server,
     )
     csv_path = options.out / CSV_NAME
     rows = report.read(csv_path)

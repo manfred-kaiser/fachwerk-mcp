@@ -73,8 +73,10 @@ def save(
         shutil.copytree(server_state, record / "server-state", dirs_exist_ok=True)
 
 
-def write_environment(path: Path, *, project: Path, model: str) -> None:
-    """Write what the measurement ran with: the versions of this server and of Python, the project and the model.
+def write_environment(
+    path: Path, *, project: Path, model: str, server: str = ""
+) -> None:
+    """Write what the measurement ran with: the versions of this program and of Python, the project and the model, and the server of the arms with the server when one was named.
 
     The version of Claude Code is in the first event of every raw stream.
     """
@@ -85,4 +87,17 @@ def write_environment(path: Path, *, project: Path, model: str) -> None:
         "project": str(project),
         "model": model,
     }
+    if server:
+        facts["server_command"] = server
+        try:
+            done = subprocess.run(  # noqa: S603  # nosec B603 - the program the user named, asked for its version
+                [server, "--version"],
+                capture_output=True,
+                text=True,
+                check=False,
+                stdin=subprocess.DEVNULL,
+            )
+            facts["server_version"] = done.stdout.strip()
+        except OSError:
+            facts["server_version"] = ""
     path.write_text(json.dumps(facts, indent=2) + "\n", encoding="utf-8")

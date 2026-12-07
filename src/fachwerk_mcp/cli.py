@@ -234,6 +234,11 @@ def _add_measure(add_parser: Callable[..., argparse.ArgumentParser]) -> None:
         action="store_true",
         help="make one run per arm first that is not counted, so that no arm pays for a cold prompt cache",
     )
+    measure.add_argument(
+        "--server",
+        default="",
+        help="the program that starts the server for the arms with the server (default: the one of this installation); to compare two installed versions",
+    )
     measure.add_argument("--yes", action="store_true", help="start without asking")
     measure.add_argument(
         "--dry-run", action="store_true", help="only say what would be run"
@@ -439,6 +444,10 @@ def _measure_options(
     if args.runs < 1:
         message = "--runs must be at least 1"
         raise measure_tasks.MeasureError(message)
+    server = shutil.which(args.server) or "" if args.server else ""
+    if args.server and not server:
+        message = f"--server: {args.server} is not a program that can be started"
+        raise measure_tasks.MeasureError(message)
     project = (args.project or Path.cwd()).expanduser().resolve()
     stamp = dt.datetime.now(tz=dt.UTC).strftime("%Y-%m-%d")
     out = (args.out or Path.cwd() / f"fachwerk-measure-{stamp}").expanduser().resolve()
@@ -451,6 +460,7 @@ def _measure_options(
         budget=args.max_budget,
         seconds=args.timeout,
         warmup=args.warmup,
+        server=server,
     )
 
 

@@ -68,3 +68,15 @@ def fake_claude(
     script.chmod(script.stat().st_mode | stat.S_IXUSR)
     monkeypatch.setenv("PATH", f"{bin_folder}:/usr/bin:/bin")
     return record
+
+
+def fake_server(folder: Path, version: str = "9.9.9") -> Path:
+    """Return a program that answers `--version` the way the server does; the arms with the server only name it in their configuration."""
+    script = folder / "old-fachwerk" / "fachwerk-mcp"
+    script.parent.mkdir()
+    script.write_text(
+        f'#!/bin/sh\necho "fachwerk-mcp {version}"\n',
+        encoding="utf-8",
+    )
+    script.chmod(script.stat().st_mode | stat.S_IXUSR)
+    return script

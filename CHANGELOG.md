@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - `fachwerk-mcp measure` keeps a folder per run (command, stderr, diff, final working copy, check output, server state) and adds the cost in dollars and the cache tokens to `runs.csv`; `--warmup` makes one run per arm first that is not counted.
+- `fachwerk-mcp measure --server PROGRAM` names the server of the arms with the server, to compare two installed versions.
 
 ## [0.2.0] - 2026-12-06
 

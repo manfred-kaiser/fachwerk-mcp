@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import json
 from typing import TYPE_CHECKING
 
 import pytest
@@ -116,6 +117,36 @@ def test_an_unknown_arm_is_reported(
     support.fake_claude(tmp_path, monkeypatch)
     assert cli.main(arguments(tmp_path, "--yes", "--arms", "own,fast")) == 2
     assert "unknown arm 'fast'" in capsys.readouterr().err
+
+
+def test_a_server_that_cannot_be_started_is_reported(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    support.fake_claude(tmp_path, monkeypatch)
+    assert cli.main(arguments(tmp_path, "--yes", "--server", "/no/such/server")) == 2
+    assert "--server: /no/such/server is not a program" in capsys.readouterr().err
+
+
+def test_a_named_server_is_used_by_the_arms_with_the_server_and_recorded(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    support.fake_claude(tmp_path, monkeypatch)
+    server = support.fake_server(tmp_path, "9.9.9")
+    extra = ("--yes", "--runs", "1", "--server", str(server))
+    assert cli.main(arguments(tmp_path, *extra)) == 0
+    out = tmp_path / "out"
+    environment = json.loads((out / "environment.json").read_text(encoding="utf-8"))
+    assert environment["server_command"] == str(server)
+    assert environment["server_version"] == "fachwerk-mcp 9.9.9"
+    entry = json.loads(
+        (out / "runs" / "write-marker-always-1" / "mcp.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    assert entry["mcpServers"]["fachwerk"]["command"] == str(server)
+    assert not (out / "runs" / "write-marker-own-1" / "mcp.json").exists()
 
 
 def test_a_missing_claude_is_reported(

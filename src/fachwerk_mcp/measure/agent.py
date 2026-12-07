@@ -23,14 +23,17 @@ SERVER_TOOLS: Final = "mcp__fachwerk"
 STATE_FOLDERS: Final = ("STATE", "CONFIG", "CACHE")
 
 
-def server_config(arm: str, state: Path) -> str | None:
+def server_config(arm: str, state: Path, server: str = "") -> str | None:
     """Return the MCP configuration (JSON) for an arm; None for the arm without the server.
 
-    The server gets its own state, configuration and cache folders under `state`, so no run learns from an earlier one.
+    The server gets its own state, configuration and cache folders under `state`, so no run learns from an earlier one. `server` is the program that starts the server (a path); empty takes the entry that `init` writes for this installation.
     """
     if arm == OWN:
         return None
     entry = config_lines.claude_code_entry()
+    if server:
+        entry["command"] = server
+        entry["args"] = ["stdio"]
     entry["env"] = {
         f"XDG_{name}_HOME": str(state / name.lower()) for name in STATE_FOLDERS
     }
@@ -99,7 +102,11 @@ def run(
     except subprocess.TimeoutExpired as error:
         # the output of a run that timed out can be bytes or missing
         partial = [
-            part.decode("utf-8", errors="replace") if isinstance(part, bytes) else part or ""
+            (
+                part.decode("utf-8", errors="replace")
+                if isinstance(part, bytes)
+                else part or ""
+            )
             for part in (error.stdout, error.stderr)
         ]
         if stderr_to is not None:

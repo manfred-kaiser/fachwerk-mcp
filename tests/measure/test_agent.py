@@ -24,6 +24,15 @@ def test_the_arms_with_the_server_differ_in_always_load(tmp_path: Path) -> None:
     assert entry["env"]["XDG_CONFIG_HOME"] == str(tmp_path / "config")
 
 
+def test_a_named_server_replaces_the_command_of_the_entry(tmp_path: Path) -> None:
+    text = agent.server_config(agent.ALWAYS, tmp_path, "/opt/old/fachwerk-mcp")
+    entry = json.loads(text or "")["mcpServers"]["fachwerk"]
+    assert entry["command"] == "/opt/old/fachwerk-mcp"
+    assert entry["args"] == ["stdio"]
+    assert entry["alwaysLoad"] is True
+    assert entry["env"]["XDG_STATE_HOME"] == str(tmp_path / "state")
+
+
 def test_the_command_limits_tools_settings_and_budget(tmp_path: Path) -> None:
     config = tmp_path / "mcp.json"
     words = agent.command(
