@@ -40,7 +40,7 @@ Sonnet in Claude Code, four tasks on [ssh-mitm](https://github.com/ssh-mitm/ssh-
 | Callers of a function | 6.0 turns, $0.061 | **3.0 turns, $0.046** | 50 % turns, 26 % cost |
 | Rename over three files | 15.2 turns, $0.084 | **5.4 turns, $0.062** | 65 % turns, 26 % cost |
 | Change a signature | 16.2 turns, $0.111 | **7.2 turns, $0.088** | 56 % turns, 21 % cost |
-| Find a cause in the source | 16.8 turns, $0.177 | **14.0 turns, $0.151** | 16 % turns, 14 % cost |
+| Find and fix a cause in the source | 16.8 turns, $0.177 | **14.0 turns, $0.151** | 16 % turns, 14 % cost |
 
 Cost is an API-price estimate. The tool descriptions add about 6,600 tokens to the first turn. One model, one project; turns and cost, not code quality. [The record](https://github.com/manfred-kaiser/fachwerk-mcp/blob/main/docs/measurements-0.3.md) has setup, prompts, checks and data; `fachwerk-mcp measure` runs your own tasks on your own project.
 
