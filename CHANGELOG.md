@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-07
+
 ### Fixed
 
 - `code_edit_file` accepts a field put in front of a method and a text that reaches from the end of a class into the code behind it.

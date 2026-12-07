@@ -4,7 +4,7 @@ requires = [ "hatchling==1.32.4" ]
 
 [project]
 name = "fachwerk-mcp"
-version = "0.3.0.dev0"
+version = "0.3.0"
 description = "MCP server for Python projects: every edit of a coding agent is checked (syntax, structure, ruff, insecure patterns) before it is written, with ty advice"
 readme = "README.md"
 keywords = [ "agents", "language-server", "lsp", "mcp", "model-context-protocol", "python", "ruff", "ty" ]
@@ -235,7 +235,7 @@ unknown-argument = "error"
 exclude = [ "tests/fixtures" ]
 
 [tool.bumpversion]
-current_version = "0.3.0.dev0"
+current_version = "0.3.0"
 commit = false
 tag = false
 allow_dirty = true
