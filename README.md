@@ -106,28 +106,17 @@ In a test on four projects, the blocking rules refused none of 867 harmless chan
 ## Related research
 
 Published work on coding agents mostly points the same way as the measurement. Most are 2026 preprints, not peer reviewed unless noted, summarised from their abstracts. None tests these tools.
-
-### Turns and context drive the cost of a run
-
 - [TurnCost](https://arxiv.org/abs/2610.15093) (Kumar, Pandey): in 600 coding-agent trajectories, the turn count explains 84% of the variance in log cost, the size of the observations 4%. The authors do not show that turns can be removed without losing task success; here every run was checked for success.
 - [The Limits of Long-Context Reasoning in Automated Bug Fixing](https://arxiv.org/abs/2602.16069) (Raju et al., ICLR 2026 workshop): successful agent trajectories usually stay under 20k to 30k tokens, and longer accumulated context correlates with lower success. [Understanding Code Agent Behaviour](https://arxiv.org/abs/2511.00197) (Majgaonkar et al.) found failed trajectories consistently longer than successful ones. Both are correlations: a hard task also makes a long one.
-
-### Named code entities and purpose-built tools help
-
 - [SWE-agent](https://arxiv.org/abs/2405.15793) (Yang et al., NeurIPS 2024): language-model agents need interfaces designed for them, much as developers need IDEs.
 - [CODESTRUCT](https://arxiv.org/abs/2604.05407) (Kim et al., accepted at ACL 2026): an agent that reads and edits named code entities (AST nodes) instead of text spans improves Pass@1 by 1.2 to 5.0% and uses 12 to 38% fewer tokens for most models on SWE-Bench Verified.
 - [Formal Architecture Descriptors as Navigation Primitives](https://arxiv.org/abs/2604.13108) (Jin): giving the agent the architecture of the code reduces navigation steps by 33 to 44% in 24 localization tasks (one model, Claude Sonnet 4.6).
 - [Code Isn't Memory](https://arxiv.org/abs/2606.22417) (Bhola et al.): a structural codebase index had a lower cost per solved task than an agentic-grep baseline (compared across two agent harnesses; model fixed at Claude Opus 4.7, three seeds). The authors expect the benefit where changes span several files.
-
-### Checking before writing
-
 - [Look Before You Leap: Pre-Action Verification for LLM Agents](https://arxiv.org/abs/2609.11957) (Althoubi): a cheap, deterministic check before an action takes effect caught 95.8% of invalid shell commands at 10.0% false positives. In its benchmark, edits addressed by function name hit the wrong function in 12.7% of cases; the structure check does not catch that, it only stops an edit that leaves the definition it names.
 - [V³AST-Bench](https://arxiv.org/abs/2610.35188) (Feng et al.): in 86,496 runs of 11 models in 5 harnesses, recognising a risk does not reliably stop a harmful action. The gate checks before anything is written, so it does not depend on the agent noticing the risk.
 - [AI Coding Agents Need Better Compiler Remarks](https://arxiv.org/abs/2604.13927) (Deo et al., a 3-page workshop paper): precise compiler remarks gave a 3.3 times higher success rate in compiler-optimisation tasks. The answers of the gate name rule, line and a safe alternative in the same spirit.
-
-### Cost, and where plain tools are enough
-
 - [Does a Language Server Save Tokens for Coding Agents?](https://arxiv.org/abs/2608.13568) (Xu): a preliminary study on Python and TypeScript with three Claude models, which found the answer "conditional and usually negative". Models default to grep for named symbols, and an added language server cost 6 to 118% more tokens. In multi-file renames grep solved every task, while a language server that only returns locations failed about three quarters of them by missing a call site. fachwerk-mcp answers references from its own index, and `code_rename_symbol` edits the files and lists what it left alone; the paper does not test that design.
+- [How Much Static Structure Do Code Agents Need?](https://arxiv.org/abs/2606.26979) (CodeAnchor): in a pilot on 20 SWE-bench tasks, agents rarely used an optional call-graph tool and relied on grep. fachwerk-mcp loads its tools from the first turn, so the agent has them without having to ask for them.
 - [Tool Attention Is All You Need](https://arxiv.org/abs/2604.21816) (Sadani, Kumar): loading every tool description up front costs tokens on every turn, estimated at 10k to 60k with several servers (projections, not measurements). The descriptions of fachwerk-mcp are about 9,000 tokens, and the runs above include them.
 - [An Empirical Study of Harness Design for Coding Agents](https://arxiv.org/abs/2609.20804) (Fan et al.) and [Context Has a Price](https://arxiv.org/abs/2611.22238) (Yang et al.) both say turns are not the whole bill. Predefined tools help models that are weak with bash, strong bash users do well with bash alone, and with prefix caching shorter prompts do not guarantee cheaper runs. All three models gained on the symbol tasks here; the measurement counts turns and tokens, not prices.
 
