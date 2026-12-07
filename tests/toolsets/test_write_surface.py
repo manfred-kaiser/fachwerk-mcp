@@ -36,6 +36,65 @@ def pricing(shop: Path) -> str:
     return (shop / "shop" / "pricing.py").read_text(encoding="utf-8")
 
 
+def project_files(root: Path) -> dict[str, str]:
+    return {
+        path.relative_to(root).as_posix(): path.read_text(encoding="utf-8")
+        for path in sorted(root.rglob("*"))
+        if path.is_file()
+    }
+
+
+DRY_RUNS = [
+    (
+        "code_replace_symbol",
+        {"target": "shop/pricing.py:net", "new": NEW_NET},
+        "+    return (gross * 100) // (100 + rate)",
+    ),
+    (
+        "code_replace_in_symbol",
+        {
+            "target": "shop/pricing.py:vat",
+            "old": "Return the VAT part.",
+            "new": "Return the tax part.",
+        },
+        '+    """Return the tax part."""',
+    ),
+    (
+        "code_add_code",
+        {
+            "target": "shop/pricing.py",
+            "new": "def gross(price: int) -> int:\n    return price",
+            "where": "end",
+        },
+        "+def gross(price: int) -> int:",
+    ),
+    (
+        "code_edit_file",
+        {
+            "target": "shop/pricing.py",
+            "old": "Return the net price.",
+            "new": "Return the net amount.",
+        },
+        '+    """Return the net amount."""',
+    ),
+    (
+        "code_write_file",
+        {"target": "shop/fresh.py", "new": "VALUE = 1\n"},
+        "shop/fresh.py would be created.",
+    ),
+    (
+        "code_delete_symbol",
+        {"target": "shop/pricing.py:vat", "force": True},
+        "-def vat(gross: int, rate: int = 20) -> int:",
+    ),
+    (
+        "code_delete_file",
+        {"target": "tests/test_pricing.py"},
+        "tests/test_pricing.py would be deleted.",
+    ),
+]
+
+
 @pytest.mark.anyio
 async def test_the_tools_have_the_names_of_the_new_vocabulary(
     dirs: Dirs, shop: Path
@@ -49,11 +108,13 @@ async def test_the_tools_have_the_names_of_the_new_vocabulary(
         "new",
         "regex",
         "all_matches",
+        "dry_run",
         "project",
     ]
     assert list(tools["code_replace_symbol"].input_schema["properties"]) == [
         "target",
         "new",
+        "dry_run",
         "project",
     ]
     assert "ops" in tools["code_apply_changes"].input_schema["properties"]
@@ -358,3 +419,65 @@ async def test_a_change_is_taken_back(dirs: Dirs, shop: Path) -> None:
         failed, text = await call(client, "code_undo_changes")
     assert not failed, text
     assert pricing(shop) == PRICING
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("tool", "arguments", "expected"), DRY_RUNS, ids=[case[0] for case in DRY_RUNS]
+)
+async def test_a_dry_run_shows_the_change_and_writes_nothing(
+    dirs: Dirs,
+    shop: Path,
+    tool: str,
+    arguments: dict[str, object],
+    expected: str,
+) -> None:
+    before = project_files(shop)
+    async with Client(make_server(dirs, shop)) as client:
+        failed, text = await call(client, tool, dry_run=True, **arguments)
+        assert not failed, text
+        lines = text.splitlines()
+        assert lines[0] == "Preview, nothing was written"
+        assert lines[1].startswith("Target: ")
+        assert expected in text
+        assert project_files(shop) == before
+        failed, undo = await call(client, "code_undo_changes")
+        assert failed
+        assert "There is nothing to undo" in undo
+        failed, text = await call(client, tool, **arguments)
+        assert not failed, text
+        assert not text.startswith("Preview")
+    assert project_files(shop) != before
+
+
+@pytest.mark.anyio
+async def test_a_dry_run_is_refused_when_the_gate_would_refuse(
+    dirs: Dirs, shop: Path
+) -> None:
+    async with Client(make_server(dirs, shop)) as client:
+        failed, text = await call(
+            client,
+            "code_replace_symbol",
+            target="shop/pricing.py:net",
+            new="def net(gross: int) -> int:\n    return gross +\n",
+            dry_run=True,
+        )
+    assert failed
+    assert "Target: shop/pricing.py:net (lines 4-6)" in text
+    assert "not valid Python" in text
+    assert pricing(shop) == PRICING
+
+
+@pytest.mark.anyio
+async def test_a_dry_run_that_changes_nothing_says_so(dirs: Dirs, shop: Path) -> None:
+    async with Client(make_server(dirs, shop)) as client:
+        failed, text = await call(
+            client,
+            "code_edit_file",
+            target="shop/pricing.py",
+            old="Return the net price.",
+            new="Return the net price.",
+            dry_run=True,
+        )
+    assert not failed, text
+    assert "No change: shop/pricing.py is already like this." in text

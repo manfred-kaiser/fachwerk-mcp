@@ -11,6 +11,7 @@ import re
 from typing import TYPE_CHECKING, Any, Final
 
 from fachwerk_mcp.code import selector
+from fachwerk_mcp.code.replace import PREVIEW_MARK
 from fachwerk_mcp.code.toolbox import ToolError, targets
 
 if TYPE_CHECKING:
@@ -52,17 +53,27 @@ class WriteSurface:  # pylint: disable=too-many-public-methods
 
     # --- the tools ---
 
-    def replace_symbol(self, target: str, new: str) -> str:
+    def replace_symbol(
+        self,
+        target: str,
+        new: str,
+        dry_run: bool = False,  # noqa: FBT001, FBT002 - a parameter of the tool
+    ) -> str:
         """Change Python files only with the write tools, not an editor or shell: only they check. Replace a whole definition (function, method, class) or a module or class level variable. You pass only the code; the system indents it (it does not format) and checks it.
 
         Args:
             target: the definition: `path.py:Class.method` (`#2` for the second of a name that the file defines twice), or its name when that is unique in the project
             new: the complete new definition (decorators included); no placeholder comments; new definitions beside it (same class or module, not in the file yet) are part of the call
+            dry_run: only check and show what the call would change, write nothing
 
         """
         found = self._definition(target)
         rel, symbol = self._file_and_symbol(found)
-        return self._run(found, lambda: self._box.replace_symbol(rel, symbol, new))
+        return self._run(
+            found,
+            lambda: self._box.replace_symbol(rel, symbol, new),
+            dry_run=dry_run,
+        )
 
     def replace_in_symbol(
         self,
@@ -71,6 +82,7 @@ class WriteSurface:  # pylint: disable=too-many-public-methods
         new: str,
         regex: bool = False,  # noqa: FBT001, FBT002 - a parameter of the tool
         all_matches: bool = False,  # noqa: FBT001, FBT002 - a parameter of the tool
+        dry_run: bool = False,  # noqa: FBT001, FBT002 - a parameter of the tool
     ) -> str:
         r"""Replace a piece of text (exactly once) inside one definition or variable. Nothing outside the definition can change.
 
@@ -82,6 +94,7 @@ class WriteSurface:  # pylint: disable=too-many-public-methods
             new: the new text (`\1` may stand for a group with `regex`)
             regex: `old` is a regular expression and `new` may contain \1
             all_matches: replace every place the text occurs (or every match with regex), not only a single one
+            dry_run: only check and show what the call would change, write nothing
 
         """
         found = self._definition(target)
@@ -92,9 +105,16 @@ class WriteSurface:  # pylint: disable=too-many-public-methods
             lambda: self._box.replace_in_symbol(
                 rel, symbol, old, new, mode, all_matches
             ),
+            dry_run=dry_run,
         )
 
-    def add_code(self, target: str, new: str, where: str = "after") -> str:
+    def add_code(
+        self,
+        target: str,
+        new: str,
+        where: str = "after",
+        dry_run: bool = False,  # noqa: FBT001, FBT002 - a parameter of the tool
+    ) -> str:
         """Change Python files only with the write tools, not an editor or shell: only they check. Insert new code. With a definition as `target`: `before` or `after` put it next to the definition, `start` at the beginning of its body (a field), `end` at the end of its body (a method). With a file as `target`: `start` is the import block, otherwise the end of the file.
 
         Use it for a new function, method, field or import. A definition that already exists is refused: change it with replace_symbol. The system indents the code (it does not format) and checks it.
@@ -103,6 +123,7 @@ class WriteSurface:  # pylint: disable=too-many-public-methods
             target: the definition the place refers to (`path.py:Class.method`), or the Python file as a whole (a file that does not exist is created)
             new: the code to insert
             where: before, after, start or end
+            dry_run: only check and show what the call would change, write nothing
 
         """
         try:
@@ -112,6 +133,7 @@ class WriteSurface:  # pylint: disable=too-many-public-methods
             return self._run(
                 f"Target: {path} (new file)",
                 lambda: self._box.add_code(path, new, "", where),
+                dry_run=dry_run,
             )
         if found.kind == targets.SYMBOL:
             rel, symbol = self._file_and_symbol(found)
@@ -119,7 +141,11 @@ class WriteSurface:  # pylint: disable=too-many-public-methods
             rel, symbol = found.rel, ""
         else:
             raise self._needs(target, "add_code", "a definition or a Python file")
-        return self._run(found, lambda: self._box.add_code(rel, new, symbol, where))
+        return self._run(
+            found,
+            lambda: self._box.add_code(rel, new, symbol, where),
+            dry_run=dry_run,
+        )
 
     def edit_file(
         self,
@@ -128,6 +154,7 @@ class WriteSurface:  # pylint: disable=too-many-public-methods
         new: str,
         regex: bool = False,  # noqa: FBT001, FBT002 - a parameter of the tool
         all_matches: bool = False,  # noqa: FBT001, FBT002 - a parameter of the tool
+        dry_run: bool = False,  # noqa: FBT001, FBT002 - a parameter of the tool
     ) -> str:
         r"""Change Python files only with the write tools, not an editor or shell: only they check. Replace a piece of text (exactly once, or every occurrence with all_matches) in a Python file (.py, .pyi).
 
@@ -137,6 +164,7 @@ class WriteSurface:  # pylint: disable=too-many-public-methods
             new: the new text (with regex it may contain \1)
             regex: `old` is a regular expression and `new` may contain \1
             all_matches: replace every place the text occurs (or every match with regex), not only a single one
+            dry_run: only check and show what the call would change, write nothing
 
         """
         found = self._file(target, "edit_file")
@@ -144,14 +172,21 @@ class WriteSurface:  # pylint: disable=too-many-public-methods
         return self._run(
             found,
             lambda: self._box.edit_file(found.rel, old, new, mode, all_matches),
+            dry_run=dry_run,
         )
 
-    def write_file(self, target: str, new: str) -> str:
+    def write_file(
+        self,
+        target: str,
+        new: str,
+        dry_run: bool = False,  # noqa: FBT001, FBT002 - a parameter of the tool
+    ) -> str:
         """Change Python files only with the write tools, not an editor or shell: only they check. Create a new Python file (.py, .pyi). Change existing Python code with replace_symbol, replace_in_symbol, edit_file or add_code.
 
         Args:
             target: the new Python file, relative to the project
             new: the whole text of the file
+            dry_run: only check and show what the call would change, write nothing
 
         """
         parsed = selector.parse(target)
@@ -159,13 +194,16 @@ class WriteSurface:  # pylint: disable=too-many-public-methods
             raise self._needs(target, "write_file", "a file path")
         path = parsed.path or parsed.text
         return self._run(
-            f"Target: {path} (new file)", lambda: self._box.write_file(path, new)
+            f"Target: {path} (new file)",
+            lambda: self._box.write_file(path, new),
+            dry_run=dry_run,
         )
 
     def delete_symbol(
         self,
         target: str,
         force: bool = False,  # noqa: FBT001, FBT002 - a parameter of the tool
+        dry_run: bool = False,  # noqa: FBT001, FBT002 - a parameter of the tool
     ) -> str:
         """Delete a whole definition (function, class, method, module variable) with its decorators; while it is still used nothing happens, unless force=true.
 
@@ -174,23 +212,37 @@ class WriteSurface:  # pylint: disable=too-many-public-methods
         Args:
             target: the definition: `path.py:Class.method`, or its name when that is unique in the project
             force: delete even when there are uses (they are named afterwards)
+            dry_run: only check and show what the call would change, write nothing
 
         """
         found = self._definition(target)
         rel, symbol = self._file_and_symbol(found)
-        return self._run(found, lambda: self._box.delete_symbol(rel, symbol, force))
+        return self._run(
+            found,
+            lambda: self._box.delete_symbol(rel, symbol, force),
+            dry_run=dry_run,
+        )
 
-    def delete_file(self, target: str) -> str:
+    def delete_file(
+        self,
+        target: str,
+        dry_run: bool = False,  # noqa: FBT001, FBT002 - a parameter of the tool
+    ) -> str:
         """Delete a Python file (.py, .pyi) of the project (undo_changes brings it back) and name the files that import it; a deletion that breaks the types of a file that uses it is refused.
 
         Folders are not deleted. Files that look like credentials are never touched.
 
         Args:
             target: the Python file, relative to the project
+            dry_run: only show what the call would delete, write nothing
 
         """
         found = self._file(target, "delete_file")
-        return self._run(found, lambda: self._box.delete_file(found.rel))
+        return self._run(
+            found,
+            lambda: self._box.delete_file(found.rel),
+            dry_run=dry_run,
+        )
 
     def move_file(self, target: str, new: str) -> str:
         """Move or rename a Python file and fix the imports of the other files (relative ones too) and the relative imports of the file itself; anything else that names the old name stays and is listed.
@@ -334,14 +386,26 @@ class WriteSurface:  # pylint: disable=too-many-public-methods
             return f"Target: {rel}:{record['q']} (lines {record['l']}-{record['e']})"
         return f"Target: {found.rel}"
 
-    def _run(self, found: Resolved | str, call: Callable[[], str]) -> str:
-        """Run the call of the toolbox; the answer, a refusal text and the message of a `ToolError` start with the line that says what the target was."""
+    def _run(
+        self,
+        found: Resolved | str,
+        call: Callable[[], str],
+        *,
+        dry_run: bool = False,
+    ) -> str:
+        """Run the call of the toolbox; the answer, a refusal text and the message of a `ToolError` start with the line that says what the target was (the answer of a preview starts with its mark, and the line comes next)."""
         echo = found if isinstance(found, str) else self._echo(found)
+        self._box.preview = dry_run
         try:
             text = str(call())
         except ToolError as error:
             msg = f"{echo}\n{error}"
             raise ToolError(msg) from None
+        finally:
+            self._box.preview = False
+        if text.startswith(PREVIEW_MARK):
+            first, _, rest = text.partition("\n")
+            return f"{first}\n{echo}\n{rest}"
         return f"{echo}\n{text}"
 
     @staticmethod

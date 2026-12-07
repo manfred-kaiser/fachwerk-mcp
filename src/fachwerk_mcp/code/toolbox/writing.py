@@ -11,6 +11,7 @@ the report. The report names what the gate checked, what is still open (advice) 
 from __future__ import annotations
 
 import ast
+import difflib
 import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
@@ -39,6 +40,7 @@ from fachwerk_mcp.code.regex_edit import (
     regex_matches,
     regex_replace,
 )
+from fachwerk_mcp.code.replace import PREVIEW_MARK
 from fachwerk_mcp.code.search import source_lines
 from fachwerk_mcp.code.toolbox.constants import (
     NOTHING_WRITTEN_TEXT,
@@ -66,6 +68,8 @@ NOT_FOUND = (
     + NOTHING_WRITTEN_TEXT
 )
 WHERE_VALUES = {"before", "after", "start", "end"}
+#: most lines of the diff that the preview of a write shows
+PREVIEW_DIFF_LINES = 60
 
 
 @dataclass
@@ -125,11 +129,37 @@ class Writing(ToolboxSurface):
         expect: tuple[str, str] | None = None,
         intended: dict[str, str] | None = None,
     ) -> str:
-        """Run a result through the gate (one call: syntax, structure, lint), write it, refresh the index and the language server, remember the change for the checkpoint; return the report for the model."""
+        """Run a result through the gate (one call: syntax, structure, lint), write it, refresh the index and the language server, remember the change for the checkpoint; return the report for the model. In a preview it stops after the gate and says what it would do."""
         verdict = self.gate.check(rel, before, after, expect, intended)
         if verdict.blocked:
             raise ToolError(verdict.blocked)
+        if self.preview:
+            return self._preview(rel, before, verdict)
         return self._commit(rel, before, verdict, expect)
+
+    @staticmethod
+    def _preview(rel: str, before: str, verdict: Verdict) -> str:
+        """Return what a write would do, and write nothing: the report of the gate and the change as a diff (cut after `PREVIEW_DIFF_LINES` lines)."""
+        after = verdict.text
+        if after == before:
+            return f"{PREVIEW_MARK}\nNo change: {rel} is already like this."
+        diff = list(
+            difflib.unified_diff(
+                before.splitlines(),
+                after.splitlines(),
+                f"a/{rel}",
+                f"b/{rel}",
+                lineterm="",
+                n=2,
+            )
+        )
+        more = len(diff) - PREVIEW_DIFF_LINES
+        shown = "\n".join(diff[:PREVIEW_DIFF_LINES])
+        tail = f"\n[+{more} more lines]" if more > 0 else ""
+        verb = "changed" if before else "created"
+        return (
+            f"{PREVIEW_MARK}\n{rel} would be {verb}.\n{verdict.report()}\n{shown}{tail}"
+        )
 
     def _commit(
         self,
@@ -141,6 +171,10 @@ class Writing(ToolboxSurface):
         follow: bool = True,
     ) -> str:
         """Write a checked text, and build the answer (with the facts about what the change touches, unless the caller adds them for several files)."""
+        # a path that reaches the write in a preview is a mistake: refuse instead of writing
+        if self.preview:
+            msg = "A preview must not write. Nothing was written."
+            raise ToolError(msg)
         after = verdict.text
         if after == before:
             return f"No change: {rel} is already like this."

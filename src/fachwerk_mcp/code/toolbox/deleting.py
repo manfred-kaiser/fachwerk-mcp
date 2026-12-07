@@ -22,6 +22,7 @@ from fachwerk_mcp.code.pyast import (
 )
 from fachwerk_mcp.code.refs import RefTarget
 from fachwerk_mcp.code.rename import refs_to_notes, split_by_sureness
+from fachwerk_mcp.code.replace import PREVIEW_MARK
 from fachwerk_mcp.code.toolbox.constants import (
     IMPORT_CHECK_FILES,
     IMPORT_PROBLEMS_SHOWN,
@@ -293,6 +294,8 @@ class Deleting(ToolboxSurface):
         if isinstance(plan, str):
             return plan
         text = self.write(rel, before, plan.after, None, {})
+        if self.preview:
+            return text
         still = self._still_used(rel, wanted.rsplit(".", 1)[-1].split("#")[0])
         if still:
             text += "\n" + still
@@ -325,6 +328,21 @@ class Deleting(ToolboxSurface):
         indexed = rel in self.index.files
         importers = self.index.importers(rel) if indexed else []
         modules = self.index.targets(rel) if indexed else set()
+        shown = importers[:STILL_FILES]
+        warning = (
+            f"\nWarning: imported by {len(importers)} files: "
+            + ", ".join(shown)
+            + (
+                f" (+{len(importers) - len(shown)} more)"
+                if len(importers) > len(shown)
+                else ""
+            )
+            + ". Check or adapt."
+            if importers
+            else ""
+        )
+        if self.preview:
+            return f"{PREVIEW_MARK}\n{rel} would be deleted.{warning}"
         self.files.delete(rel)
         self._tell_servers([rel], deleted=True)
         self.version += 1
@@ -334,16 +352,4 @@ class Deleting(ToolboxSurface):
             self.index.refresh(rel)
         if not importers:
             return f"{rel} deleted."
-        shown = importers[:STILL_FILES]
-        return (
-            f"{rel} deleted."
-            f"\nWarning: imported by {len(importers)} files: "
-            + ", ".join(shown)
-            + (
-                f" (+{len(importers) - len(shown)} more)"
-                if len(importers) > len(shown)
-                else ""
-            )
-            + ". Check or adapt."
-            + self._broken_imports(importers, modules)
-        )
+        return f"{rel} deleted.{warning}" + self._broken_imports(importers, modules)

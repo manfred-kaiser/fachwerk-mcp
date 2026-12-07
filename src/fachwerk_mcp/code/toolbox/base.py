@@ -96,6 +96,8 @@ class ToolboxBase:
     can_write: bool = True
     #: offer the tools that work by line number (off by default)
     line_tools: bool = False
+    #: set for the length of one call by the tool layer: a write goes through the gate and answers what it would do, but writes nothing
+    preview: bool = False
     #: the command of the test runner the user chose for the project, which the hints name (empty: the detected one)
     test_override: str = ""
     version: int = 0
