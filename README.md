@@ -1,5 +1,3 @@
-<!-- demo video goes here, above everything else -->
-
 <p align="center">
   <img src="https://raw.githubusercontent.com/manfred-kaiser/fachwerk-mcp/main/docs/_static/icon.svg" width="96" height="96" alt="fachwerk-mcp">
 </p>
@@ -17,6 +15,10 @@
   <a href="https://github.com/manfred-kaiser/fachwerk-mcp/actions/workflows/ci.yml"><img src="https://github.com/manfred-kaiser/fachwerk-mcp/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="https://github.com/manfred-kaiser/fachwerk-mcp/blob/main/LICENSE"><img src="https://img.shields.io/github/license/manfred-kaiser/fachwerk-mcp" alt="License"></a>
 </p>
+
+<!-- DEMO VIDEO: replace this comment with the video. On GitHub, drag the mp4 into the editor and put the
+     resulting https://github.com/user-attachments/assets/... URL on a line of its own. PyPI shows no video,
+     so add a silent GIF as a preview next to it. The numbers in the video are those of the table below. -->
 
 An MCP server for Python projects, for Claude Code, Codex, Cursor, OpenCode and VS Code. The agent finds, reads and renames code by name instead of searching text, and every change made with its write tools is checked before it is written.
 
