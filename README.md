@@ -52,7 +52,18 @@ Claude Code ran three tasks on a Python project of about 150 files ([ssh-mitm](h
 
 Time fell with the turns: 4 to 6 s less for callers, 10 to 14 s less for a rename. The bug fix needed about the same number of turns with and without the tools. The tool descriptions add about 9,000 tokens to the first turn; the symbol tasks still needed half the turns or fewer. A second set of three tasks (change a signature, add a required field, rename a member shared by other classes) showed the same for Opus and Sonnet, averaged over the three: Opus 7 turns instead of 11.7, Sonnet 7.2 instead of 12.5. Haiku needed 10 either way.
 
-One project, six tasks, 2 or 3 runs each; the measurement covers turns and tokens, not code quality. [The full record](https://github.com/manfred-kaiser/fachwerk-mcp/blob/main/docs/measurements.md) has the setup, prompts, checks and data of every run, and `fachwerk-mcp measure` runs your own tasks on your own project with the same method.
+Version 0.3.0 has 19 tools with one argument vocabulary instead of 37. Sonnet on four tasks of the same project, 5 to 8 runs per arm, 46 of 46 solved ([record](https://github.com/manfred-kaiser/fachwerk-mcp/blob/main/docs/measurements-0.3.md)):
+
+| Task | Own tools | 0.2 | 0.3 | Saving of 0.3 against own tools |
+|---|---|---|---|---|
+| Callers of a function | 6.0 turns | 3.0 | **3.0** | 50 % |
+| Rename over three files | 15.2 | 6.0 | **5.4** | 65 % |
+| Change a signature | 16.2 | 10.0 | **7.2** | 56 % |
+| Find a cause without the test naming it | 16.8 | not run | **14.0** | 16 % (interval 6 to 25 %) |
+
+The cost per run falls by 14 to 26 %. Against 0.2 only the signature task changed clearly (10.0 to 7.2 turns); the others stayed the same or fell slightly. The tasks are regular and the new tool texts are shorter as well as fewer, so the numbers do not say how much of the gain is the smaller set. The last task was repaired five times before it measured a search; its test used to name the cause.
+
+One project, six tasks, 2 or 3 runs each in the first series; the measurement covers turns and tokens, not code quality. [The full record](https://github.com/manfred-kaiser/fachwerk-mcp/blob/main/docs/measurements.md) has the setup, prompts, checks and data of every run, and `fachwerk-mcp measure` runs your own tasks on your own project with the same method.
 
 ## Tools
 
