@@ -43,6 +43,7 @@ from fachwerk_mcp.code.ty_guide import (
 from fachwerk_mcp.code.ty_setup import TyCache
 from fachwerk_mcp.concurrency import run_cancellable
 from fachwerk_mcp.lsp import config as lsp_config
+from fachwerk_mcp.lsp import interpreter
 from fachwerk_mcp.lsp.hub import ROLE_TYPES, LspHub
 from fachwerk_mcp.projectconfig import effective, store, tool_versions
 from fachwerk_mcp.projects.paths import DEFAULT_PROTECTED
@@ -217,6 +218,7 @@ class CodeRuntime:
             max_servers=settings.max_language_servers,
             idle_seconds=settings.language_server_idle_seconds,
             server_for=self._project_server,
+            python_for=self._project_python,
         )
         self.monitor = MONITOR if monitor is None else monitor
         self.call_seconds = CALL_SECONDS if call_seconds is None else call_seconds
@@ -247,6 +249,14 @@ class CodeRuntime:
         if not setup.program:
             return None
         return lsp_config.project_server(setup.program, setup.version, setup.defaults)
+
+    def _project_python(self, root: Path) -> str:
+        """Return the interpreter the language servers of a project use: the setting `python` of the project (an environment outside the project folder), else what the project has."""
+        dirs = self.state.dirs
+        setting = project_settings.load(
+            root, dirs.config_file, dirs.project_config(root)
+        ).python
+        return interpreter.resolve(root, setting=setting).python
 
     # -- who and what ------------------------------------------------------------
 

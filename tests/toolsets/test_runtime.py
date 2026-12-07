@@ -7,6 +7,7 @@ import json
 import logging
 import threading
 import time
+import venv
 from typing import TYPE_CHECKING, Any
 
 import anyio
@@ -16,6 +17,9 @@ from mcp.client import Client
 from fachwerk_mcp.calls.monitor import Monitor
 from fachwerk_mcp.code import abort
 from fachwerk_mcp.code.toolbox import Toolbox
+from fachwerk_mcp.projects.registry import ProjectRegistry
+from fachwerk_mcp.settings import Settings
+from fachwerk_mcp.state import AppState
 from fachwerk_mcp.toolsets.code import runtime as runtime_module
 from tests.toolsets.support import (
     NEW_NET,
@@ -294,3 +298,19 @@ def test_the_arguments_of_apply_changes_lose_the_prefix_of_the_tool_names() -> N
     assert runtime_module.normalize_arguments("apply_changes", broken) == {
         "ops": "not json"
     }
+
+
+def test_the_language_server_runs_with_the_python_setting_of_the_project(
+    dirs: Dirs, shop: Path, tmp_path: Path
+) -> None:
+    venv.create(tmp_path / "outside", with_pip=False)
+    python = tmp_path / "outside" / "bin" / "python"
+    configure(dirs, shop.resolve(), python=str(python))
+    settings = Settings(roots=(shop,))
+    runtime = runtime_module.CodeRuntime(
+        AppState(settings, dirs, ProjectRegistry(settings, dirs))
+    )
+    try:
+        assert runtime.hub.python_for(shop.resolve()) == str(python)
+    finally:
+        runtime.hub.close()
