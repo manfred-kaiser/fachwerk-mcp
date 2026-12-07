@@ -169,10 +169,10 @@ def test_broken_configuration_is_reported_not_raised(
 def _write_calls(tmp_path: Path) -> Path:
     state = tmp_path / "state" / "fachwerk-mcp"
     for tool, kind, seconds, arguments in [
-        ("code_read_file", "ok", 0.1, {"path": "a.py"}),
-        ("code_read_file", "ok", 0.2, {"path": "a.py"}),
-        ("code_read_file", "ok", 0.1, {"path": "a.py"}),
-        ("code_check_changed", "ok", 9.5, {}),
+        ("code_read", "ok", 0.1, {"path": "a.py"}),
+        ("code_read", "ok", 0.2, {"path": "a.py"}),
+        ("code_read", "ok", 0.1, {"path": "a.py"}),
+        ("code_check", "ok", 9.5, {}),
         ("code_replace_symbol", "refused", 0.0, {"name": "x"}),
     ]:
         call_log.record(
@@ -197,10 +197,10 @@ def test_calls_reports_counts_refusals_slow_calls_and_repeated_reads(
     assert main(["calls"]) == 0
     out = capsys.readouterr().out
     assert "5 calls, 4 without error" in out
-    assert "code_read_file" in out
+    assert "code_read" in out
     assert "refused" in out
     assert "Slow calls" in out
-    assert "code_check_changed" in out
+    assert "code_check" in out
     assert "Repeated reads" in out
     assert "3x" in out
     assert "a.py" not in out  # the arguments are never in the log
@@ -211,7 +211,7 @@ def test_calls_can_narrow_by_tool_and_threshold(
 ) -> None:
     monkeypatch.delenv(call_log.ENV, raising=False)
     _write_calls(tmp_path)
-    assert main(["calls", "--tool", "code_check_changed", "--slow", "20"]) == 0
+    assert main(["calls", "--tool", "code_check", "--slow", "20"]) == 0
     out = capsys.readouterr().out
     assert "1 calls, 1 without error" in out
     assert "Slow calls" not in out

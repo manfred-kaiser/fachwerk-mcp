@@ -78,7 +78,7 @@ async def test_the_proposal_is_a_tool_of_the_write_level_and_nothing_approves_it
         listed["config"].annotations and listed["config"].annotations.read_only_hint
     )
     assert set(listed["config"].input_schema["properties"]) == {
-        "changes",
+        "settings",
         "reason",
         "project",
     }
@@ -94,7 +94,7 @@ async def test_a_read_caller_can_read_the_settings_but_not_propose(
         proposed, message = await call(
             client,
             "config",
-            changes={"ignore": ["gen/"]},
+            settings={"ignore": ["gen/"]},
             reason="x",
         )
         status_failed, _ = await call(client, "fachwerk", topic="proposals")
@@ -144,7 +144,7 @@ async def test_an_accepted_proposal_is_applied_at_once(
         failed, text = await call(
             client,
             "config",
-            changes={"ignore": ["gen/"]},
+            settings={"ignore": ["gen/"]},
             reason="we want it tight",
         )
         _, got = await call(client, "fachwerk", topic="settings")
@@ -175,19 +175,19 @@ async def test_a_declined_proposal_is_not_applied_and_not_asked_again(
         _, first = await call(
             client,
             "config",
-            changes={"ignore": ["build/"]},
+            settings={"ignore": ["build/"]},
             reason="r",
         )
         _, again = await call(
             client,
             "config",
-            changes={"ignore": ["build/"]},
+            settings={"ignore": ["build/"]},
             reason="r",
         )
         _, other = await call(
             client,
             "config",
-            changes={"ignore": ["gen/"]},
+            settings={"ignore": ["gen/"]},
             reason="r",
         )
     assert "the user declined" in first
@@ -208,7 +208,7 @@ async def test_the_user_can_accept_the_form_and_still_not_apply(
         _, text = await call(
             client,
             "config",
-            changes={"ignore": ["build/"]},
+            settings={"ignore": ["build/"]},
             reason="r",
         )
     assert "the user declined" in text
@@ -225,7 +225,7 @@ async def test_a_question_without_an_answer_leaves_the_proposal_pending(
         _, text = await call(
             client,
             "config",
-            changes={"ignore": ["build/"]},
+            settings={"ignore": ["build/"]},
             reason="r",
         )
         _, status = await call(client, "fachwerk", topic="proposals")
@@ -244,7 +244,7 @@ async def test_a_client_that_cannot_ask_gets_a_pending_proposal_the_user_approve
         failed, text = await call(
             client,
             "config",
-            changes={"protected": ["*.secret"]},
+            settings={"protected": ["*.secret"]},
             reason="keys",
         )
         (shop / "token.secret").write_text("s3cret\n")
@@ -277,7 +277,7 @@ async def test_the_model_cannot_approve_by_calling_a_tool_with_a_proposal_id(
         _, text = await call(
             client,
             "config",
-            changes={"ignore": ["build/"]},
+            settings={"ignore": ["build/"]},
             reason="r",
         )
         ident = text.split("Proposal ")[1].split()[0]
@@ -312,7 +312,7 @@ async def test_proposals_that_widen_or_weaken_or_are_wrong_are_refused_without_a
 ) -> None:
     user = User("accept")
     async with Client(make_server(dirs, shop), elicitation_callback=user) as client:
-        failed, text = await call(client, "config", changes=changes, reason="r")
+        failed, text = await call(client, "config", settings=changes, reason="r")
         _, status = await call(client, "fachwerk", topic="proposals")
     assert failed
     assert "Not recorded" in text
@@ -328,7 +328,7 @@ async def test_a_proposal_may_arrive_as_json_text(dirs: Dirs, shop: Path) -> Non
         failed, text = await call(
             client,
             "config",
-            changes=json.dumps({"ignore": ["gen/"]}),
+            settings=json.dumps({"ignore": ["gen/"]}),
             reason="r",
         )
     assert not failed
@@ -345,7 +345,7 @@ async def test_the_audit_log_says_who_proposed_who_confirmed_and_what_changed(
         await call(
             client,
             "config",
-            changes={"ignore": ["gen/"]},
+            settings={"ignore": ["gen/"]},
             reason="generated",
         )
     # the first call of the project also records the tool versions
@@ -380,13 +380,13 @@ async def test_ignored_folders_leave_the_index_and_the_language_server_switch_re
     )
     user = User("accept")
     async with Client(make_server(dirs, shop), elicitation_callback=user) as client:
-        _, before = await call(client, "code_find", name="generated_thing")
-        await call(client, "config", changes={"ignore": ["gen/"]}, reason="r")
-        _, after = await call(client, "code_find", name="generated_thing")
+        _, before = await call(client, "code_find", query="generated_thing")
+        await call(client, "config", settings={"ignore": ["gen/"]}, reason="r")
+        _, after = await call(client, "code_find", query="generated_thing")
         await call(
             client,
             "config",
-            changes={"language_server": False},
+            settings={"language_server": False},
             reason="r",
         )
         failed, hover = await call(
@@ -411,8 +411,8 @@ async def test_the_tools_that_depend_on_an_open_question_say_which_assumption_th
         (shop / name / "bin" / "python").symlink_to(sys.executable)
     async with Client(make_server(dirs, shop)) as client:
         _, overview = await call(client, "code_read")
-        _, checked = await call(client, "code_check", path="shop/pricing.py")
-        _, grep = await call(client, "code_grep", pattern="net")
+        _, checked = await call(client, "code_check", target="shop/pricing.py")
+        _, grep = await call(client, "code_grep", query="net")
     assert "Assumed python:" in overview
     assert "Assumed python:" in checked
     assert "Assumed" not in grep

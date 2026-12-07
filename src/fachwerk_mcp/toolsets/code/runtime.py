@@ -169,14 +169,13 @@ class Work:
 
 
 def normalize_arguments(short: str, arguments: dict[str, object]) -> dict[str, object]:
-    """Return the arguments the tool expects: `apply_changes` takes its changes as `ops` (the old name `changes` still works) with the names of its tools without the prefix `code_` (a model often writes it)."""
+    """Return the arguments the tool expects: `apply_changes` takes its changes as `ops` with the names of its tools without the prefix `code_` (a model often writes it)."""
     if short != "apply_changes":
         return arguments
-    key = "ops" if "ops" in arguments else "changes"
-    raw = arguments.get(key)
+    raw = arguments.get("ops")
     if raw is None:
         return arguments
-    rest = {name: value for name, value in arguments.items() if name != key}
+    rest = {name: value for name, value in arguments.items() if name != "ops"}
     text = raw if isinstance(raw, str) else json.dumps(raw, default=str)
     try:
         data = json.loads(text)

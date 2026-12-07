@@ -55,7 +55,7 @@ async def test_a_read_only_project_refuses_every_write(dirs: Dirs, shop: Path) -
     async with Client(make_server(dirs, shop)) as client:
         failed, text = await replace_net(client, NEW_NET)
         new_failed, new_text = await call(
-            client, "code_write_file", path="shop/new.py", content="X = 1\n"
+            client, "code_write_file", target="shop/new.py", new="X = 1\n"
         )
         read_failed, _ = await call(
             client, "code_read", view="source", target="shop/pricing.py"
@@ -79,7 +79,7 @@ async def test_an_excluded_tool_is_refused_and_named_by_the_server_info(
     configure(dirs, shop, exclude_tools=["write_file", "delete_file"])
     async with Client(make_server(dirs, shop)) as client:
         failed, text = await call(
-            client, "code_write_file", path="shop/new.py", content="X = 1\n"
+            client, "code_write_file", target="shop/new.py", new="X = 1\n"
         )
         _, info = await call(client, "fachwerk", topic="info")
     assert failed
@@ -97,7 +97,7 @@ async def test_the_plan_profile_proposes_settings_but_changes_no_code(
     async with Client(make_server(dirs, shop)) as client:
         code_failed, _ = await replace_net(client, NEW_NET)
         proposal_failed, proposal = await call(
-            client, "config", changes={"ignore": ["gen/"]}, reason="x"
+            client, "config", settings={"ignore": ["gen/"]}, reason="x"
         )
     assert code_failed
     assert not proposal_failed, proposal
@@ -236,7 +236,7 @@ async def test_a_long_answer_is_clipped_with_a_note(
 @pytest.mark.anyio
 async def test_every_call_is_logged_without_contents(dirs: Dirs, shop: Path) -> None:
     async with Client(make_server(dirs, shop)) as client:
-        await call(client, "code_read", symbol="shop/pricing.py:net")
+        await call(client, "code_read", target="shop/pricing.py:net")
         await call(client, "code_read", view="source", target=".env")
         await replace_net(client, NEW_NET)
         await call(client, "code_read")
@@ -268,7 +268,7 @@ async def test_the_monitor_counts_calls_and_errors(
     monkeypatch.setattr(runtime_module, "MONITOR", monitor)
     async with Client(make_server(dirs, shop)) as client:
         await call(client, "code_read")
-        await call(client, "code_read", symbol="nothing_like_it")
+        await call(client, "code_read", target="nothing_like_it")
     snapshot = monitor.snapshot()
     assert snapshot["calls"] == 2
     assert snapshot["errors"] == 1
@@ -281,18 +281,16 @@ async def test_the_monitor_counts_calls_and_errors(
 
 def test_the_arguments_of_apply_changes_lose_the_prefix_of_the_tool_names() -> None:
     raw = json.dumps(
-        [{"tool": "code_edit_file", "path": "a.py"}, {"tool": "write_file"}]
+        [{"tool": "code_edit_file", "target": "a.py"}, {"tool": "write_file"}]
     )
-    for key in ("ops", "changes"):
-        fixed = runtime_module.normalize_arguments("apply_changes", {key: raw})
-        assert [c["tool"] for c in json.loads(str(fixed["ops"]))] == [
-            "edit_file",
-            "write_file",
-        ]
-        assert "changes" not in fixed
-    other: dict[str, object] = {"changes": raw}
+    fixed = runtime_module.normalize_arguments("apply_changes", {"ops": raw})
+    assert [c["tool"] for c in json.loads(str(fixed["ops"]))] == [
+        "edit_file",
+        "write_file",
+    ]
+    other: dict[str, object] = {"ops": raw}
     assert runtime_module.normalize_arguments("edit_file", other) is other
-    broken: dict[str, object] = {"changes": "not json"}
+    broken: dict[str, object] = {"ops": "not json"}
     assert runtime_module.normalize_arguments("apply_changes", broken) == {
         "ops": "not json"
     }

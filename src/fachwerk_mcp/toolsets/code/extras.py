@@ -46,10 +46,10 @@ class ExtraTools:
     async def fachwerk(
         self,
         topic: Annotated[str, TOPIC] = "",
-        project: str = "",
         restart: Annotated[str, RESTART] = "",
         *,
         self_test: Annotated[bool, SELF_TEST] = False,
+        project: str = "",
     ) -> str:
         """Show the manual and the state of this server: how the tools work, what is set up, what is degraded. Without a topic: the list of topics."""
         key = topic.strip().lower()

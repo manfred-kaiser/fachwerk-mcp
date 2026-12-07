@@ -41,10 +41,10 @@ async def test_an_unknown_optional_name_is_refused_on_a_read_tool(
     dirs: Dirs, shop: Path
 ) -> None:
     async with Client(make_server(dirs, shop)) as client:
-        failed, text = await call(client, "code_read", symbol="net", name="x")
+        failed, text = await call(client, "code_read", target="net", name="x")
         assert failed
         assert "unknown argument name" in text
-        failed, text = await call(client, "code_read", symbol="net")
+        failed, text = await call(client, "code_read", target="net")
         assert not failed
         assert "def net" in text
 
@@ -54,8 +54,6 @@ async def test_a_value_of_the_wrong_type_is_still_the_task_of_the_sdk(
     dirs: Dirs, shop: Path
 ) -> None:
     async with Client(make_server(dirs, shop)) as client:
-        failed, text = await call(
-            client, "code_edit_file", path=5, old_string="a", new_string="b"
-        )
+        failed, text = await call(client, "code_edit_file", target=5, old="a", new="b")
         assert failed
         assert "valid string" in text

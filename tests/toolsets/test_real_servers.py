@@ -59,6 +59,6 @@ async def test_the_real_servers_report_a_clean_file_clean(
         )
         assert not failed
         assert "no errors or warnings" in text
-        failed, text = await call(client, "code_check", path="shop/pricing.py")
+        failed, text = await call(client, "code_check", target="shop/pricing.py")
         assert not failed
         assert "universal lint: 0 new findings" in text

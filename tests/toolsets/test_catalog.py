@@ -31,8 +31,8 @@ if TYPE_CHECKING:
     from fachwerk_mcp.storage.dirs import Dirs
 
 #: characters of the whole tool list as the client receives it (names, descriptions, schemas, hints as compact JSON), by whether the tools by line number are on;
-#: measured 16,869 and about 18,500 (19 and 22 tools; 0.2.0 had 22,473 with 37), with room for a few more words
-WEIGHT_BUDGETS = {False: 17_000, True: 18_700}
+#: measured 16,900 and 19,037 (19 and 22 tools; 0.2.0 had 22,473 with 37), with room for a few more words
+WEIGHT_BUDGETS = {False: 17_000, True: 19_200}
 #: the most characters one tool may weigh (name, description and schema); the heaviest, `code_replace_in_files`, measures 1,241
 TOOL_BUDGET = 1_300
 

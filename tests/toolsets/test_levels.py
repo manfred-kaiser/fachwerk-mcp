@@ -63,9 +63,8 @@ async def test_level_read_lists_only_read_tools_and_refuses_writes(
         failed, text = await call(
             client,
             "code_replace_symbol",
-            path="shop/pricing.py",
-            symbol="net",
-            new_source="def net() -> int:\n    return 1\n",
+            target="shop/pricing.py:net",
+            new="def net() -> int:\n    return 1\n",
         )
     assert set(listed) == expected("read")
     assert failed
@@ -79,9 +78,8 @@ async def test_refused_calls_are_in_the_call_log(dirs: Dirs, shop: Path) -> None
         await call(
             client,
             "code_replace_symbol",
-            path="shop/pricing.py",
-            symbol="net",
-            new_source="def net() -> int:\n    return 1\n",
+            target="shop/pricing.py:net",
+            new="def net() -> int:\n    return 1\n",
         )
     log = (dirs.state / "mcp-calls.jsonl").read_text()
     assert '"tool":"code_replace_symbol"' in log

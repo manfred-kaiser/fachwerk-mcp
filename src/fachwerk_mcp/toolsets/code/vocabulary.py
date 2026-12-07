@@ -64,13 +64,16 @@ VOCABULARY: Final[dict[str, Name]] = {
     "expected": Name("int", 0, "the number of hits the call expects"),
     "hits": Name("str", "", "the numbers of the hits to replace"),
     "dry_run": Name("bool", False, "only check and show what the call would change"),
+    "start_line": Name("int", REQUIRED, "the first line of a range"),
+    "end_line": Name("int", REQUIRED, "the last line of a range"),
+    "line": Name("int", REQUIRED, "one line number"),
     "count": Name("int", 1, "how many changes to take back"),
     "ops": Name("Any", REQUIRED, "the changes of `code_apply_changes`"),
     "patch": Name("str", REQUIRED, "the diff of `code_apply_patch`"),
     "topic": Name("str", "", "the topic of `fachwerk`"),
     "restart": Name("str", "", "the language servers `fachwerk` starts again"),
     "self_test": Name("bool", False, "also run a self test"),
-    "changes": Name("Any", REQUIRED, "the settings `config` proposes"),
+    "settings": Name("Any", REQUIRED, "the settings `config` proposes"),
     "reason": Name("str", REQUIRED, "why a change of the settings is proposed"),
 }
 #: the parameter every tool takes in addition (it has no entry above)

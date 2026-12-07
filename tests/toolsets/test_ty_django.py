@@ -62,7 +62,7 @@ def django_project(
 async def write(dirs: Dirs, root: Path) -> str:
     async with Client(production_server(dirs, root)) as client:
         failed, text = await call(
-            client, "code_write_file", path="models.py", content=MODEL
+            client, "code_write_file", target="models.py", new=MODEL
         )
         assert not failed, text
         _, status = await call(client, "fachwerk", topic="status")

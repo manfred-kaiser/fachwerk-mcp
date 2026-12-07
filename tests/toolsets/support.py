@@ -124,9 +124,8 @@ async def replace_net(
     return await call(
         client,
         "code_replace_symbol",
-        path="shop/pricing.py",
-        symbol="net",
-        new_source=source,
+        target="shop/pricing.py:net",
+        new=source,
         project=project,
     )
 

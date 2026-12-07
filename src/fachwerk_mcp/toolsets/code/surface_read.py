@@ -171,6 +171,7 @@ class ReadSurface:
         all_findings: bool = False,
         severity: str = "",
         references: bool = False,
+        max_chars: int = 0,
     ) -> str:
         """Check Python files without changing them: syntax, the fixed ruff rules and security rules; use it over everything you touched before you finish.
 
@@ -182,8 +183,21 @@ class ReadSurface:
             all_findings: show every finding (default: the first ten and a count by rule)
             severity: lowest severity of the type findings to show (error, warning, information, hint)
             references: also show the places that use a name with a finding
+            max_chars: cut the answer after this many characters
 
         """
+        answer = self._checked(target, changed, all_findings, severity, references)
+        return clip(answer, max_chars) if max_chars > 0 else answer
+
+    def _checked(
+        self,
+        target: str,
+        changed: bool,
+        all_findings: bool,
+        severity: str,
+        references: bool,
+    ) -> str:
+        """Return the report of a check: the changed files, one file, or the type findings of the language server."""
         if not target.strip():
             return self.box.check_changed()
         found = self.box.resolve_target(target)

@@ -268,19 +268,7 @@ SLOW_SECONDS = 5.0
 #: a read of the same thing this often (same tool, same arguments, same project) is listed as repeated
 REPEAT_MIN = 3
 #: the tools whose repetition is worth a note (they only read: an answer that was not used or was lost)
-READ_TOOLS = frozenset(
-    {
-        "code_read",
-        "code_find",
-        "code_grep",
-        # the names of the tools before 0.3.0, for the log of earlier sessions
-        "code_read_file",
-        "code_read_symbol",
-        "code_outline",
-        "code_find_symbol",
-        "code_find_references",
-    }
-)
+READ_TOOLS = frozenset({"code_read", "code_find", "code_grep"})
 LISTED = 10
 
 

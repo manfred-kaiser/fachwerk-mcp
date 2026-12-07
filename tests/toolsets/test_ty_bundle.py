@@ -73,19 +73,17 @@ async def test_a_module_created_in_the_bundle_is_known_to_its_importer(
     changes = [
         {
             "tool": "write_file",
-            "path": "shop/helper.py",
-            "content": "def fmt(value: int) -> str:\n    return str(value)\n",
+            "target": "shop/helper.py",
+            "new": "def fmt(value: int) -> str:\n    return str(value)\n",
         },
         {
             "tool": "write_file",
-            "path": "shop/caller.py",
-            "content": "from shop.helper import fmt\n\nTEXT = fmt(1, 2)\n",
+            "target": "shop/caller.py",
+            "new": "from shop.helper import fmt\n\nTEXT = fmt(1, 2)\n",
         },
     ]
     async with Client(make_server(dirs, pkg, hub=hub)) as client:
-        failed, text = await call(
-            client, "code_apply_changes", changes=json.dumps(changes)
-        )
+        failed, text = await call(client, "code_apply_changes", ops=json.dumps(changes))
     assert not failed, text
     assert "import-not-found" not in text
     assert "too-many-positional-arguments" in text
@@ -99,9 +97,8 @@ async def test_a_rename_gives_no_member_hint_in_the_renamed_files(
         failed, text = await call(
             client,
             "code_rename_symbol",
-            path="shop/core.py",
-            old_name="old_name",
-            new_name="new_name",
+            target="shop/core.py:old_name",
+            new="new_name",
         )
     assert not failed, text
     assert "has no member" not in text
@@ -117,9 +114,8 @@ async def test_a_wrong_keyword_argument_is_advice_in_the_write_path(
         failed, text = await call(
             client,
             "code_replace_symbol",
-            path="shop/use.py",
-            symbol="run",
-            new_source="def run() -> int:\n    return old_name(1, nope=2)\n",
+            target="shop/use.py:run",
+            new="def run() -> int:\n    return old_name(1, nope=2)\n",
         )
     assert not failed, text
     assert "unknown-argument" in text
@@ -130,17 +126,15 @@ async def test_a_blocked_bundle_leaves_no_staged_file_behind(
     dirs: Dirs, pkg: Path, hub: LspHub
 ) -> None:
     changes = [
-        {"tool": "write_file", "path": "shop/fresh/helper.py", "content": "X = 1\n"},
+        {"tool": "write_file", "target": "shop/fresh/helper.py", "new": "X = 1\n"},
         {
             "tool": "write_file",
-            "path": "shop/caller.py",
-            "content": "import yaml\n\nDATA = yaml.load('a: 1')\n",
+            "target": "shop/caller.py",
+            "new": "import yaml\n\nDATA = yaml.load('a: 1')\n",
         },
     ]
     async with Client(make_server(dirs, pkg, hub=hub)) as client:
-        failed, text = await call(
-            client, "code_apply_changes", changes=json.dumps(changes)
-        )
+        failed, text = await call(client, "code_apply_changes", ops=json.dumps(changes))
     assert failed
     assert "Nothing was written" in text
     assert not (pkg / "shop" / "fresh").exists()
@@ -155,8 +149,8 @@ async def test_a_wrong_keyword_argument_in_a_new_file_is_advice(
         failed, text = await call(
             client,
             "code_write_file",
-            path="shop/fresh.py",
-            content="from shop.core import old_name\n\nX = old_name(1, foo=1)\n",
+            target="shop/fresh.py",
+            new="from shop.core import old_name\n\nX = old_name(1, foo=1)\n",
         )
     assert not failed, text
     assert "unknown-argument" in text
@@ -179,9 +173,9 @@ async def test_a_rename_names_the_calls_on_untyped_receivers_it_left_alone(
         failed, text = await call(
             client,
             "code_rename_symbol",
-            old_name="Item.children",
-            new_name="contained",
-            path="shop",
+            target="Item.children",
+            new="contained",
+            scope="shop",
         )
     assert not failed, text
     assert "Item().contained()" in (pkg / "shop" / "models.py").read_text(

@@ -381,6 +381,77 @@ class WriteSurface:  # pylint: disable=too-many-public-methods
         """
         return self._plain(lambda: self._box.undo_changes(count), dry_run=dry_run)
 
+    def replace_lines(
+        self,
+        target: str,
+        start_line: int,
+        end_line: int,
+        new: str,
+        dry_run: bool = False,  # noqa: FBT001, FBT002 - a parameter of the tool
+    ) -> str:
+        """Replace the lines start_line to end_line (1-based, inclusive) of a Python file that was read with code_read first; only when the symbol tools do not fit.
+
+        Args:
+            target: the Python file, relative to the project
+            start_line: the first line to replace
+            end_line: the last line to replace
+            new: the new text for these lines
+            dry_run: only check and show what the call would change, write nothing
+
+        """
+        found = self._file(target, "replace_lines")
+        return self._run(
+            found,
+            lambda: self._box.replace_lines(found.rel, start_line, end_line, new),
+            dry_run=dry_run,
+        )
+
+    def delete_lines(
+        self,
+        target: str,
+        start_line: int,
+        end_line: int,
+        dry_run: bool = False,  # noqa: FBT001, FBT002 - a parameter of the tool
+    ) -> str:
+        """Delete the lines start_line to end_line (1-based, inclusive) of a Python file that was read with code_read first.
+
+        Args:
+            target: the Python file, relative to the project
+            start_line: the first line to delete
+            end_line: the last line to delete
+            dry_run: only check and show what the call would change, write nothing
+
+        """
+        found = self._file(target, "delete_lines")
+        return self._run(
+            found,
+            lambda: self._box.delete_lines(found.rel, start_line, end_line),
+            dry_run=dry_run,
+        )
+
+    def insert_at_line(
+        self,
+        target: str,
+        line: int,
+        new: str,
+        dry_run: bool = False,  # noqa: FBT001, FBT002 - a parameter of the tool
+    ) -> str:
+        """Insert text before the line `line` (1-based; the number of lines plus 1 appends) in a Python file that was read with code_read first.
+
+        Args:
+            target: the Python file, relative to the project
+            line: the line the text goes before
+            new: the text to insert
+            dry_run: only check and show what the call would change, write nothing
+
+        """
+        found = self._file(target, "insert_at_line")
+        return self._run(
+            found,
+            lambda: self._box.insert_at_line(found.rel, line, new),
+            dry_run=dry_run,
+        )
+
     # --- resolving and answering ---
 
     def _definition(self, target: str, *, twins_ok: bool = False) -> Resolved:
@@ -478,23 +549,20 @@ class WriteSurface:  # pylint: disable=too-many-public-methods
     # --- the batch ---
 
     def _old_changes(self, ops: str) -> str:
-        """Return the changes of `apply_changes` in the fields the toolbox takes: a change with `target` is turned into `path` and `symbol` and the old field names; one that has them already stays."""
+        """Return the changes of `apply_changes` in the fields the toolbox takes (`target` becomes `path` and `symbol`, the names of the vocabulary become those of the toolbox); a change without `target` is refused."""
         try:
             data: Any = json.loads(ops) if isinstance(ops, str) else ops
         except ValueError:
             return ops
         if not isinstance(data, list):
             return ops
-        return json.dumps(
-            [
-                (
-                    self._old_change(item)
-                    if isinstance(item, dict) and "target" in item
-                    else item
-                )
-                for item in data
-            ]
-        )
+        changes = []
+        for number, item in enumerate(data, 1):
+            if isinstance(item, dict) and "target" not in item:
+                msg = f"Change {number} needs a `target`: a path, or `path.py:Class.method` for a definition. Nothing was written."
+                raise ToolError(msg)
+            changes.append(self._old_change(item) if isinstance(item, dict) else item)
+        return json.dumps(changes)
 
     def _old_change(self, item: dict[str, Any]) -> dict[str, Any]:
         """Return one change with `target` as the toolbox takes it. Nothing is looked up: the files may not exist yet at this step of the batch."""

@@ -51,14 +51,14 @@ def test_only_a_refusal_gets_the_prefix_and_only_once(
 async def test_read_then_edit_then_check(dirs: Dirs, shop: Path) -> None:
     before = files_of(shop)
     async with Client(make_server(dirs, shop)) as client:
-        failed, text = await call(client, "code_read", symbol="shop/pricing.py:net")
+        failed, text = await call(client, "code_read", target="shop/pricing.py:net")
         assert not failed
         assert "return gross * 100 // (100 + rate)" in text
         failed, text = await replace_net(client, NEW_NET)
         assert not failed, text
         assert "shop/pricing.py written" in text
         assert "Checks: syntax ok" in text
-        failed, text = await call(client, "code_check", path="shop/pricing.py")
+        failed, text = await call(client, "code_check", target="shop/pricing.py")
         assert not failed
         assert "universal lint: 0 new findings" in text
         # nothing of the server's own (caches, state) lies in the project
@@ -85,7 +85,7 @@ async def test_a_call_that_is_not_refused_does_not_start_with_the_prefix(
     dirs: Dirs, shop: Path
 ) -> None:
     async with Client(make_server(dirs, shop)) as client:
-        failed, text = await call(client, "code_read", symbol="shop/pricing.py:net")
+        failed, text = await call(client, "code_read", target="shop/pricing.py:net")
     assert not failed
     assert not text.startswith("Refused: ")
 
@@ -94,21 +94,22 @@ async def test_a_call_that_is_not_refused_does_not_start_with_the_prefix(
 async def test_apply_changes_writes_all_or_nothing(dirs: Dirs, shop: Path) -> None:
     good = {
         "tool": "code_replace_symbol",  # the prefix is accepted
-        "path": "shop/pricing.py",
-        "symbol": "net",
-        "new_source": NEW_NET,
+        "target": "shop/pricing.py:net",
+        "new": NEW_NET,
     }
-    broken = {**good, "symbol": "vat", "new_source": BAD_NET.replace("net", "vat")}
+    broken = {
+        **good,
+        "target": "shop/pricing.py:vat",
+        "new": BAD_NET.replace("net", "vat"),
+    }
     async with Client(make_server(dirs, shop)) as client:
         failed, text = await call(
-            client, "code_apply_changes", changes=json.dumps([good, broken])
+            client, "code_apply_changes", ops=json.dumps([good, broken])
         )
         assert failed
         assert "Nothing was written" in text
         assert (shop / "shop" / "pricing.py").read_text() == PRICING
-        failed, text = await call(
-            client, "code_apply_changes", changes=json.dumps([good])
-        )
+        failed, text = await call(client, "code_apply_changes", ops=json.dumps([good]))
         assert not failed, text
     assert "(gross * 100) // (100 + rate)" in (shop / "shop" / "pricing.py").read_text()
 
@@ -118,8 +119,8 @@ async def test_a_tool_error_comes_back_as_an_error_result(
     dirs: Dirs, shop: Path
 ) -> None:
     async with Client(make_server(dirs, shop)) as client:
-        failed, text = await call(client, "code_read", symbol="no_such_thing")
-        also_failed, _ = await call(client, "code_read", symbol=5)
+        failed, text = await call(client, "code_read", target="no_such_thing")
+        also_failed, _ = await call(client, "code_read", target=5)
         _, status = await call(client, "code_check")
     assert failed
     assert "No file, folder or definition named no_such_thing" in text
@@ -138,10 +139,8 @@ async def test_paths_outside_the_project_are_refused(
         results = [
             await call(client, "code_read", view="source", target="../../outside.txt"),
             await call(client, "code_read", view="source", target=str(outside)),
-            await call(
-                client, "code_write_file", path="../escape.py", content="x = 1\n"
-            ),
-            await call(client, "code_read", path="../.."),
+            await call(client, "code_write_file", target="../escape.py", new="x = 1\n"),
+            await call(client, "code_read", target="../.."),
             await call(client, "code_read", view="source", target=".git/config"),
             await call(client, "code_read", project="/etc"),
         ]
@@ -170,15 +169,13 @@ async def test_secrets_are_never_returned(dirs: Dirs, shop: Path) -> None:
     async with Client(make_server(dirs, shop)) as client:
         answers = [
             await call(client, "code_read", view="source", target=".env"),
-            await call(client, "code_grep", pattern="SECRET_TOKEN", glob="*"),
-            await call(client, "code_grep", pattern="hunter2", glob="*"),
+            await call(client, "code_grep", query="SECRET_TOKEN", glob="*"),
+            await call(client, "code_grep", query="hunter2", glob="*"),
             await call(client, "code_grep", region="strings", query="SECRET"),
-            await call(client, "code_read", path="."),
+            await call(client, "code_read", target="."),
             await call(client, "code_read", view="source", target="keys/deploy.pem"),
-            await call(
-                client, "code_edit_file", path=".env", old_string="1", new_string="2"
-            ),
-            await call(client, "code_write_file", path=".env", content="x"),
+            await call(client, "code_edit_file", target=".env", old="1", new="2"),
+            await call(client, "code_write_file", target=".env", new="x"),
             await call(client, "code_check"),
             await call(client, "fachwerk", topic="info"),
             await call(client, "fachwerk", topic="start"),
@@ -202,14 +199,16 @@ async def test_two_projects_do_not_see_each_other(dirs: Dirs, tmp_path: Path) ->
         failed, text = await call(client, "code_read")
         assert failed
         assert "name one with `project`" in text
-        failed, text = await call(client, "code_find", name="VALUE", project="shop")
+        failed, text = await call(client, "code_find", query="VALUE", project="shop")
         assert failed  # the name `shop` is ambiguous: both folders are called so
         assert "ambiguous" in text
-        failed, text = await call(client, "code_find", name="VALUE", project=str(first))
+        failed, text = await call(
+            client, "code_find", query="VALUE", project=str(first)
+        )
         assert not failed
         assert "only_here.py" in text
         failed, text = await call(
-            client, "code_find", name="VALUE", project=str(second)
+            client, "code_find", query="VALUE", project=str(second)
         )
         assert "only_here.py" not in text
         # a change and its undo history belong to the project
@@ -246,12 +245,12 @@ async def test_a_change_from_outside_is_seen_by_the_next_call(
     dirs: Dirs, shop: Path
 ) -> None:
     async with Client(make_server(dirs, shop)) as client:
-        failed, text = await call(client, "code_find", name="refund")
+        failed, text = await call(client, "code_find", query="refund")
         assert "No definition matches refund" in text
         (shop / "shop" / "pricing.py").write_text(
             PRICING + "\n\ndef refund(gross: int) -> int:\n    return gross\n"
         )
-        failed, text = await call(client, "code_find", name="refund")
+        failed, text = await call(client, "code_find", query="refund")
         assert not failed
         assert "refund" in text
 
@@ -269,14 +268,13 @@ async def test_a_write_names_the_time_of_its_steps_and_the_log_keeps_them(
             [
                 {
                     "tool": "replace_in_symbol",
-                    "path": "shop/pricing.py",
-                    "symbol": "vat",
-                    "old_string": "Return the VAT part.",
-                    "new_string": "Return the tax part.",
+                    "target": "shop/pricing.py:vat",
+                    "old": "Return the VAT part.",
+                    "new": "Return the tax part.",
                 }
             ]
         )
-        failed_batch, batch = await call(client, "code_apply_changes", changes=changes)
+        failed_batch, batch = await call(client, "code_apply_changes", ops=changes)
         assert not failed_batch, batch
     lines = text.splitlines()
     assert lines[0].startswith("Target: shop/pricing.py:net (lines ")
@@ -299,16 +297,15 @@ async def test_apply_changes_takes_a_list_and_explains_a_wrong_value(
 ) -> None:
     change = {
         "tool": "replace_symbol",
-        "path": "shop/pricing.py",
-        "symbol": "net",
-        "new_source": NEW_NET,
+        "target": "shop/pricing.py:net",
+        "new": NEW_NET,
     }
     async with Client(make_server(dirs, shop)) as client:
-        failed, text = await call(client, "code_apply_changes", changes=[change])
+        failed, text = await call(client, "code_apply_changes", ops=[change])
         assert not failed, text
         wrong_values: list[object] = [5, {"tool": "x"}, "not json", []]
         for wrong in wrong_values:
-            failed, text = await call(client, "code_apply_changes", changes=wrong)
+            failed, text = await call(client, "code_apply_changes", ops=wrong)
             assert failed
             assert "validation error" not in text
             assert '"tool": "replace_symbol"' in text

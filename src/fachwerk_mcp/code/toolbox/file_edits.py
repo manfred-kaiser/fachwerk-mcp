@@ -653,7 +653,7 @@ class FileEdits(ToolboxSurface):  # pylint: disable=too-many-public-methods
     def _run_lines(self, rel: str, before: str, plan: Plan | str) -> str:
         """Write a plan of a line tool; afterwards the file has to be read again (the line numbers have moved)."""
         text = self._run_plan(rel, before, plan)
-        if isinstance(plan, Plan):
+        if isinstance(plan, Plan) and not self.preview:
             self.files.seen.pop(rel, None)
             text += (
                 " The line numbers have moved: code_read before the next line change."

@@ -47,7 +47,7 @@ def test_the_digest_does_not_contain_the_arguments() -> None:
 
 def test_the_line_of_a_call_carries_the_digest_but_no_arguments(tmp_path: Path) -> None:
     log.record(
-        "code_read_file",
+        "code_read",
         log.Outcome(
             kind="ok", seconds=0.1, args_key=log.args_digest({"path": "secret-path"})
         ),
@@ -69,11 +69,11 @@ def test_a_call_without_a_digest_has_no_key_field(tmp_path: Path) -> None:
 
 def test_slow_calls_are_listed_slowest_first() -> None:
     text = log.slow_calls(
-        [row("code_grep", 0.2), row("code_check_changed", 9.0), row("code_check", 6.5)]
+        [row("code_grep", 0.2), row("code_check", 9.0), row("code_check", 6.5)]
     )
     lines = text.splitlines()
     assert lines[0].startswith("Slow calls (at least 5 s")
-    assert "code_check_changed" in lines[1]
+    assert "code_check" in lines[1]
     assert "code_check" in lines[2]
     assert "code_grep" not in text
 
@@ -85,8 +85,8 @@ def test_no_slow_call_gives_an_empty_text() -> None:
 
 
 def test_the_same_read_three_times_is_a_repeat() -> None:
-    rows = [row("code_read_file", key="aaaa1111")] * 3 + [
-        row("code_read_file", key="bbbb2222")
+    rows = [row("code_read", key="aaaa1111")] * 3 + [
+        row("code_read", key="bbbb2222")
     ] * 2
     text = log.repeated_calls(rows)
     assert "3x" in text
@@ -95,9 +95,9 @@ def test_the_same_read_three_times_is_a_repeat() -> None:
 
 
 def test_repeats_are_counted_per_project_and_only_for_reads() -> None:
-    rows = [row("code_read_file", key="k", root=f"r{i}") for i in range(3)]
-    rows += [row("code_check_changed", key="t")] * 5
-    rows += [row("code_read_file", key="")] * 4
+    rows = [row("code_read", key="k", root=f"r{i}") for i in range(3)]
+    rows += [row("code_check", key="t")] * 5
+    rows += [row("code_read", key="")] * 4
     assert not log.repeated_calls(rows)
 
 
@@ -105,7 +105,7 @@ def test_the_report_joins_the_parts_and_leaves_out_empty_ones() -> None:
     quiet = log.report([row("code_grep", 0.1, key="a")])
     assert "Slow calls" not in quiet
     assert "Repeated reads" not in quiet
-    loud = log.report([row("code_read_file", 6.0, key="a")] * 3, slow_seconds=5)
+    loud = log.report([row("code_read", 6.0, key="a")] * 3, slow_seconds=5)
     assert "Slow calls" in loud
     assert "Repeated reads" in loud
     assert log.report([]) == "No calls in the log."

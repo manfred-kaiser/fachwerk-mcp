@@ -51,7 +51,7 @@ REMOVED = {
 
 
 async def listed(dirs: Dirs, shop: Path) -> list[Tool]:
-    async with Client(make_server(dirs, shop)) as client:
+    async with Client(make_server(dirs, shop, line_tools=True)) as client:
         return list((await client.list_tools()).tools)
 
 

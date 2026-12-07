@@ -151,22 +151,3 @@ async def test_check_takes_a_file_or_nothing_and_wants_a_language_server_for_typ
     assert changed
     assert not failed
     assert "language-server checks unavailable" in types
-
-
-@pytest.mark.anyio
-async def test_the_names_of_the_old_interface_still_work(
-    dirs: Dirs, shop: Path
-) -> None:
-    async with Client(make_server(dirs, shop)) as client:
-        _, read = await call(client, "code_read", symbol="net")
-        _, found = await call(client, "code_find", name="net", substring=False)
-        _, hits = await call(client, "code_grep", pattern="net", path="tests")
-        _, code = await call(
-            client, "code_grep", pattern="Return the net price", only_code=True
-        )
-        _, checked = await call(client, "code_check", path="shop/pricing.py")
-    assert "def net(" in read
-    assert "shop/pricing.py" in found
-    assert "tests/test_pricing.py" in hits
-    assert "shop/pricing.py" not in code
-    assert "syntax ok" in checked

@@ -91,7 +91,7 @@ def parse_changes(raw: object) -> dict[str, Any]:
             raw = None
     if not isinstance(raw, dict):
         msg = (
-            "changes must be an object of settings, for example "
+            "settings must be an object of keys and values, for example "
             + CHANGES_HELP.split("; ", maxsplit=1)[0]
         )
         raise CallFailedError(REFUSED, msg)
@@ -133,7 +133,7 @@ class ConfigTools:
     async def ask_confirmation(
         self,
         project: str,
-        changes: object,
+        settings: object,
         reason: str,
         ctx: Context,
     ) -> Elicit[Confirm] | NotAsked:
@@ -143,7 +143,7 @@ class ConfigTools:
         try:
             caller = self.runtime.caller(project)
             caller.permit("config", "write", proposal=True)
-            checked = self.service.check(caller.project.root, parse_changes(changes))
+            checked = self.service.check(caller.project.root, parse_changes(settings))
         except (
             ToolError,
             CallFailedError,
@@ -188,18 +188,18 @@ class ConfigTools:
 
     async def propose(
         self,
-        changes: object,
+        settings: object,
         reason: str,
         project: str,
         confirmation: object,
     ) -> str:
         """Propose a change of the settings of the project. Nothing is applied: the user confirms it (through a question of the client, or on the command line)."""
         runtime = self.runtime
-        arguments = {"changes": changes, "reason": reason}
+        arguments = {"settings": settings, "reason": reason}
 
         def make_work(caller: Caller) -> Callable[[threading.Event, Work], str]:
             def work(_cancel: threading.Event, _record: Work) -> str:
-                return self._propose(caller, changes, reason, confirmation)
+                return self._propose(caller, settings, reason, confirmation)
 
             return work
 
@@ -223,7 +223,7 @@ class ConfigTools:
         lines.append("Missing or degraded:" if missing else "Nothing missing.")
         lines.extend(f"  - {item}" for item in missing)
         lines.append(
-            "Propose with config(changes, reason); keys: "
+            "Propose with config(settings, reason); keys: "
             + ", ".join(keys.NAMES)
             + ". "
             "The user confirms. Never proposable: the access level, allowed roots, the gate profile and its per-tool switches (only the user sets them).",
@@ -258,7 +258,7 @@ class ConfigTools:
     def _propose(
         self,
         caller: Caller,
-        changes: object,
+        settings: object,
         reason: str,
         outcome: object,
     ) -> str:
@@ -266,7 +266,7 @@ class ConfigTools:
         root = caller.project.root
         found = self.service.propose(
             root,
-            parse_changes(changes),
+            parse_changes(settings),
             reason,
             caller.principal.name,
         )
@@ -321,14 +321,14 @@ def register_config(kit: Toolkit, runtime: CodeRuntime) -> ConfigTools:
 
     async def propose(**arguments: object) -> str:
         return await tools.propose(
-            arguments["changes"],
+            arguments["settings"],
             str(arguments["reason"]),
             str(arguments.get("project", "")),
             arguments.get("confirmation"),
         )
 
-    changes = inspect.Parameter(
-        "changes",
+    settings = inspect.Parameter(
+        "settings",
         inspect.Parameter.POSITIONAL_OR_KEYWORD,
         annotation=Annotated[dict[str, Any] | str, Field(description=CHANGES_HELP)],
     )
@@ -351,7 +351,7 @@ def register_config(kit: Toolkit, runtime: CodeRuntime) -> ConfigTools:
     built: dict[str, Callable[..., Awaitable[str]]] = {
         "config": _signature(
             propose,
-            [changes, reason, project, confirmation],
+            [settings, reason, project, confirmation],
             "config",
             tools.propose.__doc__ or "",
         ),

@@ -28,10 +28,10 @@ BLOCKED = "fachwerk-mcp is not usable: ty is not set up for this project."
 REFUSED_CALLS = [
     ("code_read", {}),
     ("code_read", {}),
-    ("code_grep", {"pattern": "net"}),
+    ("code_grep", {"query": "net"}),
     ("code_read", {"target": "shop/pricing.py", "view": "source"}),
-    ("code_find", {"name": "net"}),
-    ("code_check", {"path": "shop/pricing.py"}),
+    ("code_find", {"query": "net"}),
+    ("code_check", {"target": "shop/pricing.py"}),
     ("code_check", {}),
     ("code_check", {}),
     ("code_read", {"target": "shop/pricing.py:net", "view": "type"}),
@@ -39,9 +39,9 @@ REFUSED_CALLS = [
     ("code_read", {"target": "pkg:json"}),
     (
         "code_replace_symbol",
-        {"path": "shop/pricing.py", "symbol": "net", "new_source": NEW_NET},
+        {"target": "shop/pricing.py:net", "new": NEW_NET},
     ),
-    ("code_write_file", {"path": "shop/new.py", "content": "X = 1\n"}),
+    ("code_write_file", {"target": "shop/new.py", "new": "X = 1\n"}),
     ("fachwerk", {"topic": "start"}),
 ]
 #: what keeps working: the tools that say what is missing, the manual, the settings
@@ -160,7 +160,7 @@ async def test_without_the_ty_program_the_searched_interpreter_is_named(
     monkeypatch.setenv("PATH", str(empty))
     monkeypatch.setattr(ty_setup, "server_python", lambda: "")
     async with Client(make_server(dirs, shop)) as client:
-        failed, text = await call(client, "code_grep", pattern="net")
+        failed, text = await call(client, "code_grep", query="net")
     assert failed
     assert "the ty program was not found" in text
     assert str(venv / "python") in text
@@ -178,9 +178,8 @@ async def test_a_project_without_any_ty_configuration_works_at_once(
         failed, text = await call(
             client,
             "code_replace_symbol",
-            symbol="net",
-            path="shop/pricing.py",
-            new_source=NEW_NET,
+            target="shop/pricing.py:net",
+            new=NEW_NET,
         )
         assert not failed, text
         failed, status = await call(client, "fachwerk", topic="status")
@@ -208,15 +207,15 @@ async def test_the_packages_of_the_project_are_known_to_the_ty_of_the_server(
         failed, known = await call(
             client,
             "code_write_file",
-            path="shop/uses_ext.py",
-            content="import extpkg\n\nVALUE = extpkg.VALUE\n",
+            target="shop/uses_ext.py",
+            new="import extpkg\n\nVALUE = extpkg.VALUE\n",
         )
         assert not failed, known
         failed, unknown = await call(
             client,
             "code_write_file",
-            path="shop/uses_missing.py",
-            content="import notinstalledpkg\n\nVALUE = notinstalledpkg.VALUE\n",
+            target="shop/uses_missing.py",
+            new="import notinstalledpkg\n\nVALUE = notinstalledpkg.VALUE\n",
         )
     assert not failed, unknown
     assert "import-not-found" not in known
@@ -232,9 +231,8 @@ async def test_a_ready_project_changes_the_files_as_before(
         failed, text = await call(
             client,
             "code_replace_symbol",
-            symbol="net",
-            path="shop/pricing.py",
-            new_source=NEW_NET,
+            target="shop/pricing.py:net",
+            new=NEW_NET,
         )
     assert not failed, text
     assert "(gross * 100) // (100 + rate)" in (shop / "shop" / "pricing.py").read_text()
@@ -246,7 +244,7 @@ async def test_the_first_refused_call_is_full_the_next_ones_are_short(
 ) -> None:
     async with Client(make_server(dirs, bare)) as client:
         _, first = await call(client, "code_read")
-        _, second = await call(client, "code_grep", pattern="net")
+        _, second = await call(client, "code_grep", query="net")
         _, third = await call(client, "code_check")
     assert "How to fix it" in first
     assert "How to fix it" not in second

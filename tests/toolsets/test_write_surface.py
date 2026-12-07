@@ -178,24 +178,6 @@ async def test_a_write_starts_with_the_line_that_says_what_the_target_was(
 
 
 @pytest.mark.anyio
-async def test_the_names_of_the_old_interface_still_work(
-    dirs: Dirs, shop: Path
-) -> None:
-    async with Client(make_server(dirs, shop)) as client:
-        failed, text = await call(
-            client,
-            "code_edit_file",
-            old_string="Return the net price.",
-            mode="literal",
-            new_string="Return the net amount.",
-            path="shop/pricing.py",
-        )
-    assert not failed, text
-    assert text.splitlines()[0] == "Target: shop/pricing.py"
-    assert "Return the net amount." in pricing(shop)
-
-
-@pytest.mark.anyio
 async def test_a_name_that_is_unique_in_the_project_is_enough_as_target(
     dirs: Dirs, shop: Path
 ) -> None:
@@ -418,27 +400,6 @@ async def test_several_changes_in_one_call_may_name_their_targets(
 
 
 @pytest.mark.anyio
-async def test_the_old_name_of_the_changes_and_their_fields_still_work(
-    dirs: Dirs, shop: Path
-) -> None:
-    changes = [
-        {
-            "tool": "replace_in_symbol",
-            "path": "shop/pricing.py",
-            "symbol": "vat",
-            "old_string": "Return the VAT part.",
-            "new_string": "Return the sales tax.",
-        }
-    ]
-    async with Client(make_server(dirs, shop)) as client:
-        failed, text = await call(
-            client, "code_apply_changes", changes=json.dumps(changes)
-        )
-    assert not failed, text
-    assert "Return the sales tax." in pricing(shop)
-
-
-@pytest.mark.anyio
 async def test_a_change_in_a_batch_needs_a_definition_where_the_tool_names_one(
     dirs: Dirs, shop: Path
 ) -> None:
@@ -591,3 +552,54 @@ async def test_a_dry_run_that_changes_nothing_says_so(dirs: Dirs, shop: Path) ->
         )
     assert not failed, text
     assert "No change: shop/pricing.py is already like this." in text
+
+
+@pytest.mark.anyio
+async def test_the_line_tools_take_the_vocabulary_and_a_preview_leaves_the_file(
+    dirs: Dirs, shop: Path
+) -> None:
+    before = pricing(shop)
+    async with Client(make_server(dirs, shop, line_tools=True)) as client:
+        await call(client, "code_read", target="shop/pricing.py", view="source")
+        failed, preview = await call(
+            client,
+            "code_replace_lines",
+            target="shop/pricing.py",
+            start_line=1,
+            end_line=1,
+            new='"""Prices of the shop."""',
+            dry_run=True,
+        )
+        assert not failed, preview
+        assert preview.startswith("Preview, nothing was written")
+        assert pricing(shop) == before
+        failed, text = await call(
+            client,
+            "code_replace_lines",
+            target="shop/pricing.py",
+            start_line=1,
+            end_line=1,
+            new='"""Prices of the shop."""',
+        )
+        assert not failed, text
+        assert pricing(shop).startswith('"""Prices of the shop."""')
+        await call(client, "code_read", target="shop/pricing.py", view="source")
+        failed, text = await call(
+            client,
+            "code_insert_at_line",
+            target="shop/pricing.py",
+            line=2,
+            new="# a note",
+        )
+        assert not failed, text
+        assert pricing(shop).splitlines()[1] == "# a note"
+        await call(client, "code_read", target="shop/pricing.py", view="source")
+        failed, text = await call(
+            client,
+            "code_delete_lines",
+            target="shop/pricing.py",
+            start_line=2,
+            end_line=2,
+        )
+        assert not failed, text
+        assert "# a note" not in pricing(shop)
