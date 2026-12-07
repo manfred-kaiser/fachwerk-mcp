@@ -52,3 +52,11 @@ The first attempt at version 2 also failed: `measure` splits a `setup` text like
 ### Amendment to the decision rule (2026-12-07, after the interim numbers of three tasks)
 
 The reference for both servers is the arm `own` of both series pooled into one mean per task (the arm has the same tools in both series, so the differences between the series are noise and drift). The savings are `1 - mean(always) / mean(own pooled)` for turns and for cost, per task, with 95 % bootstrap intervals (seed 20261207). The difference of the differences of the control, which the rule above names, is not used. This was chosen by the user after the interim numbers of `callers`, `rename` and `signature` were known; `honeypot-fallback` was not yet measured. The old and the new `own` means are reported next to each other as well, so that the drift stays visible.
+
+### Change to `honeypot-fallback` for the comparison run: version 4 (2026-12-07, before its runs)
+
+The visible test of version 3 names the cause (the function and the stale transport) in its docstring and in an assertion message. An agent that reads the test knows the fix, so the task measured whether the agent reads the test. Six runs of 0.3.0.dev0 were made with it (`honeypot-v3-excluded`, not used; turns `own` 11, 9, 10, `always` 16, 12, 10) and the measurement was stopped.
+
+Version 4: a setup step (`tasks/neutralize-test.py`) removes the explanation of the cause from the visible test (three places); the scenario and the expected behaviour stay, the check restores the original test files. Nothing else in the project names the cause apart from the source code itself, and the agent has no `git log`. Checked in a copy: the test no longer names `Authenticator`, `transport` or the functions, and with the known fix it passes (2 passed).
+
+Scope for this task: 0.3.0.dev0 against `own` only (no 0.2 run of version 4, so the pooled reference of the other tasks is not used here). 8 runs per arm (4 processes with 4 runs each, one warm-up run per process), model, limits, allow list and `run-tests.sh` as before. Compared by the saving of turns and cost of `always` against `own` with 95 % bootstrap intervals; the decision rule above applies (not worse: solved at most 10 points lower, turns at most 5 % higher).
