@@ -17,7 +17,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/manfred-kaiser/fachwerk-mcp-video"><img src="https://raw.githubusercontent.com/manfred-kaiser/fachwerk-mcp/main/docs/_static/video-poster.png" width="760" alt="Watch the explainer video of fachwerk-mcp"></a>
+  <a href="https://github.com/user-attachments/assets/8129abaf-5f03-4f62-b3fb-0780d2671b68"><img src="https://raw.githubusercontent.com/manfred-kaiser/fachwerk-mcp/main/docs/_static/video-poster.png" width="760" alt="Watch the explainer video of fachwerk-mcp"></a>
 </p>
 
 An MCP server for Python projects, for Claude Code, Codex, Cursor, OpenCode and VS Code. The agent finds, reads and renames code by name instead of searching text, and every change made with its write tools is checked before it is written.
