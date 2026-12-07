@@ -76,9 +76,8 @@ ABANDONED: Final = "abandoned"
 BUSY: Final = "busy"
 #: the tools whose answer depends on an open question of the settings, and the keys of those questions: the answer says which assumption it used
 ASSUMING: Final = {
-    "project_overview": ("python", "source_roots", "test_runner"),
+    "read": ("python", "source_roots", "test_runner"),
     "check": ("python", "source_roots"),
-    "check_changed": ("python", "source_roots"),
 }
 #: the tools that show the state of the tool versions themselves: they do not carry the once-per-session warning
 SHOWS_VERSIONS: Final = frozenset({"server_info"})
@@ -97,6 +96,15 @@ def refusal_text(kind: str, message: str) -> str:
     if kind != REFUSED or message.startswith(REFUSED_PREFIX):
         return message
     return REFUSED_PREFIX + message
+
+
+def _states_assumptions(short: str, arguments: dict[str, object]) -> bool:
+    """Return whether the answer of this call names the assumptions of the settings: `code_read` only where it shows the project overview, which depends on them."""
+    if short != "read":
+        return True
+    target = str(arguments.get("target", "")).strip()
+    view = str(arguments.get("view", "auto")).strip().lower()
+    return view == "overview" or (not target and view in {"", "auto"})
 
 
 class CallFailedError(Exception):
@@ -564,7 +572,7 @@ class CodeRuntime:
                 ):
                     # a refusal of the write gate is an error for the client, not a success that changed nothing
                     raise CallFailedError(REFUSED, text)
-                if short in ASSUMING:
+                if short in ASSUMING and _states_assumptions(short, wanted):
                     report = effective.compute(caller.project.root, self.state.dirs)
                     text = "\n".join(
                         [text, *effective.assumptions(report, ASSUMING[short])]

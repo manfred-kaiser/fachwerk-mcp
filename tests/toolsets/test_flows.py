@@ -51,9 +51,7 @@ def test_only_a_refusal_gets_the_prefix_and_only_once(
 async def test_read_then_edit_then_check(dirs: Dirs, shop: Path) -> None:
     before = files_of(shop)
     async with Client(make_server(dirs, shop)) as client:
-        failed, text = await call(
-            client, "code_read_symbol", symbol="shop/pricing.py:net"
-        )
+        failed, text = await call(client, "code_read", symbol="shop/pricing.py:net")
         assert not failed
         assert "return gross * 100 // (100 + rate)" in text
         failed, text = await replace_net(client, NEW_NET)
@@ -87,9 +85,7 @@ async def test_a_call_that_is_not_refused_does_not_start_with_the_prefix(
     dirs: Dirs, shop: Path
 ) -> None:
     async with Client(make_server(dirs, shop)) as client:
-        failed, text = await call(
-            client, "code_read_symbol", symbol="shop/pricing.py:net"
-        )
+        failed, text = await call(client, "code_read", symbol="shop/pricing.py:net")
     assert not failed
     assert not text.startswith("Refused: ")
 
@@ -122,11 +118,11 @@ async def test_a_tool_error_comes_back_as_an_error_result(
     dirs: Dirs, shop: Path
 ) -> None:
     async with Client(make_server(dirs, shop)) as client:
-        failed, text = await call(client, "code_read_symbol", symbol="no_such_thing")
-        also_failed, _ = await call(client, "code_read_symbol", symbol=5)
-        _, status = await call(client, "code_check_changed")
+        failed, text = await call(client, "code_read", symbol="no_such_thing")
+        also_failed, _ = await call(client, "code_read", symbol=5)
+        _, status = await call(client, "code_check")
     assert failed
-    assert "No definition named no_such_thing" in text
+    assert "No file, folder or definition named no_such_thing" in text
     assert "Traceback" not in text
     assert also_failed
     assert "Traceback" not in status
@@ -140,14 +136,14 @@ async def test_paths_outside_the_project_are_refused(
     outside.write_text("not yours\n")
     async with Client(make_server(dirs, shop)) as client:
         results = [
-            await call(client, "code_read_file", path="../../outside.txt"),
-            await call(client, "code_read_file", path=str(outside)),
+            await call(client, "code_read", view="source", target="../../outside.txt"),
+            await call(client, "code_read", view="source", target=str(outside)),
             await call(
                 client, "code_write_file", path="../escape.py", content="x = 1\n"
             ),
-            await call(client, "code_outline", path="../.."),
-            await call(client, "code_read_file", path=".git/config"),
-            await call(client, "code_project_overview", project="/etc"),
+            await call(client, "code_read", path="../.."),
+            await call(client, "code_read", view="source", target=".git/config"),
+            await call(client, "code_read", project="/etc"),
         ]
     assert all(failed for failed, _ in results), results
     assert not (tmp_path / "projects" / "escape.py").exists()
@@ -162,7 +158,7 @@ async def test_a_link_out_of_the_project_is_not_followed(
     outside.write_text("not yours\n")
     (shop / "link.txt").symlink_to(outside)
     async with Client(make_server(dirs, shop)) as client:
-        failed, text = await call(client, "code_read_file", path="link.txt")
+        failed, text = await call(client, "code_read", view="source", target="link.txt")
     assert failed
     assert "not yours" not in text
 
@@ -173,17 +169,17 @@ async def test_secrets_are_never_returned(dirs: Dirs, shop: Path) -> None:
     (shop / "keys" / "deploy.pem").write_text(f"-----BEGIN KEY-----\n{SECRET}\n")
     async with Client(make_server(dirs, shop)) as client:
         answers = [
-            await call(client, "code_read_file", path=".env"),
+            await call(client, "code_read", view="source", target=".env"),
             await call(client, "code_grep", pattern="SECRET_TOKEN", glob="*"),
             await call(client, "code_grep", pattern="hunter2", glob="*"),
-            await call(client, "code_find_strings", pattern="SECRET"),
-            await call(client, "code_outline", path="."),
-            await call(client, "code_read_file", path="keys/deploy.pem"),
+            await call(client, "code_grep", region="strings", query="SECRET"),
+            await call(client, "code_read", path="."),
+            await call(client, "code_read", view="source", target="keys/deploy.pem"),
             await call(
                 client, "code_edit_file", path=".env", old_string="1", new_string="2"
             ),
             await call(client, "code_write_file", path=".env", content="x"),
-            await call(client, "code_check_changed"),
+            await call(client, "code_check"),
             await call(client, "server_info"),
             await call(client, "fachwerk_info", topic="start"),
         ]
@@ -203,21 +199,17 @@ async def test_two_projects_do_not_see_each_other(dirs: Dirs, tmp_path: Path) ->
         '"""Only in the first."""\n\nVALUE = 1\n'
     )
     async with Client(make_server(dirs, first, second)) as client:
-        failed, text = await call(client, "code_project_overview")
+        failed, text = await call(client, "code_read")
         assert failed
         assert "name one with `project`" in text
-        failed, text = await call(
-            client, "code_find_symbol", name="VALUE", project="shop"
-        )
+        failed, text = await call(client, "code_find", name="VALUE", project="shop")
         assert failed  # the name `shop` is ambiguous: both folders are called so
         assert "ambiguous" in text
-        failed, text = await call(
-            client, "code_find_symbol", name="VALUE", project=str(first)
-        )
+        failed, text = await call(client, "code_find", name="VALUE", project=str(first))
         assert not failed
         assert "only_here.py" in text
         failed, text = await call(
-            client, "code_find_symbol", name="VALUE", project=str(second)
+            client, "code_find", name="VALUE", project=str(second)
         )
         assert "only_here.py" not in text
         # a change and its undo history belong to the project
@@ -240,7 +232,7 @@ async def test_the_same_project_keeps_one_toolbox_per_caller_and_state_between_c
     dirs: Dirs, shop: Path
 ) -> None:
     async with Client(make_server(dirs, shop)) as client:
-        await call(client, "code_read_file", path="shop/pricing.py")
+        await call(client, "code_read", view="source", target="shop/pricing.py")
         failed, _ = await replace_net(client, NEW_NET)
         assert not failed
         # the undo history of the call before is still there
@@ -254,12 +246,12 @@ async def test_a_change_from_outside_is_seen_by_the_next_call(
     dirs: Dirs, shop: Path
 ) -> None:
     async with Client(make_server(dirs, shop)) as client:
-        failed, text = await call(client, "code_find_symbol", name="refund")
+        failed, text = await call(client, "code_find", name="refund")
         assert "No definition matches refund" in text
         (shop / "shop" / "pricing.py").write_text(
             PRICING + "\n\ndef refund(gross: int) -> int:\n    return gross\n"
         )
-        failed, text = await call(client, "code_find_symbol", name="refund")
+        failed, text = await call(client, "code_find", name="refund")
         assert not failed
         assert "refund" in text
 

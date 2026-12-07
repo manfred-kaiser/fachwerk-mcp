@@ -55,7 +55,7 @@ async def test_the_real_servers_report_a_clean_file_clean(
 ) -> None:
     async with Client(make_server(dirs, shop, hub=real_hub())) as client:
         failed, text = await call(
-            client, "code_lsp_diagnostics", path="shop/pricing.py"
+            client, "code_check", target="shop/pricing.py", severity="warning"
         )
         assert not failed
         assert "no errors or warnings" in text

@@ -49,7 +49,10 @@ def test_a_run_is_recorded_with_its_command_stderr_change_state_and_check(
     runner.execute(loaded, chosen, lambda _line: None)
 
     record = chosen.out / "runs" / "write-marker-always-1"
-    assert "--mcp-config" in json.loads((record / "command.json").read_text("utf-8"))["words"]
+    assert (
+        "--mcp-config"
+        in json.loads((record / "command.json").read_text("utf-8"))["words"]
+    )
     assert "oops" in (record / "stderr.txt").read_text(encoding="utf-8")
     assert "+changed" in (record / "diff.patch").read_text(encoding="utf-8")
     assert (record / "check.txt").is_file()

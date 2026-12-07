@@ -37,7 +37,7 @@ async def test_the_language_server_tools_report_diagnostics_and_hover(
         text = await write_type_error_and_diagnose(client, TYPE_ERROR_NET)
         assert "net (lines 4-7)" in text
         failed, text = await call(
-            client, "code_lsp_hover", path="shop/pricing.py", line=4, symbol="net"
+            client, "code_read", target="shop/pricing.py:net", view="type"
         )
         assert not failed
         assert "pos=3:4" in text  # the name `net` after `def `, zero based
@@ -48,7 +48,9 @@ async def test_a_file_without_findings_is_reported_clean(
     dirs: Dirs, shop: Path
 ) -> None:
     async with Client(make_server(dirs, shop, hub=make_hub())) as client:
-        _, text = await call(client, "code_lsp_diagnostics", path="shop/pricing.py")
+        _, text = await call(
+            client, "code_check", target="shop/pricing.py", severity="warning"
+        )
     assert "no errors or warnings" in text
 
 
@@ -57,7 +59,9 @@ async def test_a_missing_server_is_said_never_reported_as_no_errors(
     dirs: Dirs, shop: Path
 ) -> None:
     async with Client(make_server(dirs, shop, hub=missing_server_hub())) as client:
-        _, text = await call(client, "code_lsp_diagnostics", path="shop/pricing.py")
+        _, text = await call(
+            client, "code_check", target="shop/pricing.py", severity="warning"
+        )
         assert "no errors or warnings" not in text
         assert "not available" in text.lower() or "not found" in text.lower()
         # the gate does not stand still without the server: it writes with the other checks and says what did not run
@@ -74,10 +78,18 @@ async def test_two_projects_share_one_hub_and_stopping_the_server_stops_the_serv
     hub = make_hub()
     async with Client(make_server(dirs, shop, other, hub=hub)) as client:
         await call(
-            client, "code_lsp_diagnostics", path="shop/pricing.py", project="shop"
+            client,
+            "code_check",
+            target="shop/pricing.py",
+            severity="warning",
+            project="shop",
         )
         await call(
-            client, "code_lsp_diagnostics", path="shop/pricing.py", project="blog"
+            client,
+            "code_check",
+            target="shop/pricing.py",
+            severity="warning",
+            project="blog",
         )
         roots = {running.root for running in hub.clients()}
         assert roots == {shop.resolve(), other.resolve()}

@@ -41,11 +41,11 @@ async def test_level_write_lists_every_tool(dirs: Dirs, shop: Path) -> None:
     async with Client(make_server(dirs, shop, level="write")) as client:
         listed = await names(client)
     assert set(listed) == expected("write")
-    assert {"code_check_changed", "code_replace_symbol"} <= set(listed)
+    assert {"code_check", "code_replace_symbol"} <= set(listed)
 
 
 @pytest.mark.anyio
-async def test_the_server_offers_37_tools_23_read_and_14_write(
+async def test_the_server_offers_24_tools_10_read_and_14_write(
     dirs: Dirs,
     shop: Path,
 ) -> None:
@@ -53,8 +53,8 @@ async def test_the_server_offers_37_tools_23_read_and_14_write(
         listed = await names(client)
     async with Client(make_server(dirs, shop, level="read")) as client:
         readable = await names(client)
-    assert len(listed) == len(set(listed)) == 37
-    assert len(readable) == 23
+    assert len(listed) == len(set(listed)) == 24
+    assert len(readable) == 10
     assert len(set(listed) - set(readable)) == 14
 
 

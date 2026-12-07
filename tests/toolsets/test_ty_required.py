@@ -26,17 +26,17 @@ pytestmark = pytest.mark.skipif(
 BLOCKED = "fachwerk-mcp is not usable: ty is not set up for this project."
 #: a call of every kind of tool (read, search, navigate, write, notes)
 REFUSED_CALLS = [
-    ("code_project_overview", {}),
-    ("code_project_overview", {}),
+    ("code_read", {}),
+    ("code_read", {}),
     ("code_grep", {"pattern": "net"}),
-    ("code_read_file", {"path": "shop/pricing.py"}),
-    ("code_find_symbol", {"name": "net"}),
+    ("code_read", {"target": "shop/pricing.py", "view": "source"}),
+    ("code_find", {"name": "net"}),
     ("code_check", {"path": "shop/pricing.py"}),
-    ("code_check_changed", {}),
-    ("code_check_changed", {}),
-    ("code_lsp_hover", {"path": "shop/pricing.py", "line": 4, "symbol": "net"}),
-    ("code_lsp_diagnostics", {"path": "shop/pricing.py"}),
-    ("code_read_library_source", {"module": "json"}),
+    ("code_check", {}),
+    ("code_check", {}),
+    ("code_read", {"target": "shop/pricing.py:net", "view": "type"}),
+    ("code_check", {"target": "shop/pricing.py", "severity": "warning"}),
+    ("code_read", {"target": "pkg:json"}),
     (
         "code_replace_symbol",
         {"path": "shop/pricing.py", "symbol": "net", "new_source": NEW_NET},
@@ -113,11 +113,11 @@ async def test_after_the_setup_the_tools_work_and_setup_status_is_green(
     bare: Path, dirs: Dirs
 ) -> None:
     async with Client(make_server(dirs, bare)) as client:
-        assert (await call(client, "code_project_overview"))[0]
+        assert (await call(client, "code_read"))[0]
         (bare / "ty.toml").write_text(
             '[rules]\nmissing-argument = "error"\n', encoding="utf-8"
         )
-        failed, text = await call(client, "code_project_overview")
+        failed, text = await call(client, "code_read")
         assert not failed, text
         failed, status = await call(client, "setup_status")
         assert not failed
@@ -137,7 +137,7 @@ async def test_a_rule_that_is_switched_off_keeps_the_blocker(
         '[rules]\nmissing-argument = "ignore"\n', encoding="utf-8"
     )
     async with Client(make_server(dirs, bare)) as client:
-        failed, text = await call(client, "code_project_overview")
+        failed, text = await call(client, "code_read")
         assert failed
         assert "the rule for the missing argument is switched off" in text
 
@@ -168,7 +168,7 @@ async def test_a_project_without_any_ty_configuration_works_at_once(
 ) -> None:
     (shop / "ty.toml").unlink()
     async with Client(make_server(dirs, shop)) as client:
-        failed, text = await call(client, "code_project_overview")
+        failed, text = await call(client, "code_read")
         assert not failed, text
         failed, text = await call(
             client,
@@ -240,9 +240,9 @@ async def test_the_first_refused_call_is_full_the_next_ones_are_short(
     bare: Path, dirs: Dirs
 ) -> None:
     async with Client(make_server(dirs, bare)) as client:
-        _, first = await call(client, "code_project_overview")
+        _, first = await call(client, "code_read")
         _, second = await call(client, "code_grep", pattern="net")
-        _, third = await call(client, "code_check_changed")
+        _, third = await call(client, "code_check")
     assert "How to fix it" in first
     assert "How to fix it" not in second
     assert BLOCKED.split(":", maxsplit=1)[0] in second
@@ -256,21 +256,21 @@ async def test_the_first_refused_call_is_full_the_next_ones_are_short(
 @pytest.mark.anyio
 async def test_a_changed_state_is_a_first_call_again(bare: Path, dirs: Dirs) -> None:
     async with Client(make_server(dirs, bare)) as client:
-        _, first = await call(client, "code_project_overview")
-        _, short = await call(client, "code_project_overview")
+        _, first = await call(client, "code_read")
+        _, short = await call(client, "code_read")
         (bare / "ty.toml").write_text(
             '[rules]\ntoo-many-positional-arguments = "ignore"\n', encoding="utf-8"
         )
-        _, changed = await call(client, "code_project_overview")
-        _, again = await call(client, "code_project_overview")
+        _, changed = await call(client, "code_read")
+        _, again = await call(client, "code_read")
         (bare / "ty.toml").write_text(
             '[rules]\nmissing-argument = "error"\n', encoding="utf-8"
         )
-        ok, _ = await call(client, "code_project_overview")
+        ok, _ = await call(client, "code_read")
         (bare / "ty.toml").write_text(
             '[rules]\nmissing-argument = "ignore"\n', encoding="utf-8"
         )
-        _, after_recovery = await call(client, "code_project_overview")
+        _, after_recovery = await call(client, "code_read")
     assert "How to fix it" in first
     assert "How to fix it" not in short
     assert "How to fix it" in changed

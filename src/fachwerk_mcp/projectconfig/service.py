@@ -249,7 +249,7 @@ def warnings_for(root: Path, values: Mapping[str, keys.Value | None]) -> list[st
         )
     if values.get("language_server") is False:
         out.append(
-            "Note: without the language server the code_lsp_* tools are not available.",
+            "Note: without the language server the views def and type of code_read and code_check with severity are not available.",
         )
     return out
 

@@ -81,9 +81,7 @@ def read(path: Path) -> list[Row]:
                 cache_write_tokens=int(item.get("cache_write_tokens") or 0),
                 cost_usd=float(item.get("cost_usd") or 0),
                 first_cache_read_tokens=int(item.get("first_cache_read_tokens") or 0),
-                first_cache_write_tokens=int(
-                    item.get("first_cache_write_tokens") or 0
-                ),
+                first_cache_write_tokens=int(item.get("first_cache_write_tokens") or 0),
             )
             for item in csv.DictReader(handle)
         ]

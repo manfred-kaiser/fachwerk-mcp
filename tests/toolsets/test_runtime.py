@@ -57,7 +57,9 @@ async def test_a_read_only_project_refuses_every_write(dirs: Dirs, shop: Path) -
         new_failed, new_text = await call(
             client, "code_write_file", path="shop/new.py", content="X = 1\n"
         )
-        read_failed, _ = await call(client, "code_read_file", path="shop/pricing.py")
+        read_failed, _ = await call(
+            client, "code_read", view="source", target="shop/pricing.py"
+        )
         info_failed, info = await call(client, "server_info")
     assert failed
     assert "read only" in text
@@ -118,18 +120,16 @@ async def test_an_unexpected_exception_is_a_short_text_and_logged(
     monkeypatch.setattr(Toolbox, "check_changed", explode)
     with caplog.at_level(logging.ERROR, logger=runtime_module.__name__):
         async with Client(make_server(dirs, shop)) as client:
-            failed, text = await call(client, "code_check_changed")
-            again, _ = await call(client, "code_project_overview")
+            failed, text = await call(client, "code_check")
+            again, _ = await call(client, "code_read")
     assert failed
     assert "RuntimeError" in text
     assert "Traceback" not in text
     assert "/home/someone" not in text
     assert "see the log" in text or "log of the server" in text
     assert not again  # the next call works
-    assert any(
-        "code_check_changed" in r.getMessage() and r.exc_info for r in caplog.records
-    )
-    line = next(r for r in records(dirs) if r["tool"] == "code_check_changed")
+    assert any("code_check" in r.getMessage() and r.exc_info for r in caplog.records)
+    line = next(r for r in records(dirs) if r["tool"] == "code_check")
     assert line["kind"] == "error"
     assert SECRET not in json.dumps(line)
 
@@ -148,17 +148,16 @@ async def test_a_call_that_runs_out_of_time_is_abandoned_and_writes_nothing(
     monkeypatch.setattr(Toolbox, "check_changed", slow)
     async with Client(make_server(dirs, shop)) as client:
         started = time.monotonic()
-        failed, text = await call(client, "code_check_changed")
+        failed, text = await call(client, "code_check")
         waited = time.monotonic() - started
-        again, _ = await call(client, "code_project_overview")
+        again, _ = await call(client, "code_read")
     assert failed
     assert "ran out of time" in text
     assert "nothing was written" in text
     assert waited < 3
     assert not again
     assert (
-        next(r for r in records(dirs) if r["tool"] == "code_check_changed")["kind"]
-        == "timeout"
+        next(r for r in records(dirs) if r["tool"] == "code_check")["kind"] == "timeout"
     )
 
 
@@ -180,20 +179,17 @@ async def test_a_second_call_waits_for_the_project_and_gives_up_when_it_stays_bu
         results: list[tuple[bool, str]] = []
 
         async def first() -> None:
-            results.append(await call(client, "code_check_changed"))
+            results.append(await call(client, "code_check"))
 
         async with anyio.create_task_group() as group:
             group.start_soon(first)
             await anyio.to_thread.run_sync(started.wait, 5)
-            busy_failed, busy_text = await call(client, "code_project_overview")
+            busy_failed, busy_text = await call(client, "code_read")
             release.set()
         assert results == [(False, "held")]
     assert busy_failed
     assert "still holds this project" in busy_text
-    assert (
-        next(r for r in records(dirs) if r["tool"] == "code_project_overview")["kind"]
-        == "busy"
-    )
+    assert next(r for r in records(dirs) if r["tool"] == "code_read")["kind"] == "busy"
 
 
 @pytest.mark.anyio
@@ -217,7 +213,7 @@ async def test_calls_of_one_project_run_one_at_a_time(
         anyio.create_task_group() as group,
     ):
         for _ in range(3):
-            group.start_soon(call, client, "code_check_changed")
+            group.start_soon(call, client, "code_check")
     assert not overlap
 
 
@@ -228,7 +224,7 @@ async def test_a_long_answer_is_clipped_with_a_note(
     monkeypatch.setenv("FACHWERK_MCP_MAX_CHARS", "2000")
     monkeypatch.setattr(Toolbox, "check_changed", lambda _self: "line of text\n" * 1000)
     async with Client(make_server(dirs, shop)) as client:
-        failed, text = await call(client, "code_check_changed")
+        failed, text = await call(client, "code_check")
     assert not failed
     assert len(text) < 2200
     assert "Output shortened" in text
@@ -240,19 +236,19 @@ async def test_a_long_answer_is_clipped_with_a_note(
 @pytest.mark.anyio
 async def test_every_call_is_logged_without_contents(dirs: Dirs, shop: Path) -> None:
     async with Client(make_server(dirs, shop)) as client:
-        await call(client, "code_read_symbol", symbol="shop/pricing.py:net")
-        await call(client, "code_read_file", path=".env")
+        await call(client, "code_read", symbol="shop/pricing.py:net")
+        await call(client, "code_read", view="source", target=".env")
         await replace_net(client, NEW_NET)
-        await call(client, "code_project_overview")
+        await call(client, "code_read")
         await call(client, "fachwerk_info", topic="tools")
         await call(client, "server_info")
     raw = (dirs.state / "mcp-calls.jsonl").read_text()
     rows = records(dirs)
     assert [r["tool"] for r in rows] == [
-        "code_read_symbol",
-        "code_read_file",
+        "code_read",
+        "code_read",
         "code_replace_symbol",
-        "code_project_overview",
+        "code_read",
         "fachwerk_info",
         "server_info",
     ]
@@ -271,15 +267,15 @@ async def test_the_monitor_counts_calls_and_errors(
     monitor = Monitor()
     monkeypatch.setattr(runtime_module, "MONITOR", monitor)
     async with Client(make_server(dirs, shop)) as client:
-        await call(client, "code_project_overview")
-        await call(client, "code_read_symbol", symbol="nothing_like_it")
+        await call(client, "code_read")
+        await call(client, "code_read", symbol="nothing_like_it")
     snapshot = monitor.snapshot()
     assert snapshot["calls"] == 2
     assert snapshot["errors"] == 1
     assert snapshot["running"] == []
     assert [c["tool"] for c in snapshot["recent"]] == [
-        "code_read_symbol",
-        "code_project_overview",
+        "code_read",
+        "code_read",
     ]
 
 

@@ -249,7 +249,9 @@ async def test_a_client_that_cannot_ask_gets_a_pending_proposal_the_user_approve
             reason="keys",
         )
         (shop / "token.secret").write_text("s3cret\n")
-        _, before = await call(client, "code_read_file", path="token.secret")
+        _, before = await call(
+            client, "code_read", view="source", target="token.secret"
+        )
         assert not failed
         assert "NOT applied" in text
         assert "The client cannot ask the user a question" in text
@@ -259,7 +261,7 @@ async def test_a_client_that_cannot_ask_gets_a_pending_proposal_the_user_approve
         # the user, in another process, decides
         service.ConfigService(dirs).approve(ident, "alice", service.CLI)
         _, status = await call(client, "config_status")
-        _, after = await call(client, "code_read_file", path="token.secret")
+        _, after = await call(client, "code_read", view="source", target="token.secret")
     assert "s3cret" in before
     assert (
         "s3cret" not in after
@@ -379,9 +381,9 @@ async def test_ignored_folders_leave_the_index_and_the_language_server_switch_re
     )
     user = User("accept")
     async with Client(make_server(dirs, shop), elicitation_callback=user) as client:
-        _, before = await call(client, "code_find_symbol", name="generated_thing")
+        _, before = await call(client, "code_find", name="generated_thing")
         await call(client, "config_propose", changes={"ignore": ["gen/"]}, reason="r")
-        _, after = await call(client, "code_find_symbol", name="generated_thing")
+        _, after = await call(client, "code_find", name="generated_thing")
         await call(
             client,
             "config_propose",
@@ -390,15 +392,14 @@ async def test_ignored_folders_leave_the_index_and_the_language_server_switch_re
         )
         failed, hover = await call(
             client,
-            "code_lsp_hover",
-            path="shop/pricing.py",
-            line=1,
-            symbol="net",
+            "code_read",
+            target="shop/pricing.py:net",
+            view="type",
         )
     assert "gen/made.py" in before
     assert "No definition matches" in after
     assert failed
-    assert "switched off" in hover
+    assert "no language server" in hover
 
 
 @pytest.mark.anyio
@@ -410,7 +411,7 @@ async def test_the_tools_that_depend_on_an_open_question_say_which_assumption_th
         (shop / name / "bin").mkdir(parents=True)
         (shop / name / "bin" / "python").symlink_to(sys.executable)
     async with Client(make_server(dirs, shop)) as client:
-        _, overview = await call(client, "code_project_overview")
+        _, overview = await call(client, "code_read")
         _, checked = await call(client, "code_check", path="shop/pricing.py")
         _, grep = await call(client, "code_grep", pattern="net")
     assert "Assumed python:" in overview
@@ -428,7 +429,7 @@ async def test_no_question_is_put_to_the_user_about_the_gate(
 ) -> None:
     user = User("accept", {"choice": "custom"})
     async with Client(make_server(dirs, shop), elicitation_callback=user) as client:
-        _, overview = await call(client, "code_project_overview")
+        _, overview = await call(client, "code_read")
         _, info = await call(client, "server_info")
     assert not user.asked
     assert "The user chose" not in overview

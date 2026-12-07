@@ -109,7 +109,7 @@ def test_the_server_is_started_the_way_a_client_does(project: Path) -> None:
     venv.create(project / ".venv", with_pip=False)
     check = doctor.start_check(project)
     assert check.status == doctor.OK, check.text
-    assert "offers 37 tools" in check.text
+    assert "offers 24 tools" in check.text
 
 
 def test_the_command_line_prints_the_report_and_the_exit_status(

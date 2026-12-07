@@ -33,7 +33,7 @@ async def _text(
 async def test_overview_of_the_single_project(dirs: Dirs, project: Path) -> None:
     server = build_server(Settings(roots=(project,)), dirs)
     async with Client(server) as client:
-        failed, text = await _text(client, "code_project_overview", {})
+        failed, text = await _text(client, "code_read", {})
     assert not failed
     assert "Files: 2 Python files" in text
     assert "pyproject: demo" in text
@@ -46,7 +46,7 @@ async def test_foreign_project_is_an_error_the_model_can_read(
 ) -> None:
     server = build_server(Settings(roots=(project,)), dirs)
     async with Client(server) as client:
-        failed, text = await _text(client, "code_project_overview", {"project": "/etc"})
+        failed, text = await _text(client, "code_read", {"project": "/etc"})
     assert failed
     assert "not an allowed project" in text
 
@@ -55,7 +55,7 @@ async def test_foreign_project_is_an_error_the_model_can_read(
 async def test_arguments_are_validated_by_the_sdk(dirs: Dirs, project: Path) -> None:
     server = build_server(Settings(roots=(project,)), dirs)
     async with Client(server) as client:
-        failed, _ = await _text(client, "code_project_overview", {"project": 5.5})
+        failed, _ = await _text(client, "code_read", {"project": 5.5})
     assert failed
 
 
@@ -64,7 +64,7 @@ async def test_nothing_is_written_into_the_project(dirs: Dirs, project: Path) ->
     before = sorted(p.relative_to(project) for p in project.rglob("*"))
     server = build_server(Settings(roots=(project,)), dirs)
     async with Client(server) as client:
-        await _text(client, "code_project_overview", {})
+        await _text(client, "code_read", {})
     assert sorted(p.relative_to(project) for p in project.rglob("*")) == before
 
 
@@ -98,7 +98,7 @@ async def test_a_tool_above_the_level_is_neither_listed_nor_callable(
         listed = [t.name for t in (await client.list_tools()).tools]
         failed, text = await _text(client, "code_secret_write", {})
     assert "code_secret_write" not in listed
-    assert "code_project_overview" in listed
+    assert "code_read" in listed
     assert failed
     assert "needs level write" in text
 

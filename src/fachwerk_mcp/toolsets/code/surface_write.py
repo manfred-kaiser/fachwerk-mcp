@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any, Final
 from fachwerk_mcp.code import selector
 from fachwerk_mcp.code.replace import PREVIEW_MARK
 from fachwerk_mcp.code.toolbox import ToolError, targets
+from fachwerk_mcp.toolsets.code.surface_read import READ_SURFACE_TOOLS, ReadSurface
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -526,5 +527,9 @@ SURFACE_TOOLS: Final = frozenset(
 
 
 def bind(short: str, box: Toolbox) -> object:
-    """Return the object that has the tool `short`: the write surface for its tools, else the toolbox."""
-    return WriteSurface(box) if short in SURFACE_TOOLS else box
+    """Return the object that has the tool `short`: the write surface or the read surface for their tools, else the toolbox."""
+    if short in SURFACE_TOOLS:
+        return WriteSurface(box)
+    if short in READ_SURFACE_TOOLS:
+        return ReadSurface(box)
+    return box

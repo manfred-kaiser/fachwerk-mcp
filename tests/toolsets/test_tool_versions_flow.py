@@ -32,8 +32,8 @@ async def test_the_first_answer_of_a_session_carries_the_warning_and_no_other(
 ) -> None:
     record_old_ruff(dirs, shop)
     async with Client(make_server(dirs, shop)) as client:
-        _, first = await call(client, "code_project_overview")
-        _, second = await call(client, "code_project_overview")
+        _, first = await call(client, "code_read")
+        _, second = await call(client, "code_read")
         _, info = await call(client, "server_info")
     assert first.startswith("WARNING: the checking tool of the write gate differs")
     assert "- ruff: 0.0.1 -> " in first
@@ -51,7 +51,7 @@ async def test_server_info_first_counts_as_the_warning_of_the_session(
     record_old_ruff(dirs, shop)
     async with Client(make_server(dirs, shop)) as client:
         _, info = await call(client, "server_info")
-        _, later = await call(client, "code_project_overview")
+        _, later = await call(client, "code_read")
     assert "DIFFERENT now" in info
     assert "What this means" in info
     assert "WARNING" not in later
@@ -62,7 +62,7 @@ async def test_a_first_session_records_the_versions_and_warns_about_nothing(
     dirs: Dirs, shop: Path
 ) -> None:
     async with Client(make_server(dirs, shop)) as client:
-        _, first = await call(client, "code_project_overview")
+        _, first = await call(client, "code_read")
         _, info = await call(client, "server_info")
         offered = await names(client)
     assert "WARNING" not in first

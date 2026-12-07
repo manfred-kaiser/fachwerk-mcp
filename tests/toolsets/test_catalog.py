@@ -20,6 +20,7 @@ from fachwerk_mcp.code.toolbox.constants import (
 )
 from fachwerk_mcp.lsp.hub import LspHub
 from fachwerk_mcp.toolsets.code import catalog
+from fachwerk_mcp.toolsets.code.surface_read import READ_SURFACE_TOOLS
 from fachwerk_mcp.toolsets.code.surface_write import WriteSurface
 from tests.lsp.support import fake_config
 from tests.toolsets.support import make_server
@@ -39,7 +40,7 @@ TOOL_BUDGET = 1_300
 def test_every_public_method_is_a_tool_or_excluded_with_a_reason() -> None:
     public = set(catalog.public_methods())
     tools = {spec.short for spec in catalog.derive(line_tools=True)}
-    assert public == tools | set(catalog.EXCLUDED)
+    assert public | set(READ_SURFACE_TOOLS) == tools | set(catalog.EXCLUDED)
     assert not tools & set(catalog.EXCLUDED)
 
 
@@ -63,7 +64,10 @@ def test_a_new_public_method_nobody_classified_fails_loudly(
 def test_levels_follow_the_tables_of_the_toolbox() -> None:
     levels = {spec.short: spec.level for spec in catalog.derive(line_tools=True)}
     assert set(levels.values()) == {"read", "write"}
-    assert {n for n, level in levels.items() if level == "read"} == set(READ_ONLY_TOOLS)
+    merged = set(catalog.EXCLUDED)
+    assert {n for n, level in levels.items() if level == "read"} == (
+        set(READ_ONLY_TOOLS) - merged
+    ) | set(READ_SURFACE_TOOLS)
     assert {n for n, level in levels.items() if level == "write"} == set(WRITE_TOOLS)
 
 
@@ -77,7 +81,9 @@ def test_the_tools_agree_with_the_toolbox_list_of_tools(shop: Path) -> None:
     )
     offered = set(box.tool_names(write=True))
     tools = {spec.short for spec in catalog.derive(line_tools=True)}
-    assert tools == offered - {"note"}
+    assert tools == (offered - {"note"} - set(catalog.EXCLUDED)) | set(
+        READ_SURFACE_TOOLS
+    )
 
 
 def test_the_tools_by_line_number_are_only_offered_when_asked_for() -> None:
@@ -94,9 +100,16 @@ def test_the_parameters_are_those_of_the_method_with_their_descriptions() -> Non
     assert "path.py:Class.method" in repr(first.__metadata__[0])
 
 
-def test_a_description_without_args_section_keeps_its_parameter_words() -> None:
-    spec = next(s for s in catalog.derive() if s.short == "find_symbol")
-    assert "include_body" in spec.description
+def test_a_description_without_args_section_keeps_its_parameter_words(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        Toolbox.restart_language_server,
+        "__doc__",
+        "Restart the servers.\n\nThe parameter name picks the server.",
+    )
+    spec = next(s for s in catalog.derive() if s.short == "restart_language_server")
+    assert "The parameter name picks the server." in spec.description
     other = next(s for s in catalog.derive() if s.short == "replace_symbol")
     assert "Args" not in other.description
     assert "\n\n" not in other.description

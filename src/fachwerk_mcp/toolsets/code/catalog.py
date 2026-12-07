@@ -25,6 +25,7 @@ from fachwerk_mcp.code.toolbox.constants import (
     READ_ONLY_TOOLS,
     WRITE_TOOLS,
 )
+from fachwerk_mcp.toolsets.code.surface_read import READ_SURFACE_TOOLS, ReadSurface
 from fachwerk_mcp.toolsets.code.surface_write import SURFACE_TOOLS, WriteSurface
 
 if TYPE_CHECKING:
@@ -49,6 +50,21 @@ EXCLUDED: Final[dict[str, str]] = {
     "class_map": "lookup used by the tools",
     "names_map": "lookup used by the tools",
     "count_read": "bookkeeping of the read counters",
+    "project_overview": "merged into `code_read` (no target, or view=overview)",
+    "outline": "merged into `code_read` (view=outline)",
+    "read_symbol": "merged into `code_read` (view=source)",
+    "read_file": "merged into `code_read` (a file or `path:10-40`)",
+    "read_library_source": "merged into `code_read` (target `pkg:module`)",
+    "find_references": "merged into `code_read` (view=refs)",
+    "find_implementations": "merged into `code_read` (view=impls)",
+    "lsp_references": "merged into `code_read` (view=refs with precise)",
+    "lsp_definition": "merged into `code_read` (view=def)",
+    "lsp_hover": "merged into `code_read` (view=type)",
+    "find_symbol": "merged into `code_find`",
+    "lsp_symbols": "merged into `code_find` and `code_read` (a library outline)",
+    "find_strings": "merged into `code_grep` (region=strings or sql)",
+    "check_changed": "merged into `code_check` (changed, or no target)",
+    "lsp_diagnostics": "merged into `code_check` (severity, references or a definition)",
 }
 
 
@@ -85,7 +101,7 @@ def level_of(short: str) -> str | None:
     """Return the access level of a tool from the tables of the toolbox, or `None` when the tables do not know it."""
     if short in WRITE_TOOLS:
         return "write"
-    if short in READ_ONLY_TOOLS:
+    if short in READ_SURFACE_TOOLS or short in READ_ONLY_TOOLS:
         return "read"
     return None
 
@@ -130,17 +146,22 @@ def derive(*, line_tools: bool = False) -> list[ToolSpec]:
     `LookupError` for a public method that is neither excluded nor in a table: the toolbox grew a method nobody classified.
     """
     specs: list[ToolSpec] = []
-    for short in public_methods():
+    for short in sorted({*public_methods(), *READ_SURFACE_TOOLS}):
         if short in EXCLUDED or (short in LINE_TOOLS and not line_tools):
             continue
         level = level_of(short)
         if level is None:
             msg = f"the toolbox method {short!r} is neither a tool in the tables nor excluded"
             raise LookupError(msg)
-        method = getattr(WriteSurface if short in SURFACE_TOOLS else Toolbox, short)
+        owner = (
+            WriteSurface
+            if short in SURFACE_TOOLS
+            else ReadSurface if short in READ_SURFACE_TOOLS else Toolbox
+        )
+        method = getattr(owner, short)
         description, docs = split_docstring(inspect.getdoc(method) or "")
         if docs:
             description = description.split("\n\n")[0]
         specs.append(ToolSpec(short, level, description, _parameters(method, docs)))
-    order = [*READ_ONLY_TOOLS, *WRITE_TOOLS]
+    order = [*READ_SURFACE_TOOLS, *READ_ONLY_TOOLS, *WRITE_TOOLS]
     return sorted(specs, key=lambda spec: order.index(spec.short))

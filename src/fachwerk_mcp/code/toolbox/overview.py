@@ -335,10 +335,11 @@ class OverviewTools(ToolboxSurface):
         include_body: bool = False,
         substring: bool = True,
         max_matches: int = 30,
+        scope: str = "",
     ) -> str:
         """Find definitions and variables by name or path: `Class/method` (end of the path), `/Class/method` (whole path), `name#2` (the second of that name).
 
-        `kind` is class, function, method, variable or type (comma for several, `!` excludes); `depth` shows the members down to that level; `include_body` adds the source (at most 40 lines per match).
+        `kind` is class, function, method, variable or type (comma for several, `!` excludes); `depth` shows the members down to that level; `include_body` adds the source (at most 40 lines per match); `scope` is a file or folder to search in.
         """
         try:
             kinds = parse_kinds(kind)
@@ -354,6 +355,13 @@ class OverviewTools(ToolboxSurface):
             substring=substring,
             is_test=is_test_path,
         )
+        if scope.strip():
+            prefix = self.files.rel(scope)
+            hits = [
+                hit
+                for hit in hits
+                if prefix == "." or hit[1] == prefix or hit[1].startswith(prefix + "/")
+            ]
         shown = min(max(max_matches, 1), MAX_MATCHES)
         rows: list[str] = []
         for _rank, rel, sym in hits[:shown]:

@@ -29,7 +29,7 @@ if TYPE_CHECKING:
 
 #: what a language server that is missing or degraded costs, by role
 EFFECTS: Final = {
-    lsp_config.ROLE_TYPES: "the language-server tools (code_lsp_*) answer that no server is available",
+    lsp_config.ROLE_TYPES: "the language-server views and checks (code_read with view def or type, code_check with severity) answer that no server is available",
     lsp_config.ROLE_LINT: "the language-server tools cannot use ruff",
 }
 

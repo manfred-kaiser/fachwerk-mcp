@@ -61,6 +61,16 @@ def _by_name_mode(value: Any) -> bool:  # noqa: ANN401
     return bool(value == "by_name")
 
 
+def _negated(value: Any) -> bool:  # noqa: ANN401
+    """Turn the old `substring` into the flag `exact`: the opposite."""
+    return not bool(value)
+
+
+def _code_region(value: Any) -> str:  # noqa: ANN401
+    """Turn the old flag `only_code` into the `region` of `code_grep`."""
+    return "code" if value else "all"
+
+
 _TARGET_OF_PATH: dict[str, tuple[tuple[str, ...], str]] = {"target": (("path",), ":")}
 _TARGET_OF_PATH_AND_SYMBOL: dict[str, tuple[tuple[str, ...], str]] = {
     "target": (("path", "symbol"), ":")
@@ -109,6 +119,26 @@ REWRITES.update(
             converts={"mode": ("regex", _regex_mode)},
         ),
         "code_apply_changes": Rewrite(renames={"changes": "ops"}),
+        "code_read": Rewrite(
+            renames={"symbol": "target", "name": "target"},
+            joins=_TARGET_OF_PATH_AND_SYMBOL,
+        ),
+        "code_find": Rewrite(
+            renames={
+                "name": "query",
+                "pattern": "query",
+                "max_matches": "limit",
+                "path": "scope",
+            },
+            converts={"substring": ("exact", _negated)},
+        ),
+        "code_grep": Rewrite(
+            renames={"pattern": "query", "path": "scope", "exclude_glob": "exclude"},
+            converts={"only_code": ("region", _code_region)},
+        ),
+        "code_check": Rewrite(
+            renames={"path": "target", "min_severity": "severity"},
+        ),
     }
 )
 

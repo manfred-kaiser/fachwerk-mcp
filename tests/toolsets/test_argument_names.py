@@ -41,10 +41,10 @@ async def test_an_unknown_optional_name_is_refused_on_a_read_tool(
     dirs: Dirs, shop: Path
 ) -> None:
     async with Client(make_server(dirs, shop)) as client:
-        failed, text = await call(client, "code_read_symbol", symbol="net", name="x")
+        failed, text = await call(client, "code_read", symbol="net", name="x")
         assert failed
         assert "unknown argument name" in text
-        failed, text = await call(client, "code_read_symbol", symbol="net")
+        failed, text = await call(client, "code_read", symbol="net")
         assert not failed
         assert "def net" in text
 

@@ -62,9 +62,13 @@ async def test_stdio_uses_the_working_directory_as_the_project(
         env=_environment(dirs),
     )
     async with Client(stdio_client(params)) as client:
-        overview = await client.call_tool("code_project_overview", {})
-        read = await client.call_tool("code_read_file", {"path": "tests/test_demo.py"})
-        secret = await client.call_tool("code_read_file", {"path": ".env"})
+        overview = await client.call_tool("code_read", {})
+        read = await client.call_tool(
+            "code_read", {"target": "tests/test_demo.py", "view": "source"}
+        )
+        secret = await client.call_tool(
+            "code_read", {"target": ".env", "view": "source"}
+        )
     assert "pyproject: demo" in text_of(overview)
     assert "def test_it" in text_of(read)
     assert secret.is_error
@@ -132,13 +136,13 @@ async def test_http_needs_a_valid_token_and_honours_its_level(
         ):
             names = [t.name for t in (await client.list_tools()).tools]
             result = await client.call_tool(
-                "code_read_file", {"path": "tests/test_demo.py"}
+                "code_read", {"target": "tests/test_demo.py", "view": "source"}
             )
             refused = await client.call_tool(
                 "code_write_file", {"path": "new.py", "content": "X = 1\n"}
             )
-        assert "code_project_overview" in names
-        assert "code_read_file" in names
+        assert "code_read" in names
+        assert "code_read" in names
         assert not [n for n in names if n in WRITE_TOOLS]
         assert "def test_it" in text_of(result)
         assert refused.is_error

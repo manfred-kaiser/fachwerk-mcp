@@ -15,6 +15,7 @@ PYTHON_SUFFIXES: Final = (".py", ".pyi")
 @dataclass(frozen=True)
 class Metrics:
     """What one run of the agent shows."""
+
     #: what the first request read from the cache and wrote to it: a cold cache there makes a run dearer, whatever the tools do
     first_cache_read_tokens: int = 0
     first_cache_write_tokens: int = 0
@@ -73,6 +74,24 @@ def _is_python_edit(part: dict[str, object]) -> bool:
     return str(path).endswith(PYTHON_SUFFIXES)
 
 
+def _count_calls(message: dict[str, object], counts: dict[str, int]) -> None:
+    """Count the calls of the server and the edits of Python files in the content of one request."""
+    content = message.get("content")
+    for part in content if isinstance(content, list) else []:
+        if part.get("type") == "tool_use":
+            counts["server"] += str(part.get("name", "")).startswith(SERVER_TOOL_PREFIX)
+            counts["edits"] += _is_python_edit(part)
+
+
+def _count_errors(message: dict[str, object], counts: dict[str, int]) -> None:
+    """Count the results of tools that the client marks as errors."""
+    content = message.get("content")
+    for part in content if isinstance(content, list) else []:
+        counts["errors"] += (
+            part.get("type") == "tool_result" and part.get("is_error") is True
+        )
+
+
 def parse(text: str) -> Metrics:
     """Return the metrics of a stream; a stream without the final `result` event is marked as not finished."""
     counts = {"server": 0, "edits": 0, "errors": 0}
@@ -92,18 +111,9 @@ def parse(text: str) -> Metrics:
             if not contexts:
                 first_usage = message.get("usage")
             contexts.append(_context(message.get("usage")))
-            for part in message.get("content") or []:
-                if part.get("type") == "tool_use":
-                    counts["server"] += str(part.get("name", "")).startswith(
-                        SERVER_TOOL_PREFIX
-                    )
-                    counts["edits"] += _is_python_edit(part)
+            _count_calls(message, counts)
         elif kind == "user" and isinstance(message, dict):
-            content = message.get("content")
-            for part in content if isinstance(content, list) else []:
-                counts["errors"] += (
-                    part.get("type") == "tool_result" and part.get("is_error") is True
-                )
+            _count_errors(message, counts)
         elif kind == "result":
             result = event
     usage = result.get("usage")

@@ -32,7 +32,7 @@ async def test_server_info_names_the_profile_the_tools_and_the_limits(
     assert not failed
     assert "project shop" in text
     assert "Level write" in text
-    assert "Tools (37)" in text
+    assert "Tools (24)" in text
     assert "code_replace_symbol" in text
     assert "Checking tool: ruff " in text
     assert "Gate profile: light (the only profile)" in text
@@ -65,9 +65,9 @@ async def test_server_info_at_level_read_lists_only_what_can_be_called(
 ) -> None:
     async with Client(make_server(dirs, shop, level="read")) as client:
         _, text = await call(client, "server_info")
-    assert "code_read_file" in text
+    assert "code_read" in text
     assert "code_write_file" not in text
-    assert "Tools (23)" in text
+    assert "Tools (10)" in text
 
 
 @pytest.mark.anyio
@@ -81,7 +81,7 @@ async def test_server_info_says_in_plain_words_that_a_language_server_is_missing
     )
     assert "NOT AVAILABLE" in line
     assert "Effect:" in line
-    assert "code_lsp_*" in line
+    assert "code_read" in line
 
 
 @pytest.mark.anyio
@@ -90,7 +90,7 @@ async def test_server_info_names_a_degraded_server_with_its_effect(
 ) -> None:
     hub = make_hub()
     async with Client(make_server(dirs, shop, hub=hub)) as client:
-        await call(client, "code_lsp_diagnostics", path="shop/pricing.py")
+        await call(client, "code_check", target="shop/pricing.py", severity="warning")
         for running in hub.clients():
             running.degraded = True
             running.degraded_reason = "it kept crashing."

@@ -132,11 +132,13 @@ async def replace_net(
 
 
 async def write_type_error_and_diagnose(client: Client, source: str) -> str:
-    """Write `source` (a `net` with a type error) into the shop (a write only reports on it) and check that `code_lsp_diagnostics` finds exactly one."""
+    """Write `source` (a `net` with a type error) into the shop (a write only reports on it) and check that `code_check` with a severity finds exactly one."""
     failed, text = await replace_net(client, source)
     assert not failed, text
     assert "Checks: syntax ok" in text
-    failed, text = await call(client, "code_lsp_diagnostics", path="shop/pricing.py")
+    failed, text = await call(
+        client, "code_check", target="shop/pricing.py", severity="warning"
+    )
     assert not failed
     assert "1 error" in text
     return text
