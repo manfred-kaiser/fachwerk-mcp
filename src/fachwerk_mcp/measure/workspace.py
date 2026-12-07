@@ -44,8 +44,12 @@ def run_command(
     *,
     environment: Mapping[str, str] | None = None,
     seconds: float = 600.0,
+    log: Path | None = None,
 ) -> int:
-    """Run a command in `folder` and return its exit status; 124 when it took longer than `seconds`, 127 when it cannot be started."""
+    """Run a command in `folder` and return its exit status; 124 when it took longer than `seconds`, 127 when it cannot be started.
+
+    The output of the command (stdout, then stderr) is saved to `log` when that is given.
+    """
     try:
         done = subprocess.run(  # noqa: S603  # nosec B603 - the command is the user's own, from their tasks file
             list(words),
@@ -56,8 +60,12 @@ def run_command(
             check=False,
             stdin=subprocess.DEVNULL,
         )
-    except subprocess.TimeoutExpired:
+    except subprocess.TimeoutExpired as error:
+        if log is not None:
+            log.write_bytes((error.stdout or b"") + (error.stderr or b""))
         return 124
     except OSError:
         return 127
+    if log is not None:
+        log.write_bytes(done.stdout + done.stderr)
     return done.returncode

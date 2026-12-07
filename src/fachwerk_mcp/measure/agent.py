@@ -75,8 +75,17 @@ def command(
     return words
 
 
-def run(words: Sequence[str], folder: Path, seconds: float) -> tuple[str, str]:
-    """Run the agent in `folder`; return its output and a status: `ok`, `timeout`, or what went wrong."""
+def run(
+    words: Sequence[str],
+    folder: Path,
+    seconds: float,
+    *,
+    stderr_to: Path | None = None,
+) -> tuple[str, str]:
+    """Run the agent in `folder`; return its output and a status: `ok`, `timeout`, or what went wrong.
+
+    What the agent wrote to stderr is saved to `stderr_to` when that is given.
+    """
     try:
         done = subprocess.run(  # noqa: S603  # nosec B603 - the program is Claude Code, started by name
             list(words),
@@ -88,13 +97,16 @@ def run(words: Sequence[str], folder: Path, seconds: float) -> tuple[str, str]:
             stdin=subprocess.DEVNULL,
         )
     except subprocess.TimeoutExpired as error:
-        partial = error.stdout
-        text = (
-            partial.decode("utf-8", errors="replace")
-            if isinstance(partial, bytes)
-            else (partial or "")
-        )
-        return text, "timeout"
+        # the output of a run that timed out can be bytes or missing
+        partial = [
+            part.decode("utf-8", errors="replace") if isinstance(part, bytes) else part or ""
+            for part in (error.stdout, error.stderr)
+        ]
+        if stderr_to is not None:
+            stderr_to.write_text(partial[1], encoding="utf-8")
+        return partial[0], "timeout"
     except OSError as error:
         return "", f"cannot start claude: {error.strerror or error}"
+    if stderr_to is not None:
+        stderr_to.write_text(done.stderr or "", encoding="utf-8")
     return done.stdout, "ok" if done.returncode == 0 else f"exit {done.returncode}"

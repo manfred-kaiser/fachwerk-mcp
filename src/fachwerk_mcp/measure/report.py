@@ -32,6 +32,14 @@ class Row:
     server_calls: int
     native_python_edits: int
     tool_errors: int
+    #: tokens of all requests of the run, and its cost in US dollars as Claude Code reports it (0 in files written by older versions)
+    input_tokens: int = 0
+    cache_read_tokens: int = 0
+    cache_write_tokens: int = 0
+    cost_usd: float = 0.0
+    #: what the first request read from the cache and wrote to it (a cold cache there makes a run dearer, whatever the tools do)
+    first_cache_read_tokens: int = 0
+    first_cache_write_tokens: int = 0
 
 
 COLUMNS = tuple(field.name for field in fields(Row))
@@ -68,6 +76,14 @@ def read(path: Path) -> list[Row]:
                 server_calls=int(item["server_calls"]),
                 native_python_edits=int(item["native_python_edits"]),
                 tool_errors=int(item["tool_errors"]),
+                input_tokens=int(item.get("input_tokens") or 0),
+                cache_read_tokens=int(item.get("cache_read_tokens") or 0),
+                cache_write_tokens=int(item.get("cache_write_tokens") or 0),
+                cost_usd=float(item.get("cost_usd") or 0),
+                first_cache_read_tokens=int(item.get("first_cache_read_tokens") or 0),
+                first_cache_write_tokens=int(
+                    item.get("first_cache_write_tokens") or 0
+                ),
             )
             for item in csv.DictReader(handle)
         ]
@@ -88,7 +104,9 @@ def _line(arm: str, rows: Sequence[Row]) -> str:
         f"| {arm} | {len(rows)} | {solved} | {_range([row.turns for row in rows])} "
         f"| {statistics.mean(row.seconds for row in rows):.1f} "
         f"| {statistics.mean(row.output_tokens for row in rows):,.0f} | {growth:.1f}k "
-        f"| {statistics.mean(row.server_calls for row in rows):.1f} |"
+        f"| {statistics.mean(row.server_calls for row in rows):.1f} "
+        f"| ${statistics.mean(row.cost_usd for row in rows):.3f} "
+        f"| {statistics.mean(row.first_cache_read_tokens for row in rows) / 1000:.1f}k |"
     )
 
 
@@ -102,8 +120,8 @@ def summary(rows: Iterable[Row]) -> str:
         lines = [
             f"### {task}",
             "",
-            "| Arm | Runs | Solved | Turns, mean (range) | Seconds, mean | Output tokens, mean | Context growth, mean | Server calls, mean |",
-            "|---|---|---|---|---|---|---|---|",
+            "| Arm | Runs | Solved | Turns, mean (range) | Seconds, mean | Output tokens, mean | Context growth, mean | Server calls, mean | Cost, mean | Cache read at first request, mean |",
+            "|---|---|---|---|---|---|---|---|---|---|",
             *(_line(arm, items) for arm, items in arms.items()),
         ]
         blocks.append("\n".join(lines))

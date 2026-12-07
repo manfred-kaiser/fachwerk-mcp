@@ -15,10 +15,19 @@ PYTHON_SUFFIXES: Final = (".py", ".pyi")
 @dataclass(frozen=True)
 class Metrics:
     """What one run of the agent shows."""
+    #: what the first request read from the cache and wrote to it: a cold cache there makes a run dearer, whatever the tools do
+    first_cache_read_tokens: int = 0
+    first_cache_write_tokens: int = 0
 
     turns: int = 0
     seconds: float = 0.0
     output_tokens: int = 0
+    #: the tokens of all requests of the run that were not cached, read from the cache and written to the cache
+    input_tokens: int = 0
+    cache_read_tokens: int = 0
+    cache_write_tokens: int = 0
+    #: the cost of the run in US dollars, as Claude Code reports it
+    cost_usd: float = 0.0
     #: the tokens of the context in the first and in the last request; the difference is what the work itself added
     first_context: int = 0
     last_context: int = 0
@@ -68,6 +77,7 @@ def parse(text: str) -> Metrics:
     """Return the metrics of a stream; a stream without the final `result` event is marked as not finished."""
     counts = {"server": 0, "edits": 0, "errors": 0}
     contexts: list[int] = []
+    first_usage: object = None
     result: dict[str, object] = {}
     for line in text.splitlines():
         try:
@@ -79,6 +89,8 @@ def parse(text: str) -> Metrics:
         kind = event.get("type")
         message = event.get("message")
         if kind == "assistant" and isinstance(message, dict):
+            if not contexts:
+                first_usage = message.get("usage")
             contexts.append(_context(message.get("usage")))
             for part in message.get("content") or []:
                 if part.get("type") == "tool_use":
@@ -95,12 +107,18 @@ def parse(text: str) -> Metrics:
         elif kind == "result":
             result = event
     usage = result.get("usage")
+    totals = usage if isinstance(usage, dict) else {}
+    first = first_usage if isinstance(first_usage, dict) else {}
     return Metrics(
+        first_cache_read_tokens=int(_number(first.get("cache_read_input_tokens"))),
+        first_cache_write_tokens=int(_number(first.get("cache_creation_input_tokens"))),
         turns=int(_number(result.get("num_turns"))),
         seconds=round(_number(result.get("duration_ms")) / 1000, 1),
-        output_tokens=int(
-            _number(usage.get("output_tokens")) if isinstance(usage, dict) else 0
-        ),
+        output_tokens=int(_number(totals.get("output_tokens"))),
+        input_tokens=int(_number(totals.get("input_tokens"))),
+        cache_read_tokens=int(_number(totals.get("cache_read_input_tokens"))),
+        cache_write_tokens=int(_number(totals.get("cache_creation_input_tokens"))),
+        cost_usd=round(_number(result.get("total_cost_usd")), 4),
         first_context=contexts[0] if contexts else 0,
         last_context=contexts[-1] if contexts else 0,
         server_calls=counts["server"],

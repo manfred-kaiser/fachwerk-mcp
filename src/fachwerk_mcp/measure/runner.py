@@ -8,7 +8,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from fachwerk_mcp.measure import agent, report, stream, workspace
+from fachwerk_mcp.measure import agent
+from fachwerk_mcp.measure import record as saved
+from fachwerk_mcp.measure import report, stream, workspace
 from fachwerk_mcp.measure.tasks import MeasureError
 
 if TYPE_CHECKING:
@@ -34,6 +36,8 @@ class Options:
     budget: float
     #: the most seconds one run of the agent may take
     seconds: float
+    #: make one run per arm first that is not counted, so that no arm pays for a cold prompt cache
+    warmup: bool = False
 
 
 Plan = list[tuple[int, "Task", str]]
@@ -59,8 +63,14 @@ def _prepared(project: Path, folder: Path, task: Task) -> Path:
     return target
 
 
-def _checked(task: Task, target: Path, answer: str, folder: Path) -> bool:
-    """Run the check of a task on the result; a task without a check counts as solved."""
+def _checked(
+    task: Task,
+    target: Path,
+    answer: str,
+    folder: Path,
+    log: Path | None = None,
+) -> bool:
+    """Run the check of a task on the result; a task without a check counts as solved. The output of the check is saved to `log`."""
     if not task.check:
         return True
     answer_file = folder / "answer.txt"
@@ -69,6 +79,7 @@ def _checked(task: Task, target: Path, answer: str, folder: Path) -> bool:
         task.check,
         target,
         environment={ANSWER_VARIABLE: str(answer_file)},
+        log=log,
     )
     return code == 0
 
@@ -98,7 +109,15 @@ def one_run(
     options: Options,
     allow: tuple[str, ...],
 ) -> report.Row:
-    """Make one run in a working copy and return its row; the raw output of the agent is kept in the output folder."""
+    """Make one run in a working copy and return its row.
+
+    The raw output of the agent is kept in `raw/`, and everything else of the run in `runs/<task>-<arm>-<run>/`:
+    the command, stderr, the change of the agent as a diff, the final working copy, the output of the check and the
+    state folders of the server.
+    """
+    name = f"{task.name}-{arm}-{number}"
+    record = options.out / "runs" / name
+    record.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as folder:
         scratch = Path(folder)
         target = _prepared(options.project, scratch, task)
@@ -107,6 +126,7 @@ def one_run(
         if text is not None:
             config = scratch / "mcp.json"
             config.write_text(text, encoding="utf-8")
+            (record / "mcp.json").write_text(text + "\n", encoding="utf-8")
         words = agent.command(
             task.prompt,
             model=options.model,
@@ -115,15 +135,27 @@ def one_run(
             config=config,
             budget=options.budget,
         )
-        output, status = agent.run(words, target, options.seconds)
+        output, status = agent.run(
+            words, target, options.seconds, stderr_to=record / "stderr.txt"
+        )
         raw = options.out / "raw"
         raw.mkdir(parents=True, exist_ok=True)
-        (raw / f"{task.name}-{arm}-{number}.jsonl").write_text(output, encoding="utf-8")
+        (raw / f"{name}.jsonl").write_text(output, encoding="utf-8")
         metrics = stream.parse(output)
+        # the change and the final state are saved before the check runs, which can leave files of its own
+        saved.save(
+            record,
+            words=words,
+            original=options.project,
+            target=target,
+            server_state=scratch / "server",
+        )
         solved = (
             status == "ok"
             and metrics.finished
-            and _checked(task, target, metrics.answer, scratch)
+            and _checked(
+                task, target, metrics.answer, scratch, log=record / "check.txt"
+            )
         )
     return report.Row(
         task=task.name,
@@ -140,6 +172,12 @@ def one_run(
         server_calls=metrics.server_calls,
         native_python_edits=metrics.native_python_edits,
         tool_errors=metrics.tool_errors,
+        input_tokens=metrics.input_tokens,
+        cache_read_tokens=metrics.cache_read_tokens,
+        cache_write_tokens=metrics.cache_write_tokens,
+        cost_usd=metrics.cost_usd,
+        first_cache_read_tokens=metrics.first_cache_read_tokens,
+        first_cache_write_tokens=metrics.first_cache_write_tokens,
     )
 
 
@@ -150,10 +188,19 @@ def execute(
 ) -> list[report.Row]:
     """Make the planned runs that the CSV file of the output folder does not have yet, and return all rows; `say` gets one line per run."""
     options.out.mkdir(parents=True, exist_ok=True)
+    saved.write_environment(
+        options.out / "environment.json", project=options.project, model=options.model
+    )
     csv_path = options.out / CSV_NAME
     rows = report.read(csv_path)
     done = {(row.task, row.arm, row.run) for row in rows}
     planned = plan(tasks, options)
+    if options.warmup and any(
+        (task.name, arm, number) not in done for number, task, arm in planned
+    ):
+        for arm in options.arms:
+            say(f"warm-up run, {arm} (not counted)")
+            one_run(tasks.tasks[0], arm, 0, options, tasks.allow)
     for index, (number, task, arm) in enumerate(planned, 1):
         label = f"[{index}/{len(planned)}] {task.name}, {arm}, run {number}"
         if (task.name, arm, number) in done:

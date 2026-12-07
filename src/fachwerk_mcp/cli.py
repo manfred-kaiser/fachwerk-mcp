@@ -229,6 +229,11 @@ def _add_measure(add_parser: Callable[..., argparse.ArgumentParser]) -> None:
         default=1200.0,
         help="the most seconds one run of the agent may take (default: 1200)",
     )
+    measure.add_argument(
+        "--warmup",
+        action="store_true",
+        help="make one run per arm first that is not counted, so that no arm pays for a cold prompt cache",
+    )
     measure.add_argument("--yes", action="store_true", help="start without asking")
     measure.add_argument(
         "--dry-run", action="store_true", help="only say what would be run"
@@ -445,6 +450,7 @@ def _measure_options(
         runs=args.runs,
         budget=args.max_budget,
         seconds=args.timeout,
+        warmup=args.warmup,
     )
 
 
