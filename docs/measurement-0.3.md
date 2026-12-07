@@ -1,0 +1,42 @@
+# Measurement plan for 0.3.0 (baseline pilot)
+
+Written on 2026-12-07 before the first run. The baseline is measured with the old interface (commit `a9bb417`: 37 tools, old parameter names). The same tasks are run again with 0.3.0 later.
+
+## Setup
+
+| Item | Value |
+|---|---|
+| Project | ssh-mitm at commit `fcade6a` (release 6.0.1 plus the failing honeypot test) |
+| Model | Sonnet (`claude-sonnet-5-5`) |
+| Arms | `own` (own tools only), `always` (server loaded from the first turn) |
+| Server | `a9bb417`, installed in its own venv, started with `measure --server` |
+| Runs | 3 per task and arm, one warm-up run per arm (not counted) |
+| Limits | 3 USD and 1800 s per run |
+| Processes | 4 `measure` processes in parallel, one per task, each running both arms alternately (decided after the first run had started; the first sequential warm-up runs of `honeypot-fallback` are kept). Seconds are not comparable between runs because they share the CPU. |
+
+## Tasks
+
+| Task | Solved when |
+|---|---|
+| `honeypot-fallback` | the target test, all integration tests and the unit tests pass (hidden test files restored) |
+| `callers` | the four real callers of `detect_deployment` are listed, nothing else |
+| `rename` | `detect_deployment` is gone, `detect_variant` occurs 8 times, the modules import, the unit tests pass |
+| `signature` | `detect_deployment(environ: Mapping[str, str])` has no default, at least 4 calls pass `os.environ`, the unit tests pass |
+
+## Measures
+
+Main: turns and cost from request 2 on (`runs.csv`). Secondary: solved, server calls, tool errors, native Python edits, context growth, cache read and written by the first request.
+
+## What this pilot can and cannot say
+
+3 runs per cell give the spread of each measure, not a decision. The spread decides how many runs the 0.3.0 comparison needs (about 9 runs per cell to see a difference of 2 turns at a standard deviation of 1.5). The decision rule for 0.3.0 is fixed before its runs and written here then: solved at most 10 points worse, turns at most 5 % worse, bootstrap interval on paired differences per task. Without a clear result the question stays open.
+
+Cost is an estimate at API prices. A subscription does not pay it, but the runs use up its quota.
+
+## Change to `honeypot-fallback` (2026-12-07, after 2 counted runs)
+
+The first version of the task could not be verified by the agent: the test starts ssh-mitm as a subprocess that imports the copy of `sshmitm` installed in the project's `.venv`, and the prompt's command had no `PYTHONPATH`. The number of turns then followed how long an agent kept trying, not the tools (see `NOTES-honeypot-fallback.md`). Those runs are kept in `baseline-sonnet-0.2.1/honeypot-v1-excluded` and are not used.
+
+Version 2: a `setup` step puts `run-tests.sh` (`PYTHONPATH=. exec .venv/bin/python -m pytest "$@"`) in the working copy, the prompt names it, and it is on the allow list. Identical for both arms, and to be used unchanged for 0.3.0. Checked: without the fix the target test fails (2 failed), with the fix of an earlier run applied it passes (2 passed), both through `run-tests.sh`.
+
+The first attempt at version 2 also failed: `measure` splits a `setup` text like a shell but runs it without one, so `>` and `&&` made no file and the script was missing in 5 runs (`honeypot-v2-excluded`, not used). The setup is now `["sh", "-c", "..."]`. The first counted runs of version 3 had the script, used it and confirmed their fix.
