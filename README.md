@@ -50,14 +50,16 @@ Cost is an API-price estimate. The tool descriptions add about 6,600 tokens to t
   <img src="https://raw.githubusercontent.com/manfred-kaiser/fachwerk-mcp/main/docs/_static/architecture.svg" width="760" alt="OpenCode, Claude Code and other MCP clients connect over stdio or HTTP to one fachwerk-mcp server. The server holds a registry of allowed projects, a symbol index, ruff and ty as language server, and works on several Python projects.">
 </p>
 
-19 tools ([list](https://github.com/manfred-kaiser/fachwerk-mcp/blob/main/docs/tools.md), [argument names and targets](https://github.com/manfred-kaiser/fachwerk-mcp/blob/main/docs/tool-interface.md)), access `read` or `write` (default):
+What you get:
 
-- Read: `code_read` (a definition, a file, an outline, `path:10-40`, a library with `pkg:module`, the uses of a name, the project overview), `code_find`, `code_grep`
-- Check: `code_check` (changed files, one file, type findings of ty)
-- Change: 13 tools, among them `code_rename_symbol`, `code_replace_symbol`, `code_apply_changes`, `code_move_file`, `code_undo_changes`; all take `dry_run`
-- State: `fachwerk` (manual and state of the server), `config` (propose a setting, the user confirms)
+- A change with a syntax error, a dangerous call (`yaml.load`, `eval`, `pickle`) or an edit outside the code it names is blocked, and nothing is written.
+- A rename, move or edit over several files is written completely or not at all.
+- Every change can be previewed as a diff (`dry_run`) and taken back.
+- The agent finds callers, reads one method instead of the whole file and renames across files by name, with fewer turns and lower cost (table above).
+- Everything runs on your machine. The server makes no network calls of its own, and index, settings and logs are stored outside your project.
+- The server gives the agent no shell and no test runner. One server can serve several projects and clients (`fachwerk-mcp serve`).
 
-The server gives the agent no shell and no test runner. A change over several files is written only if every file passes the gate. `fachwerk-mcp serve` shares one server between projects and clients (HTTP on `127.0.0.1`, bearer token).
+The agent has 19 tools for this ([list](https://github.com/manfred-kaiser/fachwerk-mcp/blob/main/docs/tools.md)).
 
 ### Write gate
 
