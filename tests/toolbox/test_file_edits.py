@@ -957,6 +957,28 @@ def test_a_text_that_reaches_from_a_class_into_the_module_code_may_change_both(
     assert "'run')" in written
 
 
+@pytest.mark.parametrize("batch", [False, True], ids=["edit_file", "apply_changes"])
+def test_a_text_that_reaches_from_one_class_into_the_head_of_the_next_may_change_both(
+    tmp_path: Path, *, batch: bool
+) -> None:
+    """The text names the end of the first class and the head of the second one: a docstring for the second class and one for its method belong to what the text names."""
+    source = (
+        "class Tool:\n    name: str\n\n\n"
+        "class Server:\n    def tools(self) -> list[str]:\n        return []\n"
+    )
+    box = make_box(tmp_path / "proj", extra={"s.py": source})
+    _edit(
+        box,
+        "s.py",
+        "    name: str\n\n\nclass Server:\n    def tools(self) -> list[str]:\n",
+        "    name: str\n\n\nclass Server:\n    '''The server.'''\n\n    def tools(self) -> list[str]:\n        '''Its tools.'''\n",
+        batch=batch,
+    )
+    written = text(box, "s.py")
+    assert "'''The server.'''" in written
+    assert "'''Its tools.'''" in written
+
+
 def test_a_text_that_reaches_into_the_module_code_may_not_change_another_class(
     tmp_path: Path,
 ) -> None:

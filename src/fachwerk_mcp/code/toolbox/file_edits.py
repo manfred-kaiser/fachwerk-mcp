@@ -292,7 +292,7 @@ class FileEdits(ToolboxSurface):  # pylint: disable=too-many-public-methods
     ) -> tuple[str, str] | None:
         """Return the part of a Python file a text edit may change: the innermost definition around the text (`subtree`), else the module level (`container`). None for other files.
 
-        A text that reaches from one definition into another place (the last line of a class and the code behind it) names both: the definitions at its first and at its last line (`subtrees`).
+        A text that reaches over several places (the last line of a class and the code behind it, or the end of one class and the head of the next) names all of them: every outermost definition it touches, and the module level when it starts or ends there (`subtrees`).
         """
         if not rel.endswith(".py"):
             return None
@@ -303,6 +303,24 @@ class FileEdits(ToolboxSurface):  # pylint: disable=too-many-public-methods
         first = before.count("\n", 0, offset) + 1
         # the last line is the one that holds the last character: a text that ends with a line break does not reach into the next line
         last = first + before.count("\n", offset, max(offset, offset + length - 1))
+        spans = FileEdits._definition_spans(tree)
+        whole = FileEdits._around(spans, first, last)
+        if whole is not None:
+            return ("subtree", whole)
+        touched = {qual for start, end, qual in spans if start <= last and first <= end}
+        names = {qual for qual in touched if parent_unit(qual) not in touched}
+        if (
+            FileEdits._around(spans, first, first) is None
+            or FileEdits._around(spans, last, last) is None
+        ):
+            names.add(MODULE_UNIT)
+        if names <= {MODULE_UNIT}:
+            return ("container", MODULE_UNIT)
+        return ("subtrees", "\n".join(sorted(names)))
+
+    @staticmethod
+    def _definition_spans(tree: ast.Module) -> list[tuple[int, int, str]]:
+        """Return the first line, the last line and the qualified name of every function and class of a module, methods too (decorators count to the first line)."""
         spans: list[tuple[int, int, str]] = []
 
         def walk(body: list[ast.stmt], prefix: str) -> None:
@@ -318,23 +336,17 @@ class FileEdits(ToolboxSurface):  # pylint: disable=too-many-public-methods
                         walk(node.body, qual + ".")
 
         walk(tree.body, "")
+        return spans
 
-        def around(low: int, high: int) -> str | None:
-            """Return the smallest definition that holds the lines `low` to `high`."""
-            found = [
-                (end - start, qual)
-                for start, end, qual in spans
-                if start <= low and high <= end
-            ]
-            return min(found)[1] if found else None
-
-        whole = around(first, last)
-        if whole is not None:
-            return ("subtree", whole)
-        names = {around(first, first), around(last, last)}
-        if names == {None}:
-            return ("container", MODULE_UNIT)
-        return ("subtrees", "\n".join(sorted(name or MODULE_UNIT for name in names)))
+    @staticmethod
+    def _around(spans: list[tuple[int, int, str]], low: int, high: int) -> str | None:
+        """Return the smallest definition that holds the lines `low` to `high`."""
+        found = [
+            (end - start, qual)
+            for start, end, qual in spans
+            if start <= low and high <= end
+        ]
+        return min(found)[1] if found else None
 
     def write_file(self, path: str, content: str) -> str:
         """Change Python files only with the write tools, not an editor or shell: only they check. Create a new Python file (.py, .pyi). Change existing Python code with replace_symbol instead.

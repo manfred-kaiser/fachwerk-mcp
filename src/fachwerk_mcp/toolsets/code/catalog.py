@@ -43,6 +43,7 @@ EXCLUDED: Final[dict[str, str]] = {
     "reads_summary": "a summary for an agent's own report",
     "tool_names": "the list of tools for a level (the table this module follows)",
     "locate": "symbol lookup used by the tools",
+    "resolve_target": "resolves the target of a tool against the project; the tools call it",
     "owner_of": "lookup used by the tools",
     "class_map": "lookup used by the tools",
     "names_map": "lookup used by the tools",

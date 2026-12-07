@@ -87,6 +87,17 @@ WITHOUT_TY: Final = frozenset(
 )
 
 
+#: what a refusal starts with in the text the model sees (the call log keeps the message without it)
+REFUSED_PREFIX: Final = "Refused: "
+
+
+def refusal_text(kind: str, message: str) -> str:
+    """Return the text the model sees for a failed call: a refusal starts with `Refused: ` (once), any other failure is as it is."""
+    if kind != REFUSED or message.startswith(REFUSED_PREFIX):
+        return message
+    return REFUSED_PREFIX + message
+
+
 class CallFailedError(Exception):
     """A call that ends with an error text for the model; `kind` is the ending of the call log (`refused`, `error`, `timeout`, `abandoned`, `busy`)."""
 
@@ -367,7 +378,7 @@ class CodeRuntime:
             return clip(text, toolbase.max_chars())
         except CallFailedError as failure:
             kind, message = failure.kind, failure.message
-            raise ToolError(message) from None
+            raise ToolError(refusal_text(kind, message)) from None
         except anyio.get_cancelled_exc_class():
             kind = ABANDONED
             raise

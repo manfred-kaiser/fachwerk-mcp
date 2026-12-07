@@ -13,9 +13,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `code_replace_symbol` accepts new definitions next to the replaced one (same class or module, not in the file yet); it no longer drops them from the check.
 - `code_add_code` with `where="start"` puts the new lines in front of the first statement behind the docstring.
 - The refusal of a change outside the named code says which part the edit covers.
+- `code_edit_file` accepts a text that reaches over several definitions (the end of one class and the head of the next).
 
 ### Changed
 
+- A refused call starts with `Refused:`.
 - `fachwerk-mcp measure` keeps a folder per run (command, stderr, diff, final working copy, check output, server state) and adds the cost in dollars and the cache tokens to `runs.csv`; `--warmup` makes one run per arm first that is not counted.
 - `fachwerk-mcp measure --server PROGRAM` names the server of the arms with the server, to compare two installed versions.
 

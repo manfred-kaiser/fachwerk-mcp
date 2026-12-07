@@ -19,6 +19,7 @@ from fachwerk_mcp.code.toolbox.references import ReferenceTools
 from fachwerk_mcp.code.toolbox.renaming import Renaming
 from fachwerk_mcp.code.toolbox.search_tools import SearchTools
 from fachwerk_mcp.code.toolbox.surface import ToolboxSurface
+from fachwerk_mcp.code.toolbox.targets import Targets
 from fachwerk_mcp.code.toolbox.writing import Writing
 
 
@@ -32,6 +33,7 @@ class Toolbox(  # pylint: disable=too-many-ancestors
     LspTools,
     LibraryTools,
     Notes,
+    Targets,
     Writing,
     Renaming,
     FileEdits,

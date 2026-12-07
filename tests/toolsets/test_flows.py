@@ -10,6 +10,7 @@ import pytest
 from mcp.client import Client
 
 from fachwerk_mcp.code import timing
+from fachwerk_mcp.toolsets.code.runtime import refusal_text
 from tests.toolsets.support import (
     BAD_NET,
     NEW_NET,
@@ -29,6 +30,21 @@ if TYPE_CHECKING:
 
 def files_of(root: Path) -> set[str]:
     return {p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_file()}
+
+
+@pytest.mark.parametrize(
+    ("kind", "message", "shown"),
+    [
+        ("refused", "No such file.", "Refused: No such file."),
+        ("refused", "Refused: already.", "Refused: already."),
+        ("error", "It broke.", "It broke."),
+        ("timeout", "Too slow.", "Too slow."),
+    ],
+)
+def test_only_a_refusal_gets_the_prefix_and_only_once(
+    kind: str, message: str, shown: str
+) -> None:
+    assert refusal_text(kind, message) == shown
 
 
 @pytest.mark.anyio
@@ -60,7 +76,22 @@ async def test_a_refusal_of_the_write_gate_is_an_error_and_changes_nothing(
         failed, text = await replace_net(client, BAD_NET)
     assert failed
     assert "Nothing was written" in text
+    # the SDK puts `Error executing tool <name>: ` in front of the message of a failed tool
+    assert text.split(": ", 1)[1].startswith("Refused: ")
+    assert text.count("Refused: ") == 1
     assert (shop / "shop" / "pricing.py").read_text() == PRICING
+
+
+@pytest.mark.anyio
+async def test_a_call_that_is_not_refused_does_not_start_with_the_prefix(
+    dirs: Dirs, shop: Path
+) -> None:
+    async with Client(make_server(dirs, shop)) as client:
+        failed, text = await call(
+            client, "code_read_symbol", symbol="shop/pricing.py:net"
+        )
+    assert not failed
+    assert not text.startswith("Refused: ")
 
 
 @pytest.mark.anyio
