@@ -47,6 +47,7 @@ from fachwerk_mcp.lsp.hub import ROLE_TYPES, LspHub
 from fachwerk_mcp.projectconfig import effective, store, tool_versions
 from fachwerk_mcp.projects.paths import DEFAULT_PROTECTED
 from fachwerk_mcp.projects.registry import ProjectError
+from fachwerk_mcp.toolsets.code.surface_write import bind
 
 if TYPE_CHECKING:
     import threading
@@ -158,19 +159,21 @@ class Work:
 
 
 def normalize_arguments(short: str, arguments: dict[str, object]) -> dict[str, object]:
-    """Return the arguments the toolbox expects: `apply_changes` takes the names of its tools without the prefix `code_` (a model often writes it)."""
-    raw = arguments.get("changes")
-    if short != "apply_changes" or raw is None:
+    """Return the arguments the tool expects: `apply_changes` takes its changes as `ops` (the old name `changes` still works) with the names of its tools without the prefix `code_` (a model often writes it)."""
+    if short != "apply_changes":
         return arguments
-    if not isinstance(raw, str):
-        arguments = {**arguments, "changes": json.dumps(raw, default=str)}
-        raw = arguments["changes"]
+    key = "ops" if "ops" in arguments else "changes"
+    raw = arguments.get(key)
+    if raw is None:
+        return arguments
+    rest = {name: value for name, value in arguments.items() if name != key}
+    text = raw if isinstance(raw, str) else json.dumps(raw, default=str)
     try:
-        data = json.loads(str(raw))
+        data = json.loads(text)
     except ValueError:
-        return arguments
+        return {**rest, "ops": text}
     if not isinstance(data, list):
-        return arguments
+        return {**rest, "ops": text}
     fixed = [
         (
             {**item, "tool": item["tool"].removeprefix("code_")}
@@ -179,7 +182,7 @@ def normalize_arguments(short: str, arguments: dict[str, object]) -> dict[str, o
         )
         for item in data
     ]
-    return {**arguments, "changes": json.dumps(fixed)}
+    return {**rest, "ops": json.dumps(fixed)}
 
 
 class CodeRuntime:
@@ -550,7 +553,7 @@ class CodeRuntime:
                 box = self.box(caller)
                 version = box.version
                 try:
-                    text = str(getattr(box, short)(**wanted))
+                    text = str(getattr(bind(short, box), short)(**wanted))
                     record.changed = bool(box.changes) or box.version != version
                 finally:
                     box.changes.clear()

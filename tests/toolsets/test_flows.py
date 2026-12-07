@@ -287,9 +287,10 @@ async def test_a_write_names_the_time_of_its_steps_and_the_log_keeps_them(
         failed_batch, batch = await call(client, "code_apply_changes", changes=changes)
         assert not failed_batch, batch
     lines = text.splitlines()
-    assert lines[0] == "shop/pricing.py written."
-    assert lines[1].startswith("Checks:")
-    assert lines[2].startswith("Time: ")
+    assert lines[0].startswith("Target: shop/pricing.py:net (lines ")
+    assert lines[1] == "shop/pricing.py written."
+    assert lines[2].startswith("Checks:")
+    assert lines[3].startswith("Time: ")
     assert batch.splitlines()[-1].startswith("Time: ")
     rows = [
         json.loads(row)

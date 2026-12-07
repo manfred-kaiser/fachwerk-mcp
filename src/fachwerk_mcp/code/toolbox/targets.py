@@ -48,8 +48,14 @@ class Resolved:
 class Targets(ToolboxBase):  # pylint: disable=too-few-public-methods
     """Resolve the target of a tool against the project."""
 
-    def resolve_target(self, target: str, *, write: bool = False) -> Resolved:
-        """Return what `target` names; `ToolError` when it names nothing, or, with `write`, when it names several definitions."""
+    def resolve_target(
+        self,
+        target: str,
+        *,
+        write: bool = False,
+        twins_ok: bool = False,
+    ) -> Resolved:
+        """Return what `target` names; `ToolError` when it names nothing, or, with `write`, when it names several definitions (`twins_ok`: unless they are all the same name in one file, like a property and its setter)."""
         try:
             parsed = selector.parse(target)
         except selector.SelectorError as error:
@@ -65,8 +71,8 @@ class Targets(ToolboxBase):  # pylint: disable=too-few-public-methods
             return Resolved(LINES, rel=rel, first=parsed.first, last=parsed.last)
         if parsed.kind == selector.SYMBOL:
             rel = self._hinted_file(parsed.path)
-            return self._resolve_symbol(rel, parsed, write=write)
-        return self._resolve_bare(parsed.text, write=write)
+            return self._resolve_symbol(rel, parsed, write=write, twins_ok=twins_ok)
+        return self._resolve_bare(parsed.text, write=write, twins_ok=twins_ok)
 
     def _resolve_path(self, name: str) -> Resolved:
         """Return the file or the folder `name`, or refuse when there is none."""
@@ -79,7 +85,12 @@ class Targets(ToolboxBase):  # pylint: disable=too-few-public-methods
         raise ToolError(msg)
 
     def _resolve_symbol(
-        self, rel: str, parsed: selector.Selector, *, write: bool
+        self,
+        rel: str,
+        parsed: selector.Selector,
+        *,
+        write: bool,
+        twins_ok: bool,
     ) -> Resolved:
         """Return the definition `parsed` names in the file `rel`: the one of that name, or the one with that name path (`headline` for `Article.headline`) when nothing has exactly that name."""
         name = ".".join(parsed.parts)
@@ -101,11 +112,13 @@ class Targets(ToolboxBase):  # pylint: disable=too-few-public-methods
             )
             raise ToolError(msg)
         matches = tuple((rel, sym) for sym in found)
-        if write and len(matches) > 1:
+        if write and not self._is_one(matches, twins_ok=twins_ok):
             raise ToolError(self._ambiguous(parsed.text, matches))
         return Resolved(SYMBOL, rel=rel, matches=matches)
 
-    def _resolve_bare(self, text: str, *, write: bool) -> Resolved:
+    def _resolve_bare(
+        self, text: str, *, write: bool, twins_ok: bool = False
+    ) -> Resolved:
         """Return what a word without a colon names: the file or folder of that name, the one Python file whose path ends with it, or a definition of that name; refuse when it is a path and a name at once."""
         if re.search(r"(#\d+|\[\d+\])$", text):
             msg = f"The number behind {text} needs a path: write path:name#n, for example pkg/models.py:Article.headline#2."
@@ -121,7 +134,7 @@ class Targets(ToolboxBase):  # pylint: disable=too-few-public-methods
         if not names:
             msg = f"No file, folder or definition named {text}. {self._similar_names(text.strip('/'), '')}"
             raise ToolError(msg)
-        if write and len(names) > 1:
+        if write and not self._is_one(tuple(names), twins_ok=twins_ok):
             raise ToolError(self._ambiguous(text, tuple(names)))
         return Resolved(SYMBOL, rel=names[0][0], matches=tuple(names))
 
@@ -141,6 +154,13 @@ class Targets(ToolboxBase):  # pylint: disable=too-few-public-methods
         if re.search(r"\.pyi?$", text):
             return Resolved(FILE, rel=self._hinted_file(text))
         return None
+
+    @staticmethod
+    def _is_one(matches: tuple[tuple[str, Record], ...], *, twins_ok: bool) -> bool:
+        """Tell whether the matches are one definition for a write: a single match, or with `twins_ok` several of the same name in one file."""
+        if len(matches) <= 1:
+            return True
+        return twins_ok and len({(rel, sym["q"]) for rel, sym in matches}) == 1
 
     def _definitions_named(self, text: str) -> list[tuple[str, Record]]:
         """Return the file and the record of every definition or variable of the project that `text` names: the exact name path, the last name when `text` has no dot, or the end of a name path."""

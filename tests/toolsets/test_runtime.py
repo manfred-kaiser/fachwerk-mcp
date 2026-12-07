@@ -287,12 +287,16 @@ def test_the_arguments_of_apply_changes_lose_the_prefix_of_the_tool_names() -> N
     raw = json.dumps(
         [{"tool": "code_edit_file", "path": "a.py"}, {"tool": "write_file"}]
     )
-    fixed = runtime_module.normalize_arguments("apply_changes", {"changes": raw})
-    assert [c["tool"] for c in json.loads(str(fixed["changes"]))] == [
-        "edit_file",
-        "write_file",
-    ]
+    for key in ("ops", "changes"):
+        fixed = runtime_module.normalize_arguments("apply_changes", {key: raw})
+        assert [c["tool"] for c in json.loads(str(fixed["ops"]))] == [
+            "edit_file",
+            "write_file",
+        ]
+        assert "changes" not in fixed
     other: dict[str, object] = {"changes": raw}
     assert runtime_module.normalize_arguments("edit_file", other) is other
     broken: dict[str, object] = {"changes": "not json"}
-    assert runtime_module.normalize_arguments("apply_changes", broken) == broken
+    assert runtime_module.normalize_arguments("apply_changes", broken) == {
+        "ops": "not json"
+    }

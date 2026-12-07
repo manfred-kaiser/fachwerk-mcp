@@ -1,0 +1,360 @@
+# Copyright 2026 Manfred Kaiser. Released under the MIT license.
+"""The write tools in the new vocabulary (`target`, `old`, `new`, ...), end to end through the server."""
+
+from __future__ import annotations
+
+import json
+from typing import TYPE_CHECKING
+
+import pytest
+from mcp.client import Client
+
+from tests.toolsets.support import NEW_NET, PRICING, call, make_server
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+    from fachwerk_mcp.storage.dirs import Dirs
+
+TWINS = (
+    "class First:\n    def run(self) -> int:\n        return 1\n\n\n"
+    "class Second:\n    def run(self) -> int:\n        return 2\n"
+)
+PROPERTY = (
+    "class Box:\n"
+    "    @property\n"
+    "    def size(self) -> int:\n"
+    "        return 1\n"
+    "\n"
+    "    @size.setter\n"
+    "    def size(self, value: int) -> None:\n"
+    "        pass\n"
+)
+
+
+def pricing(shop: Path) -> str:
+    return (shop / "shop" / "pricing.py").read_text(encoding="utf-8")
+
+
+@pytest.mark.anyio
+async def test_the_tools_have_the_names_of_the_new_vocabulary(
+    dirs: Dirs, shop: Path
+) -> None:
+    async with Client(make_server(dirs, shop)) as client:
+        tools = {tool.name: tool for tool in (await client.list_tools()).tools}
+    properties = tools["code_edit_file"].input_schema["properties"]
+    assert list(properties) == [
+        "target",
+        "old",
+        "new",
+        "regex",
+        "all_matches",
+        "project",
+    ]
+    assert list(tools["code_replace_symbol"].input_schema["properties"]) == [
+        "target",
+        "new",
+        "project",
+    ]
+    assert "ops" in tools["code_apply_changes"].input_schema["properties"]
+    assert "changes" not in tools["code_apply_changes"].input_schema["properties"]
+
+
+@pytest.mark.anyio
+async def test_a_write_starts_with_the_line_that_says_what_the_target_was(
+    dirs: Dirs, shop: Path
+) -> None:
+    async with Client(make_server(dirs, shop)) as client:
+        failed, text = await call(
+            client, "code_replace_symbol", target="shop/pricing.py:net", new=NEW_NET
+        )
+    assert not failed, text
+    lines = text.splitlines()
+    assert lines[0] == "Target: shop/pricing.py:net (lines 4-6)"
+    assert lines[1] == "shop/pricing.py written."
+    assert "(gross * 100) // (100 + rate)" in pricing(shop)
+
+
+@pytest.mark.anyio
+async def test_the_names_of_the_old_interface_still_work(
+    dirs: Dirs, shop: Path
+) -> None:
+    async with Client(make_server(dirs, shop)) as client:
+        failed, text = await call(
+            client,
+            "code_edit_file",
+            old_string="Return the net price.",
+            mode="literal",
+            new_string="Return the net amount.",
+            path="shop/pricing.py",
+        )
+    assert not failed, text
+    assert text.splitlines()[0] == "Target: shop/pricing.py"
+    assert "Return the net amount." in pricing(shop)
+
+
+@pytest.mark.anyio
+async def test_a_name_that_is_unique_in_the_project_is_enough_as_target(
+    dirs: Dirs, shop: Path
+) -> None:
+    async with Client(make_server(dirs, shop)) as client:
+        failed, text = await call(
+            client, "code_replace_symbol", target="net", new=NEW_NET
+        )
+    assert not failed, text
+    assert text.splitlines()[0].startswith("Target: shop/pricing.py:net ")
+
+
+@pytest.mark.anyio
+async def test_a_name_that_several_definitions_have_is_refused_with_the_matches(
+    dirs: Dirs, shop: Path
+) -> None:
+    (shop / "shop" / "twins.py").write_text(TWINS, encoding="utf-8")
+    async with Client(make_server(dirs, shop)) as client:
+        failed, text = await call(
+            client,
+            "code_replace_symbol",
+            target="run",
+            new="def run(self) -> int:\n    return 9\n",
+        )
+    assert failed
+    assert "Refused: run is ambiguous (2 matches)" in text
+    assert text.splitlines()[-1] == (
+        'Next: target="shop/twins.py:First.run" | "shop/twins.py:Second.run"'
+    )
+    assert (shop / "shop" / "twins.py").read_text(encoding="utf-8") == TWINS
+
+
+@pytest.mark.anyio
+async def test_the_twins_of_a_property_are_told_apart_by_their_number(
+    dirs: Dirs, shop: Path
+) -> None:
+    (shop / "shop" / "box.py").write_text(PROPERTY, encoding="utf-8")
+    async with Client(make_server(dirs, shop)) as client:
+        failed, text = await call(
+            client, "code_delete_symbol", target="shop/box.py:Box.size"
+        )
+        assert failed
+        assert "Box.size#1 (line 2, @property)" in text
+        assert "Box.size#2 (line 6, @size.setter)" in text
+        failed, text = await call(
+            client, "code_delete_symbol", target="shop/box.py:Box.size#2"
+        )
+    assert not failed, text
+    assert "@size.setter" not in (shop / "shop" / "box.py").read_text(encoding="utf-8")
+
+
+@pytest.mark.anyio
+async def test_a_target_of_the_wrong_kind_is_refused_and_nothing_is_written(
+    dirs: Dirs, shop: Path
+) -> None:
+    async with Client(make_server(dirs, shop)) as client:
+        failed, text = await call(
+            client, "code_replace_symbol", target="shop/pricing.py", new=NEW_NET
+        )
+    assert failed
+    assert "needs a definition" in text
+    assert pricing(shop) == PRICING
+
+
+@pytest.mark.anyio
+async def test_a_refusal_of_the_gate_names_the_target_too(
+    dirs: Dirs, shop: Path
+) -> None:
+    async with Client(make_server(dirs, shop)) as client:
+        failed, text = await call(
+            client,
+            "code_replace_symbol",
+            target="shop/pricing.py:net",
+            new="def net(gross: int) -> int:\n    return gross +\n",
+        )
+    assert failed
+    assert "Target: shop/pricing.py:net (lines 4-6)" in text
+    assert "Nothing was written" in text
+    assert pricing(shop) == PRICING
+
+
+@pytest.mark.anyio
+async def test_edit_and_replace_in_symbol_take_regex_and_all_matches(
+    dirs: Dirs, shop: Path
+) -> None:
+    async with Client(make_server(dirs, shop)) as client:
+        failed, text = await call(
+            client,
+            "code_edit_file",
+            target="shop/pricing.py",
+            old=r"rate: int = (\d+)",
+            new=r"rate: int = \1 + 1",
+            regex=True,
+            all_matches=True,
+        )
+        assert not failed, text
+        failed, text = await call(
+            client,
+            "code_replace_in_symbol",
+            target="shop/pricing.py:vat",
+            old="Return the VAT part.",
+            new="Return the tax part.",
+        )
+    assert not failed, text
+    assert pricing(shop).count("rate: int = 20 + 1") == 2
+    assert "Return the tax part." in pricing(shop)
+
+
+@pytest.mark.anyio
+async def test_a_file_is_created_changed_moved_and_deleted_by_target(
+    dirs: Dirs, shop: Path
+) -> None:
+    async with Client(make_server(dirs, shop)) as client:
+        failed, text = await call(
+            client, "code_write_file", target="shop/extra.py", new="VALUE = 1\n"
+        )
+        assert not failed, text
+        assert text.splitlines()[0] == "Target: shop/extra.py (new file)"
+        failed, text = await call(
+            client,
+            "code_add_code",
+            target="shop/extra.py",
+            new="def twice() -> int:\n    return VALUE * 2",
+            where="end",
+        )
+        assert not failed, text
+        failed, text = await call(
+            client, "code_move_file", target="shop/extra.py", new="shop/moved.py"
+        )
+        assert not failed, text
+        assert (shop / "shop" / "moved.py").is_file()
+        assert not (shop / "shop" / "extra.py").exists()
+        failed, text = await call(client, "code_delete_file", target="shop/moved.py")
+        assert not failed, text
+    assert not (shop / "shop" / "moved.py").exists()
+
+
+@pytest.mark.anyio
+async def test_add_code_creates_a_python_file_that_does_not_exist(
+    dirs: Dirs, shop: Path
+) -> None:
+    async with Client(make_server(dirs, shop)) as client:
+        failed, text = await call(
+            client,
+            "code_add_code",
+            target="shop/fresh.py",
+            new="def f() -> int:\n    return 1",
+        )
+    assert not failed, text
+    assert text.splitlines()[0] == "Target: shop/fresh.py (new file)"
+    assert "def f()" in (shop / "shop" / "fresh.py").read_text(encoding="utf-8")
+
+
+@pytest.mark.anyio
+async def test_a_definition_is_renamed_with_its_callers_and_by_name(
+    dirs: Dirs, shop: Path
+) -> None:
+    async with Client(make_server(dirs, shop)) as client:
+        failed, text = await call(
+            client, "code_rename_symbol", target="shop/pricing.py:net", new="net_price"
+        )
+    assert not failed, text
+    assert text.splitlines()[0].startswith("Target: shop/pricing.py:net ")
+    assert "def net_price(" in pricing(shop)
+    assert "net_price(gross, rate)" in pricing(shop)
+
+
+@pytest.mark.anyio
+async def test_replace_in_files_takes_a_folder_as_scope_and_shows_a_preview(
+    dirs: Dirs, shop: Path
+) -> None:
+    async with Client(make_server(dirs, shop)) as client:
+        failed, text = await call(
+            client,
+            "code_replace_in_files",
+            scope="shop",
+            old="Return the",
+            new="Give the",
+            dry_run=True,
+        )
+        assert not failed, text
+        assert text.startswith("Preview, nothing was written")
+        assert "Return the net price." in text
+        assert pricing(shop) == PRICING
+        failed, text = await call(
+            client,
+            "code_replace_in_files",
+            scope="shop",
+            old="Return the",
+            new="Give the",
+            expected=2,
+        )
+    assert not failed, text
+    assert pricing(shop).count("Give the") == 2
+
+
+@pytest.mark.anyio
+async def test_several_changes_in_one_call_may_name_their_targets(
+    dirs: Dirs, shop: Path
+) -> None:
+    ops = [
+        {
+            "tool": "replace_in_symbol",
+            "target": "shop/pricing.py:vat",
+            "old": "Return the VAT part.",
+            "new": "Return the tax part.",
+        },
+        {
+            "tool": "add_code",
+            "target": "shop/pricing.py",
+            "new": "def gross(price: int) -> int:\n    return price",
+            "where": "end",
+        },
+    ]
+    async with Client(make_server(dirs, shop)) as client:
+        failed, text = await call(client, "code_apply_changes", ops=json.dumps(ops))
+    assert not failed, text
+    assert text.startswith("2 changes in 1 files applied")
+    assert "Return the tax part." in pricing(shop)
+    assert "def gross(price: int)" in pricing(shop)
+
+
+@pytest.mark.anyio
+async def test_the_old_name_of_the_changes_and_their_fields_still_work(
+    dirs: Dirs, shop: Path
+) -> None:
+    changes = [
+        {
+            "tool": "replace_in_symbol",
+            "path": "shop/pricing.py",
+            "symbol": "vat",
+            "old_string": "Return the VAT part.",
+            "new_string": "Return the sales tax.",
+        }
+    ]
+    async with Client(make_server(dirs, shop)) as client:
+        failed, text = await call(
+            client, "code_apply_changes", changes=json.dumps(changes)
+        )
+    assert not failed, text
+    assert "Return the sales tax." in pricing(shop)
+
+
+@pytest.mark.anyio
+async def test_a_change_in_a_batch_needs_a_definition_where_the_tool_names_one(
+    dirs: Dirs, shop: Path
+) -> None:
+    ops = [{"tool": "replace_symbol", "target": "shop/pricing.py", "new": "x = 1"}]
+    async with Client(make_server(dirs, shop)) as client:
+        failed, text = await call(client, "code_apply_changes", ops=json.dumps(ops))
+    assert failed
+    assert "needs a definition as target" in text
+    assert pricing(shop) == PRICING
+
+
+@pytest.mark.anyio
+async def test_a_change_is_taken_back(dirs: Dirs, shop: Path) -> None:
+    async with Client(make_server(dirs, shop)) as client:
+        failed, text = await call(
+            client, "code_replace_symbol", target="shop/pricing.py:net", new=NEW_NET
+        )
+        assert not failed, text
+        failed, text = await call(client, "code_undo_changes")
+    assert not failed, text
+    assert pricing(shop) == PRICING

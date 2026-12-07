@@ -26,10 +26,10 @@ CLOSE_ENOUGH = 0.5
 
 #: names models use for an argument that has another name here; `difflib` finds the other typos
 ALIASES = {
-    "old_text": "old_string",
-    "new_text": "new_string",
-    "code": "new_source",
-    "content": "new_source",
+    "old_text": "old",
+    "new_text": "new",
+    "code": "new",
+    "content": "new",
     "after": "where",
     "before": "where",
 }
@@ -37,16 +37,80 @@ ALIASES = {
 
 @dataclass(frozen=True)
 class Rewrite:
-    """How the arguments of the old interface of one tool become those of the new one: a name that was renamed, and a name that is made of several old ones (`target` from `path` and `symbol`)."""
+    """How the arguments of the old interface of one tool become those of the new one: a name that was renamed (its value may change with it), and a name that is made of several old ones (`target` from `path` and `symbol`)."""
 
     #: old name to new name
     renames: dict[str, str] = field(default_factory=dict)
     #: new name to (old names in order, the separator); the first old name must be given
     joins: dict[str, tuple[tuple[str, ...], str]] = field(default_factory=dict)
+    #: old name to (new name, the function that turns the old value into the new one): `mode="regex"` becomes `regex=True`
+    converts: dict[str, tuple[str, Callable[[Any], Any]]] = field(default_factory=dict)
 
 
 #: the rewrite of the arguments of a tool by the name of the tool (a tool that is not here is passed on as it is)
 REWRITES: dict[str, Rewrite] = {}
+
+
+def _regex_mode(value: Any) -> bool:  # noqa: ANN401
+    """Turn the old `mode` (`literal` or `regex`) into the flag `regex`."""
+    return bool(value == "regex")
+
+
+def _by_name_mode(value: Any) -> bool:  # noqa: ANN401
+    """Turn the old `mode` (`symbol` or `by_name`) of `rename_symbol` into the flag `by_name`."""
+    return bool(value == "by_name")
+
+
+_TARGET_OF_PATH: dict[str, tuple[tuple[str, ...], str]] = {"target": (("path",), ":")}
+_TARGET_OF_PATH_AND_SYMBOL: dict[str, tuple[tuple[str, ...], str]] = {
+    "target": (("path", "symbol"), ":")
+}
+_TEXT_NAMES: dict[str, str] = {
+    "old_string": "old",
+    "new_string": "new",
+    "allow_multiple": "all_matches",
+}
+REWRITES.update(
+    {
+        "code_replace_symbol": Rewrite(
+            renames={"new_source": "new"}, joins=_TARGET_OF_PATH_AND_SYMBOL
+        ),
+        "code_replace_in_symbol": Rewrite(
+            renames=_TEXT_NAMES,
+            joins=_TARGET_OF_PATH_AND_SYMBOL,
+            converts={"mode": ("regex", _regex_mode)},
+        ),
+        "code_add_code": Rewrite(
+            renames={"new_source": "new"}, joins=_TARGET_OF_PATH_AND_SYMBOL
+        ),
+        "code_edit_file": Rewrite(
+            renames=_TEXT_NAMES,
+            joins=_TARGET_OF_PATH,
+            converts={"mode": ("regex", _regex_mode)},
+        ),
+        "code_write_file": Rewrite(renames={"content": "new"}, joins=_TARGET_OF_PATH),
+        "code_delete_symbol": Rewrite(joins=_TARGET_OF_PATH_AND_SYMBOL),
+        "code_delete_file": Rewrite(joins=_TARGET_OF_PATH),
+        "code_move_file": Rewrite(
+            renames={"new_path": "new"}, joins=_TARGET_OF_PATH_AND_SYMBOL
+        ),
+        "code_rename_symbol": Rewrite(
+            renames={"new_name": "new", "path": "scope"},
+            joins={"target": (("old_name",), ":")},
+            converts={"mode": ("by_name", _by_name_mode)},
+        ),
+        "code_replace_in_files": Rewrite(
+            renames={
+                "pattern": "old",
+                "replacement": "new",
+                "glob": "scope",
+                "expected_count": "expected",
+            },
+            converts={"mode": ("regex", _regex_mode)},
+        ),
+        "code_apply_changes": Rewrite(renames={"changes": "ops"}),
+    }
+)
 
 
 @dataclass(frozen=True)
@@ -76,22 +140,47 @@ class Arguments:
         """Return `given` with the names of the old interface turned into the new ones: only a name this tool does not have, and only where the new name is free."""
         adapted = dict(given)
         for new, (olds, separator) in rewrite.joins.items():
-            if new in self.names and new not in adapted and adapted.get(olds[0]):
-                adapted[new] = separator.join(
-                    str(adapted[old]) for old in olds if adapted.get(old)
-                )
-                for old in olds:
-                    if old not in self.names:
-                        adapted.pop(old, None)
+            self._join(adapted, new, olds, separator)
         for old, new in rewrite.renames.items():
-            if (
-                old in adapted
-                and old not in self.names
-                and new in self.names
-                and new not in adapted
-            ):
+            if self._replaceable(adapted, old, new):
                 adapted[new] = adapted.pop(old)
+        for old, (new, convert) in rewrite.converts.items():
+            if self._replaceable(adapted, old, new):
+                adapted[new] = convert(adapted.pop(old))
         return adapted
+
+    def _join(
+        self,
+        adapted: dict[str, Any],
+        new: str,
+        olds: tuple[str, ...],
+        separator: str,
+    ) -> None:
+        """Make the name `new` of the old names `olds` (the first must be given), in `adapted`.
+
+        Several old values become one only when all are strings; one value of another type is passed on as it is, for the SDK to refuse, and several that do not fit are left, so that the check names them.
+        """
+        if new not in self.names or new in adapted or not adapted.get(olds[0]):
+            return
+        parts = [adapted[old] for old in olds if adapted.get(old)]
+        if len(parts) == 1:
+            adapted[new] = parts[0]
+        elif all(isinstance(part, str) for part in parts):
+            adapted[new] = separator.join(parts)
+        else:
+            return
+        for old in olds:
+            if old not in self.names:
+                adapted.pop(old, None)
+
+    def _replaceable(self, given: dict[str, Any], old: str, new: str) -> bool:
+        """Tell whether the old name may become the new one: it is given, the tool does not have it, the tool has the new one and it is free."""
+        return (
+            old in given
+            and old not in self.names
+            and new in self.names
+            and new not in given
+        )
 
     def problem(self, tool: str, given: dict[str, Any]) -> str:
         """Return the text that says what is wrong with the names in `given` (empty when they are right)."""

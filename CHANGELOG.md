@@ -18,6 +18,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - A refused call starts with `Refused:`.
+- The write tools take their target as `target` (`path.py:Class.method`, a path, or a name that is unique in the project) and use `old`, `new`, `regex`, `all_matches` and `scope`; the old argument names still work.
+- A write starts its answer with the line `Target: ...`; a name that several definitions have is refused with the matches and a `Next:` line.
+- `code_apply_changes` takes `ops` (the name `changes` still works); a change may name its `target`.
 - `fachwerk-mcp measure` keeps a folder per run (command, stderr, diff, final working copy, check output, server state) and adds the cost in dollars and the cache tokens to `runs.csv`; `--warmup` makes one run per arm first that is not counted.
 - `fachwerk-mcp measure --server PROGRAM` names the server of the arms with the server, to compare two installed versions.
 

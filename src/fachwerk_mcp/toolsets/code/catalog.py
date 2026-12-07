@@ -25,6 +25,7 @@ from fachwerk_mcp.code.toolbox.constants import (
     READ_ONLY_TOOLS,
     WRITE_TOOLS,
 )
+from fachwerk_mcp.toolsets.code.surface_write import SURFACE_TOOLS, WriteSurface
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -114,7 +115,7 @@ def _parameters(
         annotation = parameter.annotation
         if (
             getattr(method, "__name__", "") == "apply_changes"
-            and parameter.name == "changes"
+            and parameter.name == "ops"
         ):
             annotation = Any  # a list or its JSON text: the tool answers a wrong value with a message and an example, not a schema error
         if parameter.name in docs:
@@ -136,7 +137,7 @@ def derive(*, line_tools: bool = False) -> list[ToolSpec]:
         if level is None:
             msg = f"the toolbox method {short!r} is neither a tool in the tables nor excluded"
             raise LookupError(msg)
-        method = getattr(Toolbox, short)
+        method = getattr(WriteSurface if short in SURFACE_TOOLS else Toolbox, short)
         description, docs = split_docstring(inspect.getdoc(method) or "")
         if docs:
             description = description.split("\n\n")[0]

@@ -20,6 +20,7 @@ from fachwerk_mcp.code.toolbox.constants import (
 )
 from fachwerk_mcp.lsp.hub import LspHub
 from fachwerk_mcp.toolsets.code import catalog
+from fachwerk_mcp.toolsets.code.surface_write import WriteSurface
 from tests.lsp.support import fake_config
 from tests.toolsets.support import make_server
 
@@ -87,10 +88,10 @@ def test_the_tools_by_line_number_are_only_offered_when_asked_for() -> None:
 
 def test_the_parameters_are_those_of_the_method_with_their_descriptions() -> None:
     spec = next(s for s in catalog.derive() if s.short == "replace_in_symbol")
-    method = inspect.signature(Toolbox.replace_in_symbol, eval_str=True)
+    method = inspect.signature(WriteSurface.replace_in_symbol, eval_str=True)
     assert [p.name for p in spec.parameters] == list(method.parameters)[1:]
     first = spec.parameters[0].annotation
-    assert "relative to the project" in repr(first.__metadata__[0])
+    assert "path.py:Class.method" in repr(first.__metadata__[0])
 
 
 def test_a_description_without_args_section_keeps_its_parameter_words() -> None:

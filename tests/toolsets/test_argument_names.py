@@ -30,8 +30,8 @@ async def test_wrong_names_are_named_and_nothing_is_written(
             new_text="total",
         )
         assert failed
-        assert "unknown argument old_text (did you mean old_string?)" in text
-        assert "path*, old_string*, new_string*, mode, allow_multiple, project" in text
+        assert "unknown argument old_text (did you mean old?)" in text
+        assert "target*, old*, new*, regex, all_matches, project" in text
         assert "validation error" not in text
     assert (shop / "shop" / "pricing.py").read_text(encoding="utf-8") == before
 
