@@ -67,6 +67,10 @@ Cost is an API-price estimate. The tool descriptions add about 6,600 tokens to t
 
 A target is a path, `path:Class.method`, `path:10-40`, a name or `pkg:module`, in every tool. A write that names several definitions is refused with the matches. A change over several files is written only if every file passes the gate. `code_move_file` fixes the imports in other files. `code_undo_changes` takes back the last changes made since the server started. The index, settings and logs are stored in the XDG folders. The server makes no network calls of its own (`fachwerk-mcp measure` runs Claude Code, which does).
 
+<p align="center">
+  <img src="https://raw.githubusercontent.com/manfred-kaiser/fachwerk-mcp/main/docs/_static/architecture.svg" width="760" alt="OpenCode, Claude Code and other MCP clients connect over stdio or HTTP to one fachwerk-mcp server. The server holds a registry of allowed projects, a symbol index, ruff and ty as language server, and works on several Python projects.">
+</p>
+
 For several projects or clients, `fachwerk-mcp serve` shares one server (HTTP on `127.0.0.1`, bearer token).
 
 ## Write gate
@@ -89,6 +93,16 @@ On four projects the blocking rules refused none of 867 harmless changes and non
 
 ## Related research
 
-15 papers on coding agents, tools and cost, none of which tests this server: [summaries and caveats](https://github.com/manfred-kaiser/fachwerk-mcp/blob/main/docs/related-research.md).
+Published work on coding agents mostly points the same way as the measurement. Most entries are 2026 preprints, not peer reviewed unless noted. None tests this server. [Details and caveats of all 15](https://github.com/manfred-kaiser/fachwerk-mcp/blob/main/docs/related-research.md).
+
+- [TurnCost](https://arxiv.org/abs/2610.15093) (Kumar, Pandey): the turn count explains 84 % of the variance in log cost over 600 trajectories, the size of the observations 4 %.
+- [The Limits of Long-Context Reasoning](https://arxiv.org/abs/2602.16069) (Raju et al.) and [Understanding Code Agent Behaviour](https://arxiv.org/abs/2511.00197) (Majgaonkar et al.): longer trajectories go with lower success. Both are correlations.
+- [SWE-agent](https://arxiv.org/abs/2405.15793) (Yang et al.): language-model agents need interfaces designed for them.
+- [CODESTRUCT](https://arxiv.org/abs/2604.05407) (Kim et al., ACL 2026): editing named code entities instead of text spans gives 1.2 to 5.0 % higher Pass@1 and 12 to 38 % fewer tokens for most of six models.
+- [Code Isn't Memory](https://arxiv.org/abs/2606.22417) (Bhola et al.): a structural codebase index had a lower cost per solved task than an agentic-grep baseline (Claude Opus 4.7, three seeds).
+- [Does a Language Server Save Tokens?](https://arxiv.org/abs/2608.13568) (Xu): "conditional and usually negative"; grep solved every multi-file rename. fachwerk-mcp answers from its own index, which the paper does not test.
+- [CodeAnchor](https://arxiv.org/abs/2606.26979) (Lin et al.): in a pilot on 20 SWE-bench tasks, agents rarely used an optional call-graph tool and relied on grep. fachwerk-mcp loads its tools from the first turn.
+- [Look Before You Leap](https://arxiv.org/abs/2609.11957) (Althoubi): a check before an action caught 95.8 % of invalid shell commands; edits addressed by function name hit the wrong function in 12.7 % of cases.
+- [Tool Attention Is All You Need](https://arxiv.org/abs/2604.21816) (Sadani, Kumar): practitioner reports put loading all tool descriptions at 10k to 60k tokens per turn with several servers; here it is about 6,600.
 
 [Changelog](https://github.com/manfred-kaiser/fachwerk-mcp/blob/main/CHANGELOG.md) · Built on the official [MCP Python SDK](https://github.com/modelcontextprotocol/python-sdk). MIT licensed.
