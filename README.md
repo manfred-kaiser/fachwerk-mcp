@@ -99,6 +99,6 @@ The most relevant of 15 papers on coding agents, tools and cost. They are 2026 p
 
 ## Support the project
 
-fachwerk-mcp is an open-source project with no sponsor and no company behind it. If it helps you, a star on [GitHub](https://github.com/manfred-kaiser/fachwerk-mcp) is a thank-you and a motivation to keep developing tools like it. Bug reports and feedback on `init` are just as welcome.
+fachwerk-mcp is an open-source project with no sponsor and no company behind it. If it helps you, a star on [GitHub](https://github.com/manfred-kaiser/fachwerk-mcp) is a thank-you and a motivation to keep developing tools like it. Bug reports and feedback are just as welcome.
 
 [Changelog](https://github.com/manfred-kaiser/fachwerk-mcp/blob/main/CHANGELOG.md) · Built on the official [MCP Python SDK](https://github.com/modelcontextprotocol/python-sdk). MIT licensed.
