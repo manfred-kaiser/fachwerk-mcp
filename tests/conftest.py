@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from fachwerk_mcp import doctor
 from fachwerk_mcp.settings import warn_deprecated
 from fachwerk_mcp.storage.dirs import Dirs
 
@@ -30,6 +31,46 @@ def _fresh_level_warnings() -> None:
 def _no_active_environment(monkeypatch: pytest.MonkeyPatch) -> None:
     """Hide the virtual environment the suite was started from: a test that looks for the environment of a project must not find that of the caller."""
     monkeypatch.delenv("VIRTUAL_ENV", raising=False)
+
+
+@pytest.fixture(autouse=True)
+def _empty_home(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Give every test an empty home folder: the clients a person has installed (`~/.claude`, `~/.cursor`, ...) must not change what a test finds."""
+    home = tmp_path / "_home"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+
+
+@pytest.fixture(autouse=True)
+def _own_xdg_folders(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Point the XDG folders at the test: what a test remembers (the Python of a project, settings) must never land in the real configuration of the person who runs the suite."""
+    base = tmp_path / "_xdg"
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(base / "config"))
+    monkeypatch.setenv("XDG_STATE_HOME", str(base / "state"))
+    monkeypatch.setenv("XDG_CACHE_HOME", str(base / "cache"))
+
+
+#: the real function, for the tests of the start of an entry
+real_entry_start = doctor.entry_start_checks
+real_runnable = doctor.runnable
+
+
+@pytest.fixture(autouse=True)
+def _no_entry_start(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Do not start the program an entry names (`uvx fachwerk-mcp stdio` would reach for the network): the tests that look at the start of an entry use the fixture `entry_start`."""
+    monkeypatch.setattr(doctor, "entry_start_checks", lambda *_a, **_k: [])
+
+
+@pytest.fixture(autouse=True)
+def _commands_as_written(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep `fachwerk-mcp ...` in advice as it is written, whatever is on the search path of the machine that runs the tests (`runnable` is tested on its own)."""
+    monkeypatch.setattr(doctor, "runnable", lambda text: text)
+
+
+@pytest.fixture
+def entry_start(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Let the checks start the program an entry names."""
+    monkeypatch.setattr(doctor, "entry_start_checks", real_entry_start)
 
 
 @pytest.fixture

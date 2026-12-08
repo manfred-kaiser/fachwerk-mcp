@@ -4,7 +4,7 @@ requires = [ "hatchling==1.32.4" ]
 
 [project]
 name = "fachwerk-mcp"
-version = "0.3.0"
+version = "0.4.0"
 description = "MCP server for Python projects: every edit of a coding agent is checked (syntax, structure, ruff, insecure patterns) before it is written, with ty advice"
 readme = "README.md"
 keywords = [ "agents", "language-server", "lsp", "mcp", "model-context-protocol", "python", "ruff", "ty" ]
@@ -40,7 +40,7 @@ docs = [ "myst-parser", "sphinx", "sphinx-copybutton", "sphinx-rtd-theme" ]
 
 [project.urls]
 Homepage = "https://github.com/manfred-kaiser/fachwerk-mcp"
-Documentation = "https://fachwerk-mcp.readthedocs.io"
+Documentation = "https://github.com/manfred-kaiser/fachwerk-mcp/tree/main/docs"
 Changelog = "https://github.com/manfred-kaiser/fachwerk-mcp/blob/main/CHANGELOG.md"
 Source = "https://github.com/manfred-kaiser/fachwerk-mcp"
 Tracker = "https://github.com/manfred-kaiser/fachwerk-mcp/issues"
@@ -235,7 +235,7 @@ unknown-argument = "error"
 exclude = [ "tests/fixtures" ]
 
 [tool.bumpversion]
-current_version = "0.3.0"
+current_version = "0.4.0"
 commit = false
 tag = false
 allow_dirty = true

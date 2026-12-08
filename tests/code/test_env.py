@@ -12,17 +12,15 @@ from typing import TYPE_CHECKING
 import pytest
 
 from fachwerk_mcp.code import env
+from tests.envs import fake_python
 
 if TYPE_CHECKING:
     from pathlib import Path
 
 
 def make_env(folder: Path) -> Path:
-    """Create a fake virtual environment (a file that looks like the interpreter) and return its python."""
-    python = folder / "bin" / "python"
-    python.parent.mkdir(parents=True)
-    python.write_text("", encoding="utf-8")
-    return python
+    """Create a fake virtual environment (a `pyvenv.cfg` and a file that looks like the interpreter) and return its python."""
+    return fake_python(folder, cfg=True)
 
 
 class Setup:
@@ -74,7 +72,7 @@ def test_the_description_names_the_kind_and_the_notes(setup: Setup) -> None:
     setup.environ["FACHWERK_MCP_PYTHON"] = "/nonexistent/python"
     text = setup.find().describe()
     assert "(virtual environment in the project)" in text
-    assert "names no file" in text
+    assert "names no interpreter that can be run" in text
 
 
 @pytest.mark.parametrize("name", ["venv", "env", ".conda"])
@@ -127,12 +125,51 @@ def test_the_old_variable_name_is_not_read(setup: Setup) -> None:
     assert setup.find().kind == "path"
 
 
+def test_the_variable_may_name_the_environment_folder(setup: Setup) -> None:
+    python = make_env(setup.dir / "hatch-env")
+    setup.environ["FACHWERK_MCP_PYTHON"] = str(python.parent.parent)
+    found = setup.find()
+    assert (found.python, found.kind) == (str(python), "forced")
+    assert not found.notes
+
+
+def test_a_program_that_cannot_be_run_is_no_interpreter(setup: Setup) -> None:
+    python = make_env(setup.root / ".venv")
+    python.chmod(0o644)
+    assert env.interpreter_in(setup.root / ".venv") == ""
+    assert env.named_interpreter(str(python)) == ""
+    assert env.broken_environments(setup.root) == [setup.root / ".venv"]
+
+
+def test_a_link_into_nowhere_is_a_broken_environment(setup: Setup) -> None:
+    python = setup.root / ".venv" / "bin" / "python"
+    python.parent.mkdir(parents=True)
+    python.symlink_to(setup.dir / "missing")
+    (setup.root / ".venv" / "pyvenv.cfg").write_text("", encoding="utf-8")
+    found = setup.find()
+    assert found.kind == "path"
+    assert env.broken_environments(setup.root) == [setup.root / ".venv"]
+
+
+def test_a_working_environment_is_not_broken(setup: Setup) -> None:
+    make_env(setup.root / ".venv")
+    assert env.broken_environments(setup.root) == []
+
+
+def test_a_folder_with_scripts_is_no_environment(setup: Setup) -> None:
+    (setup.root / "env" / "bin").mkdir(parents=True)
+    (setup.root / "env" / "bin" / "deploy.sh").write_text("", encoding="utf-8")
+    assert env.broken_environments(setup.root) == []
+
+
 def test_a_wrong_variable_is_named_and_the_search_goes_on(setup: Setup) -> None:
     python = make_env(setup.root / ".venv")
     setup.environ["FACHWERK_MCP_PYTHON"] = "/nonexistent/python"
     found = setup.find()
     assert found.python == str(python)
-    assert "FACHWERK_MCP_PYTHON names no file" in found.describe()
+    assert (
+        "FACHWERK_MCP_PYTHON names no interpreter that can be run" in found.describe()
+    )
 
 
 def test_a_wrong_setting_is_named_and_the_variable_is_tried(setup: Setup) -> None:

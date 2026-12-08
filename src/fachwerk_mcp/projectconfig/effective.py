@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
 from fachwerk_mcp.code import env, project_settings
@@ -19,6 +18,7 @@ from fachwerk_mcp.projectconfig import keys, store
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
+    from pathlib import Path
 
     from fachwerk_mcp.storage.dirs import Dirs
 
@@ -137,7 +137,11 @@ def _python_setting(
 ) -> tuple[Setting, OpenQuestion | None]:
     """Return the interpreter setting and the question when the project has several environments."""
     if user.python:
-        note = "" if Path(user.python).is_file() else "no such file, so it is ignored"
+        note = (
+            ""
+            if env.named_interpreter(user.python)
+            else "no such program, so it is ignored"
+        )
         return Setting("python", user.python, store.USER, note), None
     chosen = env.find_environment(root)
     setting = Setting(
@@ -146,6 +150,17 @@ def _python_setting(
         store.DETECTED if chosen.found else store.DEFAULT,
         env.KIND_NAMES.get(chosen.kind, chosen.kind),
     )
+    skipped = env.skipped_project_environment(root, chosen)
+    if skipped:
+        return setting, OpenQuestion(
+            "python",
+            chosen.python,
+            (chosen.python, skipped),
+            (
+                f"assumed: the activated environment (VIRTUAL_ENV), which an editor or a terminal sets: {chosen.python}",
+                f"the project has its own environment, which is passed over: {skipped}",
+            ),
+        )
     found = environments(root)
     if len(found) < SEVERAL:
         return setting, None

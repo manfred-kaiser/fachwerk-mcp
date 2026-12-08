@@ -146,7 +146,7 @@ The server looks for the interpreter in this order:
 5. The folders where poetry, pipenv, conda and pyenv keep their environments.
 6. The `python3` of `PATH`, which counts as not found.
 
-A venv elsewhere is not found, for example a hatch environment or a venv in another folder. Your agent proposes it with `config` (the interpreter and a reason). The proposal waits until you confirm it, in a question of your client or on the command line with `fachwerk-mcp config approve <id>`. Without a keyboard the command stops and asks for `--yes`.
+A venv elsewhere is not found, for example a hatch environment or a venv in another folder. Name it yourself with `fachwerk-mcp init --python <path>` (the program or the environment folder; `init` offers the hatch environments that exist), or your agent proposes it with `config` (the interpreter and a reason). The proposal waits until you confirm it, in a question of your client or on the command line with `fachwerk-mcp config approve <id>`. Without a keyboard the command stops and asks for `--yes`.
 
 After the approval the ty program is searched in that environment too. `fachwerk` with `topic=status` can still print `WARNING environment: ty uses <path>, the project interpreter is <path>`. The warning compares ty on its own with the interpreter. The server hands the interpreter to ty, and ty finds the packages (tested with a venv outside the project). The warning disappears when you set `environment.python` in the ty configuration. Without `config`, `environment.python` alone is not enough: the ty program must then be on `PATH`.
 
@@ -268,10 +268,10 @@ The decisions are five, in this order: the environment that holds ty, whether ty
 | venv outside the searched places | The server does not find it | `config`, then `fachwerk-mcp config approve <id>` |
 | `[tool.ty]` has no effect | `ty.toml` exists too, ty uses only `ty.toml` | Keep one |
 | Test overrides do not count | An `[[overrides]]` entry covers more than test files | Limit `include` to test files |
-| `ty timeout` | The check of a write got no answer in 5 s | The write went through. The next notes read `ty advice off (see server_info)`. After a second timeout ty is replaced |
+| `ty timeout` | The check of a write got no answer in 5 s | The write went through. The next notes read `ty advice off (see `fachwerk` with the topic `info`)`. After a second timeout ty is replaced |
 | `ty crashed` | The ty process ended | The server starts it again and repeats the request once |
-| `ty switched off` | Two crashes within 60 s | Ends after 60 s by itself, or run `restart_language_server` |
+| `ty switched off` | Two crashes within 60 s | Ends after 60 s by itself, or restart it with `fachwerk` with `topic=servers` and `restart` |
 | `ty not available` | ty is not installed or did not start | `fachwerk` with `topic=status`; see `fachwerk` with `topic=info` |
-| ty hangs | The process does not answer | After two requests without answer the server replaces it. `restart_language_server` does it at once |
+| ty hangs | The process does not answer | After two requests without answer the server replaces it. `fachwerk` with `topic=servers` and `restart` does it at once |
 
 A timeout is not a crash. Only when two requests in a row get no answer and a short probe fails too, ty is replaced, and that is not counted as a crash.

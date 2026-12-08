@@ -7,6 +7,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-08
+
+### Added
+
+- `fachwerk-mcp init` ends with the checks of `doctor`: `Ready.` with the step each client needs to load the server, or `Still to do:` with the commands, in the order to run them. `Good to know:` lists what does not stop the server (an environment an editor activates instead of the one found, packages only tests need). `--no-check` leaves the checks out, `--dry-run` writes nothing and says what would be written.
+- `init --python <path>` remembers the Python of the project (a program or an environment folder) in the settings of the user, never in the project; the program is started once and refused when it does not run. On a terminal without a Python found, `init` offers the hatch environments that exist and lets you type a path.
+- `--json` for `init` and `doctor`: the result as data, never a question. Exit status: 0 when every client worked, 1 when a client failed, 2 for a wrong argument.
+- `fachwerk-mcp remove [client ...] [--all] [--python] [--user] [--force] [--dry-run] [--json]` takes back what `init` wrote: the entry of a client (the file goes when nothing else is in it; a file with comments, or a Codex definition that cannot be cut out safely, is named for a step by hand) and, with `--python`, the remembered Python. Without a name it asks for each entry on a terminal.
+- An environment that is activated by an editor (`VIRTUAL_ENV`) or selected in VS Code, VSCodium or Cursor with the Claude Code extension can differ from the one in the project, and the server then runs in that one. `init` and `doctor` say so (read-only, best effort); on a terminal `init` offers to fix one environment for the project. The `fachwerk` tool (topics `info`, `status`, `settings`) tells the agent the same.
+- `doctor` reports what it did not check (`--no-start`), finds an environment folder that holds no interpreter that can be run, and says which clients are connected (also a file with comments, and a Codex table that differs). It starts the server the way each connected entry says (`uvx fachwerk-mcp stdio` with the variables of the entry) and asks Claude Code with `claude mcp get`; a failure is a `Still to do:` item.
+- `fachwerk` with `topic=info` and `doctor` say which version runs and where it comes from: a package index (PyPI, unless pip or uv is set up for another one), a local folder (editable or a copy), git with the commit, an archive, or a source folder that was never installed, with the installer and the folder of the files. `doctor` shows a release as `ok` and anything else as a `note`, and says when an editable installation records another version than the code that runs.
+
+### Changed
+
+- hatch is run only with your consent, because `hatch env show` runs the code of a custom environment collector that the project's own configuration names. `init` asks first on a terminal; `init --hatch` and `doctor --hatch` say yes in advance. Without it the fix lines are the commands as text.
+- `init` no longer asks whether to remember the Python of the project when the environment is found in it and nothing points elsewhere; `doctor` reports a change.
+- `init` without a client name connects nothing and exits with 2 when there is no terminal to ask on, or when no client was found; it names the clients found. `--all` together with a client name is an error. A folder that is no Python project, a folder inside a project and the home folder are refused.
+- The report of `doctor` has the statuses `ok`, `note`, `warn` and `FAIL`; what is only information is a `note`, so a report with nothing to do no longer looks like a warning.
+- The first message about a missing environment names the steps for the manager of the project (hatch: `hatch env create`, then `init --python "$(hatch env find)"`) and offers `pip install -e .` only when the project lists its dependencies. The fix message for a ty rule that is switched off names the rules to switch on.
+
+### Fixed
+
+- Claude Code: the state of the entry comes from the status line of `claude mcp get` (connected, failed with its reason, waiting for approval). An entry that does not connect is "entry differs" for `init` and a failed check for `doctor`; a `claude mcp get` that does not answer in time is "cannot tell", not "not connected".
+- OpenCode: `init` and `doctor` compare only the entry (`mcp.servers.fachwerk`), not `$schema`; a differing entry or a value that is no table is reported on the first run; comments, trailing commas and a byte order mark are read; the older flat entry `mcp.fachwerk`, which OpenCode prefers, and entries in `.opencode/` or in the global configuration (`XDG_CONFIG_HOME` counts) are found; the written file keeps non-ASCII text; a read-only file is not replaced.
+- Codex: the table is appended only when the result is valid TOML (an `mcp_servers` written as an inline table needs a manual step); a file written by `init` keeps its permissions.
+- `doctor` suggests `rm -rf` only for a folder that is shown to be an environment (`pyvenv.cfg` or `conda-meta`); `conftest.py`, `test_*.py`, `*_test.py` and `noxfile.py` count as test files for the packages only tests need.
+- A Python program that cannot be run is no environment (setting, `FACHWERK_MCP_PYTHON` and the places searched alike); the note says what to name instead.
+- A rule that ty knows under an old name (`unresolved-import`) counts as switched off when the configuration sets it to `ignore`.
+- Ctrl-C ends the commands with `Interrupted.` and status 130; `init` without standard input does not crash; writing a client file that fails (a folder without write permission) prints the entry to add by hand.
+- `doctor` and `init` start the program of an entry in a file of the project (`.cursor/mcp.json`, `.vscode/mcp.json`, `opencode.json`) only when it is exactly what `init` writes; an entry that names another program or sets variables is reported as differing and not run, because anyone who wrote the project can write that file. Entries in your own Codex file are started as before.
+- `remove` takes out an entry of Claude Code only when it starts fachwerk-mcp (`--force` removes another one) and only in the scope it is asked for (`--user` for the user scope); a Codex table with settings of yours (a timeout, an `env` table) stays unless `--force`, and the comment above the next table is kept. `claude mcp get` failing for another reason than a missing entry is no longer taken for "no entry".
+- `init --python` refuses a program that does not answer as a Python 3. `init` no longer says that the start of the server was not checked, shows the full text of each item under `Still to do:`, and passes `--hatch` on to its closing check. `doctor --no-start` does not ask Claude Code with `claude mcp get`, which starts the server.
+- Advice names `uvx fachwerk-mcp ...` when `fachwerk-mcp` is not on the PATH but `uvx` is, so the commands it prints run for a user who started it with `uvx`. A start of an entry that fails names the reason instead of `ExceptionGroup`, and its fix is to run the entry by hand, not `--force`.
+- The origin line names a source folder when the code that runs is not where the installation put it (a copy of the source on the search path next to another installation).
+
 ## [0.3.0] - 2026-12-07
 
 ### Fixed

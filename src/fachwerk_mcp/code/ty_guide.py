@@ -518,22 +518,51 @@ MANAGER_COMMANDS: Final = {
     "uv": "uv sync --all-extras --all-groups",
     "poetry": "poetry install",
     "pdm": "pdm install",
-    "hatch": "hatch env create   # then give the server the interpreter: `hatch env find` prints the folder, `config` with `python`",
+    "hatch": "hatch env create",
+}
+#: the steps after the command, for tools that keep the environment outside the project: the server cannot find it by itself, so it is named once (`fachwerk-mcp init --python`)
+AFTER_COMMANDS: Final = {
+    "hatch": 'fachwerk-mcp init --python "$(hatch env find)"',
 }
 
 
-def environment_command(facts: ty_probe.ProjectFacts) -> str:
-    """Return the command that creates the environment of the project with its dependencies, for the tool the project uses (the commands run in the project root)."""
+def environment_steps(facts: ty_probe.ProjectFacts) -> list[str]:
+    """Return the commands that create the environment of the project and, where the server cannot find it by itself, name it to the server; one command per line, run in the project root."""
     for manager in facts.managers:
         if manager.name in MANAGER_COMMANDS:
-            return MANAGER_COMMANDS[manager.name]
+            after = AFTER_COMMANDS.get(manager.name)
+            return [MANAGER_COMMANDS[manager.name], *([after] if after else [])]
     venv = "python3 -m venv .venv && .venv/bin/python -m pip install"
     if facts.requirement_files:
-        return f"{venv} " + " ".join(f"-r {name}" for name in facts.requirement_files)
-    if facts.has_pyproject or facts.layout == "setup":
+        return [f"{venv} " + " ".join(f"-r {name}" for name in facts.requirement_files)]
+    if (facts.has_pyproject and facts.lists_dependencies) or facts.layout == "setup":
         extras = ",".join(facts.dev_extras)
-        return f'{venv} -e ".[{extras}]"' if extras else f"{venv} -e ."
-    return f"{venv} <the packages the project imports>"
+        return [f'{venv} -e ".[{extras}]"' if extras else f"{venv} -e ."]
+    return [
+        "python3 -m venv .venv",
+        ".venv/bin/python -m pip install <the packages your code imports>",
+    ]
+
+
+def install_steps(
+    facts: ty_probe.ProjectFacts, python: str, names: list[str]
+) -> list[str]:
+    """Return the commands that put the dependencies of the project into its existing environment (`names`: the imports ty cannot find, used when the project lists no dependencies)."""
+    for manager in facts.managers:
+        if manager.name in MANAGER_COMMANDS:
+            return [MANAGER_COMMANDS[manager.name]]
+    pip = f"{python} -m pip install"
+    if facts.requirement_files:
+        return [f"{pip} " + " ".join(f"-r {name}" for name in facts.requirement_files)]
+    if (facts.has_pyproject and facts.lists_dependencies) or facts.layout == "setup":
+        extras = ",".join(facts.dev_extras)
+        return [f'{pip} -e ".[{extras}]"' if extras else f"{pip} -e ."]
+    return [f"{pip} {' '.join(names)}   # the import names; check the package names"]
+
+
+def environment_command(facts: ty_probe.ProjectFacts) -> str:
+    """Return the commands that create the environment of the project with its dependencies, for the tool the project uses (the commands run in the project root)."""
+    return "; then ".join(environment_steps(facts))
 
 
 def fix_lines(setup: TySetup, facts: ty_probe.ProjectFacts) -> list[str]:
@@ -543,7 +572,7 @@ def fix_lines(setup: TySetup, facts: ty_probe.ProjectFacts) -> list[str]:
         lines.append(
             "- environment: create one for the project, in its root, with its dependencies: "
             f"`{environment_command(facts)}`. The server finds `.venv`, `venv`, `env` and `.conda` in the project folder by itself "
-            "(`poetry`, `pipenv`, `conda` and `pyenv` environments too). An environment elsewhere: `config` with `python` (the user confirms), or `FACHWERK_MCP_PYTHON`."
+            "(`poetry`, `pipenv`, `conda` and `pyenv` environments too). An environment elsewhere (hatch keeps it outside the project): the user runs `fachwerk-mcp init --python <interpreter or environment folder>`, or you propose `python` with `config` and the user confirms; `FACHWERK_MCP_PYTHON` works too."
         )
     if not setup.program:
         lines.append(
@@ -552,13 +581,18 @@ def fix_lines(setup: TySetup, facts: ty_probe.ProjectFacts) -> list[str]:
         )
     if setup.ignored or setup.overridden:
         where = setup.config or "the ty configuration"
+        named = ", ".join(
+            f"{concept} ({'/'.join(RULE_CONCEPTS[concept])})"
+            for concept in (*setup.ignored, *setup.overridden)
+            if concept in RULE_CONCEPTS
+        )
         lines.append(
-            f"- rules: remove the `ignore` of the named rules from {where}, or limit it to test files with an `[[overrides]]` entry whose `include` names tests. "
+            f"- rules: remove the `ignore` of these rules from {where}: {named}; or limit it to test files with an `[[overrides]]` entry whose `include` names tests. "
             "The server needs no ty configuration; deleting it is a fix too."
         )
     if setup.config_error:
         lines.append(
-            "- configuration: correct it as ty says above, or delete it (ty runs with its defaults)."
+            "- configuration: correct it as ty says in the message under `Missing`, or delete it (ty runs with its defaults)."
         )
     return lines
 

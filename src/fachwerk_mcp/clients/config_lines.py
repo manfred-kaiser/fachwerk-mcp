@@ -41,7 +41,7 @@ DESTINATIONS: Final = {
     "claude-code": "Claude Code: run the command (it writes ~/.claude.json; add --scope project for .mcp.json in the project).",
     "codex": "Codex CLI: ~/.codex/config.toml",
     "cursor": "Cursor: .cursor/mcp.json in the project or ~/.cursor/mcp.json",
-    "opencode": "OpenCode: opencode.jsonc in the project (or run `opencode mcp add --global`)",
+    "opencode": "OpenCode: opencode.jsonc in the project (`opencode mcp add` writes to the global configuration; see its --help)",
     "vscode": "VS Code: .vscode/mcp.json in the project",
     "zed": "Zed: settings.json (section context_servers)",
 }

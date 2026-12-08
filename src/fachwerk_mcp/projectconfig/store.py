@@ -38,7 +38,7 @@ DETECTED: Final = "detected"
 DEFAULT: Final = "default"
 HEADER: Final = (
     "# Settings of one project, kept by fachwerk-mcp (outside the project).\n"
-    "# Change them with `fachwerk-mcp config` and `fachwerk-mcp gate`, or by hand; the file is read again on every call.\n\n"
+    "# Change them with `fachwerk-mcp config` and `fachwerk-mcp gate`, or by hand; the file is read again on every call. Comments are lost when fachwerk-mcp writes the file again.\n\n"
 )
 
 

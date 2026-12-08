@@ -2,7 +2,7 @@
 
 MCP server for Python projects, written in Python. Every edit of a coding agent is checked
 before it is written: syntax, structure, ruff rules and insecure patterns can block it, ty adds
-advice, and a blocked edit writes nothing. ty is set up in the project by the user.
+advice, and a blocked edit writes nothing. ruff and ty come with the server; the project only needs its Python environment.
 
 ```console
 $ fachwerk-mcp print-config opencode     # or claude-code, codex, cursor, vscode, zed
@@ -23,7 +23,7 @@ why-ruff-and-ty
 measurements
 measurements-0.3
 related-research
-measurement-0.3
+measurements-0.3-plan
 python
 tools
 tool-interface

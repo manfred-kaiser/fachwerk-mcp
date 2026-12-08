@@ -6,7 +6,7 @@ Written on 2026-12-07 before the first run. The baseline is measured with the ol
 
 | Item | Value |
 |---|---|
-| Project | ssh-mitm at commit `fcade6a` (release 6.0.1 plus the failing honeypot test) |
+| Project | ssh-mitm release 6.0.1 plus the failing honeypot test, added by the author in a local commit (`fcade6a`, not in the public repository) |
 | Model | Sonnet (`claude-sonnet-5-5`) |
 | Arms | `own` (own tools only), `always` (server loaded from the first turn) |
 | Server | `a9bb417`, installed in its own venv, started with `measure --server` |
@@ -35,7 +35,7 @@ Cost is an estimate at API prices. A subscription does not pay it, but the runs 
 
 ## Change to `honeypot-fallback` (2026-12-07, after 2 counted runs)
 
-The first version of the task could not be verified by the agent: the test starts ssh-mitm as a subprocess that imports the copy of `sshmitm` installed in the project's `.venv`, and the prompt's command had no `PYTHONPATH`. The number of turns then followed how long an agent kept trying, not the tools (see `NOTES-honeypot-fallback.md`). Those runs are kept in `baseline-sonnet-0.2.1/honeypot-v1-excluded` and are not used.
+The first version of the task could not be verified by the agent: the test starts ssh-mitm as a subprocess that imports the copy of `sshmitm` installed in the project's `.venv`, and the prompt's command had no `PYTHONPATH`. The number of turns then followed how long an agent kept trying, not the tools. Those runs are not used.
 
 Version 2: a `setup` step puts `run-tests.sh` (`PYTHONPATH=. exec .venv/bin/python -m pytest "$@"`) in the working copy, the prompt names it, and it is on the allow list. Identical for both arms, and to be used unchanged for 0.3.0. Checked: without the fix the target test fails (2 failed), with the fix of an earlier run applied it passes (2 passed), both through `run-tests.sh`.
 

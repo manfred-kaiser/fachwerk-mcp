@@ -203,3 +203,20 @@ def test_applied_values_follow_user_then_pyproject(dirs: Dirs, project: Path) ->
     assert applied.test_command == "python -m unittest"
     assert applied.language_server is False
     assert applied.fingerprint
+
+
+def test_an_activated_environment_that_passes_over_the_one_of_the_project_is_an_open_question(
+    dirs: Dirs,
+    project: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    inside = make_env(project, ".venv")
+    activated = make_env(tmp_path / "elsewhere", "env")
+    monkeypatch.setenv("VIRTUAL_ENV", str(tmp_path / "elsewhere" / "env"))
+    report = effective.compute(project, dirs)
+    (question,) = report.questions
+    assert question.key == "python"
+    assert question.assumed == activated
+    assert question.candidates == (activated, inside)
+    assert "VIRTUAL_ENV" in question.evidence[0]

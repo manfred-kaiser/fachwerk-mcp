@@ -99,12 +99,41 @@ class PythonEnv:
 
 
 def interpreter_in(folder: Path) -> str:
-    """Return the interpreter inside an environment folder, or an empty string."""
+    """Return the interpreter inside an environment folder, or an empty string (a link into nowhere or a file that cannot be run is no interpreter)."""
     for rel in PYTHON_PATHS:
         candidate = folder / rel
-        if candidate.is_file():
+        if candidate.is_file() and os.access(candidate, os.X_OK):
             return str(candidate)
     return ""
+
+
+def named_interpreter(value: str) -> str:
+    """Return the interpreter a user named: the path of the program itself, or of an environment folder that holds it (`hatch env find` prints the folder); empty when it names none."""
+    path = Path(value).expanduser()
+    if path.is_dir():
+        return interpreter_in(path)
+    return str(path) if path.is_file() and os.access(path, os.X_OK) else ""
+
+
+def skipped_project_environment(root: Path, env: PythonEnv) -> str:
+    """Return the interpreter of the environment in the project that is passed over because another one is activated (`VIRTUAL_ENV`); empty when none is."""
+    if env.kind != "activated":
+        return ""
+    found, _ = _in_project(root)
+    return found if found and found != env.python else ""
+
+
+def broken_environments(root: Path) -> list[Path]:
+    """Return the environment folders in the project (`.venv`, `venv`, `env`, `.conda`) that exist but hold no interpreter that can be run; only a folder that is shown to be an environment by `pyvenv.cfg` or `conda-meta` counts, because a folder named `env` may hold anything else (a `bin` of scripts, say)."""
+    return [
+        root / name
+        for name in IN_PROJECT_NAMES
+        if (root / name).is_dir()
+        and not interpreter_in(root / name)
+        and any(
+            (root / name / marker).exists() for marker in ("pyvenv.cfg", "conda-meta")
+        )
+    ]
 
 
 def marker_kind(folder: Path) -> str:
@@ -277,10 +306,13 @@ def find_environment(
         ("setting", setting),
         ("forced", env.get("FACHWERK_MCP_PYTHON", "")),
     ):
-        if value and Path(value).is_file():
-            return PythonEnv(value, kind)
+        chosen = named_interpreter(value) if value else ""
+        if chosen:
+            return PythonEnv(chosen, kind)
         if value:
-            notes.append(f"{KIND_NAMES[kind]} names no file ({value}), ignored.")
+            notes.append(
+                f"{KIND_NAMES[kind]} names no interpreter that can be run ({value}), ignored: name the program or the environment folder that holds it."
+            )
     found = _activated(env, notes)
     if found:
         return PythonEnv(found, "activated", tuple(notes))

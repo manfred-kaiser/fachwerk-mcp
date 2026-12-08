@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from fachwerk_mcp.lsp import interpreter
+from tests.envs import fake_python
 from tests.lsp.support import git
 
 if TYPE_CHECKING:
@@ -17,10 +18,7 @@ if TYPE_CHECKING:
 
 def make_env(folder: Path) -> str:
     """Create a fake virtual environment (a file that looks like the interpreter) and return its python."""
-    python = folder / "bin" / "python"
-    python.parent.mkdir(parents=True)
-    python.write_text("", encoding="utf-8")
-    return str(python)
+    return str(fake_python(folder))
 
 
 @pytest.fixture

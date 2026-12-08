@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 import pytest
 from mcp.client import Client
 
+from fachwerk_mcp import __version__
 from fachwerk_mcp.toolsets.code import manual
 from tests.lsp.support import make_hub, missing_server_hub
 from tests.toolsets.support import (
@@ -31,6 +32,7 @@ async def test_server_info_names_the_profile_the_tools_and_the_limits(
         failed, text = await call(client, "fachwerk", topic="info")
     assert not failed
     assert "project shop" in text
+    assert f"fachwerk-mcp {__version__}: " in text
     assert "Level write" in text
     assert "Tools (19)" in text
     assert "code_replace_symbol" in text
@@ -40,6 +42,25 @@ async def test_server_info_names_the_profile_the_tools_and_the_limits(
     assert "Language server for types (ty): ready" in text
     assert "Answers are cut at" in text
     assert SECRET not in text
+
+
+@pytest.mark.anyio
+async def test_server_info_names_an_environment_of_the_project_that_is_passed_over(
+    dirs: Dirs, shop: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for folder in (shop / ".venv", tmp_path / "activated"):
+        python = folder / "bin" / "python"
+        python.parent.mkdir(parents=True)
+        python.write_text("#!/bin/sh\n", encoding="utf-8")
+        python.chmod(0o755)
+    monkeypatch.setenv("VIRTUAL_ENV", str(tmp_path / "activated"))
+    monkeypatch.delenv("FACHWERK_MCP_PYTHON")  # the suite sets one for the other tests
+    async with Client(make_server(dirs, shop, hub=make_hub())) as client:
+        failed, text = await call(client, "fachwerk", topic="info")
+    assert not failed
+    assert "which is passed over because another one is activated" in text
+    assert ".venv/bin/python" in text
+    assert "propose `python` with `config`" in text
 
 
 @pytest.mark.anyio

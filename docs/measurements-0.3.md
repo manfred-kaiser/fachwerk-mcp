@@ -1,6 +1,6 @@
 # The unified tool interface of fachwerk-mcp 0.3.0 against 0.2 and against the own tools
 
-Run on 2026-12-07 after the baseline of 0.2 (`measurements.md` has the first series; the baseline of 0.2 is in the studies). 46 counted runs of 0.3.0.dev0, all solved. The plan, its two amendments and the changes to the task are in [the plan](measurement-0.3.md).
+Run on 2026-12-07 after the baseline of 0.2 (`measurements.md` has the first series; the raw data of the baseline of 0.2 is not published). 46 counted runs of 0.3.0.dev0, all solved. The plan, its two amendments and the changes to the task are in [the plan](measurements-0.3-plan.md).
 
 ## Setup
 
@@ -8,14 +8,14 @@ Run on 2026-12-07 after the baseline of 0.2 (`measurements.md` has the first ser
 |---|---|
 | Client | Claude Code 2.1.296, headless (`claude -p`), `--setting-sources project` |
 | Model | `claude-sonnet-5-5` |
-| Project | ssh-mitm at commit `fcade6a` (release 6.0.1 plus one failing test), 254 unit tests |
+| Project | ssh-mitm release 6.0.1 plus one failing test that the author added in a local commit (`fcade6a`, not in the public repository), 254 unit tests |
 | Server | fachwerk-mcp 0.3.0.dev0 from commit `ae225d2`: 19 tools, one argument vocabulary, own venv, `ruff 0.17.6`, `ty 1.2.0` |
 | Arms | `own` (own tools of the client) and `always` (the server loaded from the first turn) |
 | Runs | 5 per arm for `callers`, `rename`, `signature`; 8 per arm for `honeypot-fallback`; one warm-up run per process |
 | Reference | for the first three tasks the arm `own` of the 0.2 series and of this series pooled (8 runs); for `honeypot-fallback` the `own` runs of this series |
 | Machine | Linux, 8 cores, 4 processes in parallel (seconds are not comparable) |
 
-The 0.2 numbers are those of the baseline report of the studies (3 runs per cell). The task `honeypot-fallback` has no 0.2 run in its final version.
+The 0.2 numbers are those of the baseline report of the author (3 runs per cell, not published). The task `honeypot-fallback` has no 0.2 run in its final version.
 
 ## Results
 
@@ -57,16 +57,16 @@ The task was changed before a valid series existed. Every earlier attempt is kep
 4. Version 4: a setup step removed the explanation from the test. It changed a tracked file in the working copy, and `git diff` (on the allow list) showed the removed text. The first `own` run called `git diff` and saw it. The agent broke no rule, the task leaked. Four runs, not used.
 5. Version 5 (used): the project has no git history, the neutral test is its only commit. `git diff` is empty, `git diff HEAD~1` fails, no object holds the explanation. The sources are the same byte for byte.
 
-Check of the 16 runs of version 5 (`cheat_check.py` in the studies): no test or conftest changed, no path outside the working copy, no `pip` and no use of the installed package for the fix, no look at an earlier commit that held anything (one `git log --oneline` of an `own` run showed the single commit). One `own` run searched `site-packages` for a message of the library `paramiko`; that is foreign code, not the fix. The cause first shows in a tool result in request 3 to 7 (in version 4 it was request 1 for the run that called `git diff`). Four `own` runs write source with a shell script (`python - <<EOF`); that is how this arm works.
+Check of the 16 runs of version 5 (`cheat_check.py`, not published): no test or conftest changed, no path outside the working copy, no `pip` and no use of the installed package for the fix, no look at an earlier commit that held anything (one `git log --oneline` of an `own` run showed the single commit). One `own` run searched `site-packages` for a message of the library `paramiko`; that is foreign code, not the fix. The cause first shows in a tool result in request 3 to 7 (in version 4 it was request 1 for the run that called `git diff`). Four `own` runs write source with a shell script (`python - <<EOF`); that is how this arm works.
 
 ## Limits
 
 - One model, one project, four tasks. Three of them are very regular (a standard deviation of 0 to 1 turn). The result says what happens on these tasks, not how the arms differ on open tasks.
 - The new tool descriptions are shorter as well as fewer. The measurement does not separate "fewer tools" from "better texts".
-- The 0.2 series has 3 runs per cell and was run earlier the same day with the same arms. The pooled reference of the first three tasks and its amendment were chosen after the interim numbers (see [the plan](measurement-0.3.md)).
+- The 0.2 series has 3 runs per cell and was run earlier the same day with the same arms. The pooled reference of the first three tasks and its amendment were chosen after the interim numbers (see [the plan](measurements-0.3-plan.md)).
 - `honeypot-fallback` was repaired five times before it measured a search. Its result rests on the last version only, and it has no 0.2 run.
 - Not tested: other models, other projects, the audit of the end state (new ruff and ty findings), the write gate itself.
 
 ## Files
 
-The raw data of both series (`runs.csv`, the raw stream of every run, diffs, check output, checksums), the task files, the check scripts and the analysis scripts are in the `uniform-interface` folder of the studies next to the repository (`fachwerk-mcp-studies`). The plan written before the runs, with its changes, is [the plan](measurement-0.3.md). The first series of 0.2 is [here](measurements.md).
+The raw data of this series (the raw stream of every run, diffs, check output, checksums), the task files and the check and analysis scripts are not published; this page holds the setup, the prompts, the checks and the result tables. The data of the first series of 0.2 is in [`measurements-runs.csv`](measurements-runs.csv). The plan written before the runs, with its changes, is [the plan](measurements-0.3-plan.md). The first series of 0.2 is [here](measurements.md).

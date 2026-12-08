@@ -35,7 +35,7 @@ The server works for a project when ty can run there. ty is installed with the s
    value, a name that is not in a module and a keyword argument that does not exist are reported when they are on and may be off.
 4. ty accepts the configuration of the project, if there is one.
 
-When one of them fails, every tool except `fachwerk` with `topic=info`, `fachwerk`, `fachwerk` with `topic=status` and the `config_*` tools answers `fachwerk-mcp is not usable: ty is not set up for this project.`, names
+When one of them fails, every tool except `fachwerk` (with the topics `info`, `status`, `setup`, `settings`, `proposals`) and `config` answers `fachwerk-mcp is not usable: ty is not set up for this project.`, names
 what is missing and how to fix it. Nothing is read or written. The check is cached per project and runs again when `pyproject.toml`, `ty.toml`,
 the interpreter or the ty program change.
 
@@ -83,7 +83,7 @@ advice, whatever severity the configuration gives them.
 
 - ty missing, crashed or slower than 5 s: the write goes through and the answer says `ty not available`, `ty crashed`, `ty switched off` or `ty timeout`.
 - A request that gets no answer in time is cancelled and ty keeps running. Only when two requests in a row get no answer and ty does not answer a short probe either, it is replaced. That is not counted as a crash.
-- Only the end of the ty process counts as a crash. The second crash within 60 s switches ty off for the project; after 60 s the next write tries to start it again, or `restart_language_server` does at once.
+- Only the end of the ty process counts as a crash. The second crash within 60 s switches ty off for the project; after 60 s the next write tries to start it again, or `fachwerk` with `topic=servers` and `restart` does at once.
 - The limit of one request (15 s) and of the first diagnostics after a start (80 s) lies below the limit of a call (150 s).
 - More than ten unresolved imports in one text: one notice, `ty: environment not found or incomplete, advice unreliable`, instead of every finding.
 - ty honours a bare `# type: ignore` but not `# type: ignore[code]` with a mypy code, so it can report old code that did not change. Only findings a change brought new are listed.

@@ -16,13 +16,13 @@ import hashlib
 import json
 import os
 import re
-import subprocess  # nosec B404
 import sys
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
+from fachwerk_mcp import procs
 from fachwerk_mcp.code import ty_probe
 from fachwerk_mcp.lsp.config import find_executable
 
@@ -133,18 +133,7 @@ class TySetup:
 
 def _run(command: list[str]) -> str:
     """Run a program of the project environment with a time limit and return its standard output (empty when it fails)."""
-    try:
-        done = subprocess.run(  # noqa: S603  # nosec B603 - the program was found in the environment of the project, arguments fixed
-            command,
-            timeout=SECONDS,
-            capture_output=True,
-            text=True,
-            check=False,
-            stdin=subprocess.DEVNULL,
-        )
-    except (OSError, subprocess.SubprocessError):
-        return ""
-    return done.stdout if done.returncode == 0 else ""
+    return procs.stdout_or_empty(command, timeout=SECONDS)
 
 
 @functools.lru_cache(maxsize=32)
@@ -218,6 +207,14 @@ def _after_overrides(levels: dict[str, Any], overrides: object) -> dict[str, Any
     return out
 
 
+def _level(levels: dict[str, Any], name: str, others: tuple[str, ...]) -> object:
+    """Return the level a configuration gives one rule: under its own name, else under another name of the same rule (ty still accepts the old name of a renamed rule, `unresolved-import` for `import-not-found`), else the level of `all`."""
+    for each in (name, *others):
+        if each in levels:
+            return levels[each]
+    return levels.get("all")
+
+
 def _ignored(
     table: dict[str, Any], names: frozenset[str]
 ) -> tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]:
@@ -230,10 +227,8 @@ def _ignored(
     active: list[str] = []
     for concept, candidates in RULE_CONCEPTS.items():
         known = [name for name in candidates if not names or name in names]
-        on = [name for name in known if levels.get(name, levels.get("all")) != "ignore"]
-        still = [
-            name for name in known if final.get(name, final.get("all")) != "ignore"
-        ]
+        on = [name for name in known if _level(levels, name, candidates) != "ignore"]
+        still = [name for name in known if _level(final, name, candidates) != "ignore"]
         active.extend(on)
         if known and concept not in OPTIONAL_CONCEPTS:
             if not on:

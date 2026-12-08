@@ -20,22 +20,22 @@
   <a href="https://github.com/user-attachments/assets/8129abaf-5f03-4f62-b3fb-0780d2671b68"><img src="https://raw.githubusercontent.com/manfred-kaiser/fachwerk-mcp/main/docs/_static/video-poster.png" width="760" alt="Watch the explainer video of fachwerk-mcp"></a>
 </p>
 
-An MCP server for Python projects, for Claude Code, Codex, Cursor, OpenCode and VS Code. The agent finds, reads and renames code by name instead of searching text, and every change made with its write tools is checked before it is written.
+An MCP server for Python projects. `init` connects Claude Code, Codex, Cursor, OpenCode and VS Code (Zed: the entry is printed); the measurements below were made with Claude Code only. The agent finds, reads and renames code by name instead of searching text, and every change made with its write tools is checked before it is written.
 
 ## Install
 
-Needs Python 3.12+ and [uv](https://docs.astral.sh/uv/getting-started/installation/), or `pip install fachwerk-mcp`. Your project needs a virtual environment with its dependencies (a `.venv` in the project folder is found by itself): ty reads your packages from there.
+Needs Python 3.12+ and [uv](https://docs.astral.sh/uv/getting-started/installation/), or `pip install fachwerk-mcp`. Your project needs a Python environment with its dependencies installed, the one that runs your code and tests (a `.venv` in the project folder is found by itself; any other, such as a hatch or poetry environment, you name once with `init --python <path>`): ty reads your packages from there. An environment for linters or documentation only is not the one.
 
 ```sh
-uvx fachwerk-mcp init      # connects the clients it finds, asks before each entry
-uvx fachwerk-mcp doctor    # checks the installation and the project (optional)
+uvx fachwerk-mcp init      # connects the clients it finds, asks before each entry, ends with "Ready" or "Still to do"
+uvx fachwerk-mcp doctor    # checks the installation and the project again (optional)
 ```
 
-`init <client>` skips the question, `--all` connects every client found, `print-config <client>` prints an entry. Codex gets the entry in your home configuration (all projects). ruff and ty come with the server; on a problem it names the fix. More: [quick start](https://github.com/manfred-kaiser/fachwerk-mcp/blob/main/docs/quickstart.md), [ty setup](https://github.com/manfred-kaiser/fachwerk-mcp/blob/main/docs/ty-setup.md).
+`init <client>` skips the question, `--all` connects every client found, `--json` prints the result as data and never asks (for scripts and language models), `print-config <client>` prints an entry, `remove` takes back what `init` wrote. Codex gets the entry in your home configuration (all projects). ruff and ty come with the server; on a problem it names the fix. More: [quick start](https://github.com/manfred-kaiser/fachwerk-mcp/blob/main/docs/quickstart.md), [ty setup](https://github.com/manfred-kaiser/fachwerk-mcp/blob/main/docs/ty-setup.md).
 
 ## Fewer turns, lower cost
 
-Sonnet in Claude Code, four tasks on [ssh-mitm](https://github.com/ssh-mitm/ssh-mitm) (about 150 files), all 55 runs solved. "Own tools" are the search, read and edit tools of the client, 8 runs per task. With fachwerk-mcp: 5 runs per task for the first three, 8 for the last.
+Four tasks chosen by the author, one model (Sonnet in Claude Code), one project ([ssh-mitm](https://github.com/ssh-mitm/ssh-mitm), 139 Python files), fachwerk-mcp 0.3.0.dev0, all 55 runs solved. "Own tools" are the search, read and edit tools of the client, 8 runs per task (for the first three, pooled over two series; the pooling rule was set after the interim results). With fachwerk-mcp: 5 runs per task for the first three, 8 for the last.
 
 | Task | Own tools | With fachwerk-mcp | Saving |
 |---|---|---|---|
@@ -44,7 +44,7 @@ Sonnet in Claude Code, four tasks on [ssh-mitm](https://github.com/ssh-mitm/ssh-
 | Change a signature | 16.2 turns, $0.111 | **7.2 turns, $0.088** | 56 % turns, 21 % cost |
 | Fix a real bug shown by an integration test | 16.8 turns, $0.177 | **14.0 turns, $0.151** | 16 % turns, 14 % cost |
 
-Cost is an API-price estimate; a subscription does not pay it. The tool descriptions add about 6,600 tokens to the first turn (and so to every request). One model, one project; turns and cost, not code quality. [The record](https://github.com/manfred-kaiser/fachwerk-mcp/blob/main/docs/measurements-0.3.md) has setup, prompts, checks and data; `fachwerk-mcp measure` runs your own tasks on your own project.
+Cost is an API-price estimate; a subscription does not pay it. The tool descriptions add about 6,600 tokens to the first turn (and so to every request). One model, one project; turns and cost, not code quality. [The record](https://github.com/manfred-kaiser/fachwerk-mcp/blob/main/docs/measurements-0.3.md) has setup, prompts, checks and the result tables (the raw data of this series is not published); `fachwerk-mcp measure` runs your own tasks on your own project.
 
 ## How it works
 
@@ -57,7 +57,7 @@ What you get:
 - A change with a syntax error, a dangerous call (`yaml.load`, `eval`, `pickle`) or an edit outside the code it names is blocked, and nothing is written.
 - A rename, move or edit over several files is written completely or not at all.
 - Every change can be previewed as a diff (`dry_run`) and taken back (changes made since the server started).
-- The agent finds callers, reads one method instead of the whole file and renames across files by name, with fewer turns and lower cost (table above).
+- The agent finds callers, reads one method instead of the whole file and renames across files by name. On the four measured tasks that took fewer turns and lower cost (table above).
 - Everything runs on your machine. The server makes no network calls of its own, and index, settings and logs are stored outside your project.
 - The server gives the agent no shell and no test runner. One server can serve several projects and clients (`fachwerk-mcp serve`).
 

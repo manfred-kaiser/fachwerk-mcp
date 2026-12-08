@@ -91,6 +91,8 @@ class ProjectFacts:
     #: the dependency groups (`[dependency-groups]`, PEP 735) among them
     dev_dependency_groups: tuple[str, ...] = ()
     hatch_envs: tuple[str, ...] = ()
+    #: whether the files of the project name any dependency (`pip install -e .` installs something only then)
+    lists_dependencies: bool = True
     django: bool = False
     django_version: str = ""
     stubs_version: str = ""
@@ -242,6 +244,22 @@ def _managers(root: Path, pyproject: dict[str, Any]) -> tuple[Manager, ...]:
     return tuple(found)
 
 
+def _lists_dependencies(pyproject: dict[str, Any], layout: str) -> bool:
+    """Tell whether the packaging files name any dependency (a `pyproject.toml` with none installs nothing for `pip install -e .`)."""
+    if layout != "pyproject":
+        return layout == "setup"
+    project = pyproject.get("project", {})
+    tool = pyproject.get("tool", {})
+    return bool(
+        project.get("dependencies")
+        or project.get("optional-dependencies")
+        or pyproject.get("dependency-groups")
+        or tool.get("poetry", {}).get("dependencies")
+        or tool.get("pdm")
+        or tool.get("uv")
+    )
+
+
 def probe_project(
     root: Path, python: str, python_kind: str, *, django: bool
 ) -> ProjectFacts:
@@ -270,6 +288,7 @@ def probe_project(
         dev_extras=_dev_extras(pyproject),
         dev_dependency_groups=_dev_dependency_groups(pyproject),
         hatch_envs=tuple(envs) if isinstance(envs, dict) else (),
+        lists_dependencies=_lists_dependencies(pyproject, layout),
         django=django,
         django_version=(
             installed_version(python, "django") if absolute and django else ""

@@ -178,7 +178,11 @@ def first_for(root: Path) -> str:
         ({"uv.lock": "", "pyproject.toml": '[project]\nname = "x"\n'}, "uv sync"),
         ({"poetry.lock": ""}, "poetry install"),
         ({"requirements.txt": "requests\n"}, "-m pip install -r requirements.txt"),
-        ({"pyproject.toml": '[project]\nname = "x"\n'}, "-m pip install -e ."),
+        (
+            {"pyproject.toml": '[project]\nname = "x"\ndependencies = ["requests"]\n'},
+            "-m pip install -e .",
+        ),
+        ({"pyproject.toml": '[project]\nname = "x"\n'}, "python3 -m venv .venv"),
         (
             {
                 "pyproject.toml": '[project]\nname = "x"\n[project.optional-dependencies]\ndev = ["pytest"]\n'

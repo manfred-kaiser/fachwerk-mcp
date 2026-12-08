@@ -10,10 +10,10 @@ from __future__ import annotations
 import hashlib
 from typing import TYPE_CHECKING, Final
 
-from fachwerk_mcp import __version__
+from fachwerk_mcp import __version__, provenance
 from fachwerk_mcp.calls import toolbase
 from fachwerk_mcp.code import light
-from fachwerk_mcp.code.env import project_environment
+from fachwerk_mcp.code.env import project_environment, skipped_project_environment
 from fachwerk_mcp.code.project_settings import GATE_PROFILE, GateSettings
 from fachwerk_mcp.lsp import config as lsp_config
 from fachwerk_mcp.projectconfig import (
@@ -25,6 +25,9 @@ from fachwerk_mcp.projectconfig import (
 from fachwerk_mcp.toolsets.code import health, manual
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
+    from fachwerk_mcp.code.env import PythonEnv
     from fachwerk_mcp.toolsets.code.runtime import Caller, CodeRuntime
 
 #: what a language server that is missing or degraded costs, by role
@@ -78,6 +81,16 @@ def _server_lines(runtime: CodeRuntime, caller: Caller) -> list[str]:
         else:
             lines.append(f"{label}: ready, starts at the first use")
     return lines
+
+
+def _passed_over_lines(root: Path, environment: PythonEnv) -> list[str]:
+    """Return the line that says the project has an environment of its own that is passed over because another one is activated (`VIRTUAL_ENV`, often set by an editor); empty when there is none. The agent proposes the one the user wants with `config`; the user confirms."""
+    skipped = skipped_project_environment(root, environment)
+    if not skipped:
+        return []
+    return [
+        f"The project has its own environment, which is passed over because another one is activated (VIRTUAL_ENV): {skipped}. Ask the user which one holds the packages the code and tests import; to use the other, propose `python` with `config` (the user confirms)."
+    ]
 
 
 def _checker_line() -> str:
@@ -167,10 +180,12 @@ def server_info(
     )
     lines = [
         f"fachwerk-mcp {__version__}, project {caller.project.name} ({root}; below, paths in it are written <project>/...)",
+        provenance.find().describe(),
         f"Level {caller.principal.level}, profile {rights.name}"
         + (f" ({' '.join(rights.notes)})" if rights.notes else ""),
         f"Tools ({len(offered)}), version {tool_digest(offered)}: {', '.join(offered)}",
         environment.describe(root),
+        *_passed_over_lines(root, environment),
         _checker_line(),
         _ty_line(runtime, caller),
         *_server_lines(runtime, caller),

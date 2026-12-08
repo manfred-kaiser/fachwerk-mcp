@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import json
 import os
 import shutil
 import sys
@@ -17,7 +18,8 @@ from fachwerk_mcp import __version__, doctor
 from fachwerk_mcp import settings as settings_module
 from fachwerk_mcp.auth import TokenStore
 from fachwerk_mcp.calls import log as call_log
-from fachwerk_mcp.clients import config_lines, install
+from fachwerk_mcp.clients import config_lines, install, remove, wrapup
+from fachwerk_mcp.code.env import skipped_project_environment
 from fachwerk_mcp.measure import agent as measure_agent
 from fachwerk_mcp.measure import report as measure_report
 from fachwerk_mcp.measure import runner as measure_runner
@@ -135,6 +137,7 @@ def build_parser() -> argparse.ArgumentParser:
     init = commands.add_parser(
         "init",
         help="connect clients to the server for this project, asking for each client (safe to run again)",
+        epilog="exit status: 0 the command ran (see the status of each client: 'entry differs' and 'manual step' need your action), 1 a client failed, 2 a wrong argument (nothing was changed)",
     )
     init.add_argument(
         "client",
@@ -164,6 +167,73 @@ def build_parser() -> argparse.ArgumentParser:
     init.add_argument(
         "--dry-run", action="store_true", help="only say what would be done"
     )
+    init.add_argument(
+        "--python",
+        type=Path,
+        default=None,
+        help='the Python whose packages your code and tests import (the program, or the folder of the environment; not an environment for linters only); needed when the server cannot find it by itself, such as with hatch: --python "$(hatch env find)"',
+    )
+    init.add_argument(
+        "--hatch",
+        action="store_true",
+        help="for a hatch project, let hatch list its environments without asking (hatch reads the configuration of the project and can run the code of its plugins)",
+    )
+    init.add_argument(
+        "--no-check",
+        action="store_true",
+        help="do not run the checks of `doctor` after connecting",
+    )
+    init.add_argument(
+        "--json",
+        action="store_true",
+        help="print what was done and what is still to do as JSON, and never ask (for scripts and language models)",
+    )
+
+    unconnect = commands.add_parser(
+        "remove",
+        help="take back what init wrote: the entry of a client, and the Python it remembered (never the rest of a file)",
+        epilog="exit status: 0 the command ran (see the status of each entry: 'entry differs' and 'manual step' need your action), 1 a step failed, 2 a wrong argument (nothing was changed)",
+    )
+    unconnect.add_argument(
+        "client",
+        nargs="*",
+        metavar="client",
+        help=f"the clients to take the entry out of ({', '.join(CLIENTS)}); without one, remove asks for each entry it finds",
+    )
+    unconnect.add_argument(
+        "--all",
+        action="store_true",
+        help="take out every entry found for the project, and forget the remembered Python, without asking",
+    )
+    unconnect.add_argument(
+        "--python",
+        action="store_true",
+        help="forget the Python that `init --python` remembered for the project",
+    )
+    unconnect.add_argument(
+        "--project",
+        type=Path,
+        default=None,
+        help="the project folder (default: the current folder)",
+    )
+    unconnect.add_argument(
+        "--user",
+        action="store_true",
+        help="Claude Code: take out the entry that holds for every project",
+    )
+    unconnect.add_argument(
+        "--force",
+        action="store_true",
+        help="also take out an entry that is not the one init writes",
+    )
+    unconnect.add_argument(
+        "--dry-run", action="store_true", help="only say what would be done"
+    )
+    unconnect.add_argument(
+        "--json",
+        action="store_true",
+        help="print what was done as JSON, and never ask (for scripts and language models)",
+    )
 
     diagnose = commands.add_parser(
         "doctor",
@@ -176,9 +246,19 @@ def build_parser() -> argparse.ArgumentParser:
         help="the project folder (default: the current folder)",
     )
     diagnose.add_argument(
+        "--hatch",
+        action="store_true",
+        help="let hatch list its environments for a hatch project (hatch reads the configuration of the project and can run the code of its plugins, so it runs only when you ask)",
+    )
+    diagnose.add_argument(
         "--no-start",
         action="store_true",
         help="do not start the server once as a client does",
+    )
+    diagnose.add_argument(
+        "--json",
+        action="store_true",
+        help="print the report as JSON (for scripts and language models)",
     )
     _add_measure(commands.add_parser)
     settings_commands.add_parsers(commands.add_parser)
@@ -345,14 +425,17 @@ def _print_config(args: argparse.Namespace) -> int:
 
 
 def _stdin_is_terminal() -> bool:
-    """Tell whether a person can be asked (standard input is a terminal)."""
-    return sys.stdin.isatty()
+    """Tell whether a person can be asked (standard input is a terminal; a process started without standard input has none)."""
+    return sys.stdin is not None and sys.stdin.isatty()
 
 
-def _choose(found: Sequence[str]) -> list[str]:
-    """Ask for each client found whether to connect it (nothing is the default); stops at the end of the input."""
+def _choose(found: Sequence[str], project: Path) -> list[str]:
+    """Ask for each client found whether to connect it (nothing is the default); stops at the end of the input. A client that is connected already is not asked but stays in the list: its outcome says "already configured", and the closing lines still say what is left."""
     chosen: list[str] = []
     for client in found:
+        if install.connection(client, project)[0] == install.CONNECTED:
+            chosen.append(client)
+            continue
         try:
             answer = input(f"Connect {client}? It {install.EFFECTS[client]}. [y/N] ")
         except EOFError:
@@ -362,45 +445,192 @@ def _choose(found: Sequence[str]) -> list[str]:
     return chosen
 
 
-def _clients_to_connect(args: argparse.Namespace) -> tuple[list[str], int]:
-    """Return the clients `init` works on and the exit status when there are none: the ones named; else the ones found, after asking (`--all`: without asking; no terminal: nothing is written)."""
+def _error(args: argparse.Namespace, text: str) -> None:
+    """Say why `init` stops: on the error output, and with `--json` also as `{"error": ...}` on the standard output, so that a script that reads the standard output finds the reason there."""
+    print(f"error: {text}", file=sys.stderr)
+    if args.json:
+        print(json.dumps({"error": text}))
+
+
+def _clients_to_connect(
+    args: argparse.Namespace, project: Path
+) -> tuple[list[str], int]:
+    """Return the clients `init` works on and the exit status when there are none: the ones named; else the ones found, after asking (`--all`: without asking; no terminal, or `--json`: nothing is connected)."""
     if args.client:
         return list(args.client), 0
     found = install.detected()
     if not found:
-        print(
-            "no client program found on the PATH; name one: "
-            f"fachwerk-mcp init {' | '.join(CLIENTS)}",
-            file=sys.stderr,
+        _error(
+            args,
+            "no client found on this machine (looked for their programs on the PATH and for their folders in your home folder); "
+            f"name one: fachwerk-mcp init {' | '.join(CLIENTS)}",
         )
-        return [], 1
+        return [], 2
     if args.all:
         return found, 0
-    if _stdin_is_terminal():
-        chosen = _choose(found)
-        if not chosen:
-            print("Nothing connected.")
-        return chosen, 0
-    print(
-        f"clients found: {', '.join(found)}. Nothing was written: name the ones to connect "
-        f"(`fachwerk-mcp init {found[0]}`), or use `--all` for all of them.",
-        file=sys.stderr,
+    others = [name for name in CLIENTS if name not in found]
+    hint = (
+        f"Not found on this machine: {', '.join(others)}; connect one anyway with `fachwerk-mcp init <client>`."
+        if others
+        else ""
     )
-    return [], 1
+    if _stdin_is_terminal() and not args.json:
+        chosen = _choose(found, project)
+        if not chosen:
+            print(f"Nothing connected. {hint}".strip())
+        return chosen, 0
+    listed = ", ".join(f"{name} ({install.how_found(name)})" for name in found)
+    _error(
+        args,
+        f"clients found: {listed}. No client was connected: name the ones to connect "
+        f"(`fachwerk-mcp init {found[0]}`), or use `--all` for all of them. {hint}".strip(),
+    )
+    return [], 2
 
 
-def _init(args: argparse.Namespace) -> int:
-    """Connect clients to the server for one project; 1 when one failed or nothing was named and nobody could be asked, 2 for an unknown client."""
-    project = (args.project or Path.cwd()).expanduser().resolve()
+def _project_refusal(project: Path, *, user: bool) -> str:
+    """Return why `init` does not work on this folder (empty: it does); a connection for every project (`--user`) does not depend on the folder being a project."""
+    return doctor.folder_problem(project, need_project=not user)
+
+
+def _environment_choice(
+    dirs: Dirs, project: Path, *, hatch: bool = False
+) -> Path | None:
+    """Ask the user, on a terminal, about the Python of the project when there is a reason to: none found (choose one; for a hatch project `hatch` says that hatch may be run to list its environments, else the user is asked), an activated one or one that an editor selected (fix it or keep following). An environment found in the project, with nothing that points to another one, raises no question: `doctor` says when that changes."""
+    if not wrapup.environment_found(dirs, project):
+        return wrapup.choose_python(dirs, project, hatch=hatch)
+    if wrapup.environment_of(dirs, project).kind == "activated":
+        return wrapup.choose_activated(dirs, project)
+    if wrapup.editor_selection(dirs, project) is not None:
+        return wrapup.choose_editor(dirs, project)
+    return None
+
+
+def _python_step(
+    dirs: Dirs, project: Path, args: argparse.Namespace
+) -> tuple[str, int]:
+    """Remember the Python of the project when the user gave it (`--python`) or chooses it now (on a terminal: none found, one that a client may override, or one activated); return the line that says so (empty: nothing was asked or given) and the exit status (2: the path does not name a Python)."""
+    given = args.python
+    if given is None and _stdin_is_terminal() and not args.json and not args.dry_run:
+        given = _environment_choice(dirs, project, hatch=args.hatch)
+    if given is None:
+        return "", 0
+    worked, line = wrapup.remember_python(dirs, project, given, dry_run=args.dry_run)
+    if not worked:
+        _error(args, line.removeprefix("error: "))
+    elif not args.json:
+        print(line)
+    return line, 0 if worked else 2
+
+
+def _editor_data(dirs: Dirs, project: Path) -> dict[str, str] | None:
+    """Return the environment an editor selected for the project when it differs from the one the server finds (for `--json`), else `None`."""
+    chosen = wrapup.editor_selection(dirs, project)
+    return (
+        None
+        if chosen is None
+        else {"editor": chosen.editor, "python": chosen.python, "source": chosen.source}
+    )
+
+
+def _init_data(
+    dirs: Dirs,
+    project: Path,
+    args: argparse.Namespace,
+    python: str,
+    outcomes: list[install.Outcome],
+) -> dict[str, object]:
+    """Return what `init` did and what is still to do, as data (for `--json`): `changed` is what this run wrote, `still_to_do` what stops the server from being ready, `notes` what does not stop it but is good to know (an environment an editor activates instead of the one found, for example)."""
+    checked = not args.no_check and not args.dry_run
+    env = wrapup.environment_of(dirs, project)
+    todo, notes = wrapup.todo_and_notes(
+        dirs,
+        project,
+        check=checked,
+        started=[
+            item.client
+            for item in outcomes
+            if item.status in (install.STATUS_DONE, install.STATUS_PRESENT)
+        ],
+        hatch=args.hatch,
+    )
+    return {
+        "project": str(project),
+        "dry_run": args.dry_run,
+        "environment": {
+            "python": env.python,
+            "found": wrapup.environment_found(dirs, project),
+            "found_by": env.kind,
+            "passed_over": skipped_project_environment(project, env),
+            "editor_selected": _editor_data(dirs, project),
+        },
+        "checked": checked,
+        "ready": checked and not todo and wrapup.all_connected(outcomes),
+        "changed": [
+            *(["python"] if python and not args.dry_run else []),
+            *(item.client for item in outcomes if item.status == install.STATUS_DONE),
+        ],
+        "reload": wrapup.reload_steps(outcomes),
+        "python_message": python,
+        "clients": [
+            {"client": item.client, "status": item.status, "text": item.text}
+            for item in outcomes
+        ],
+        "still_to_do": [
+            {"status": entry.status, "text": entry.text, "fix": list(entry.fix)}
+            for entry in todo
+        ],
+        "notes": [{"text": entry.text, "fix": list(entry.fix)} for entry in notes],
+    }
+
+
+def _print_lines(lines: list[str]) -> None:
+    """Print the lines when any of them says something."""
+    if any(lines):
+        print("\n".join(lines))
+
+
+def _argument_problem(args: argparse.Namespace, project: Path) -> str:
+    """Return what is wrong with the arguments of `init` (empty: nothing): an unknown client, `--all` together with names, a folder that is no project (Codex has one entry for all projects and needs none)."""
     unknown = [name for name in args.client if name not in CLIENTS]
     if unknown:
-        print(
-            f"error: unknown client {unknown[0]!r}; use one of {', '.join(CLIENTS)}",
-            file=sys.stderr,
+        return f"unknown client {unknown[0]!r}; use one of {', '.join(CLIENTS)}"
+    if args.all and args.client:
+        return (
+            "name the clients to connect, or use --all for every client found, not both"
         )
+    only_global = bool(args.client) and set(args.client) <= {"codex"}
+    return _project_refusal(project, user=args.user or only_global)
+
+
+def _print_editor_note(dirs: Dirs, project: Path) -> None:
+    """Say which environment a client started from an editor will use, when the editor selected another one than the server finds (a terminal has the menu for it instead)."""
+    text, steps = wrapup.editor_note(dirs, project)
+    if text:
+        print("\n".join([text, *(f"  {step}" for step in steps)]))
+
+
+def _init(dirs: Dirs, args: argparse.Namespace) -> int:
+    """Connect clients to the server for one project and say what is still to do; 1 when a client failed, 2 for a wrong argument (an unknown client, a folder that is no project, a path that is no Python, nothing named and nobody to ask)."""
+    project = (args.project or Path.cwd()).expanduser().resolve()
+    problem = _argument_problem(args, project)
+    if problem:
+        _error(args, problem)
         return 2
-    clients, status = _clients_to_connect(args)
-    if not clients:
+    line, status = _python_step(dirs, project, args)
+    if status:
+        return status
+    if args.dry_run and not args.json:
+        _print_editor_note(dirs, project)
+    clients: list[str] = []
+    status = 0
+    if args.python is None or args.client or args.all:
+        clients, status = _clients_to_connect(args, project)
+    if not clients and not line:
+        if status == 0 and not args.json and not args.no_check:
+            _print_lines(
+                wrapup.closing_lines(dirs, project, [], check=True, hatch=args.hatch)
+            )
         return status
     outcomes = [
         install.configure(
@@ -412,19 +642,122 @@ def _init(args: argparse.Namespace) -> int:
         )
         for client in clients
     ]
-    for outcome in outcomes:
-        print(f"{outcome.client}: {outcome.status}: {outcome.text}")
-    print(
-        f"Start the client in {project}; check the installation with `fachwerk-mcp doctor`."
-    )
+    if args.json:
+        print(json.dumps(_init_data(dirs, project, args, line, outcomes), indent=2))
+    else:
+        for outcome in outcomes:
+            print(f"{outcome.client}: {outcome.status}: {outcome.text}")
+        if args.dry_run:
+            print("Nothing was changed (dry run).")
+        else:
+            _print_lines(
+                wrapup.closing_lines(
+                    dirs,
+                    project,
+                    outcomes,
+                    check=not args.no_check,
+                    hatch=args.hatch,
+                )
+            )
     return 0 if all(outcome.ok for outcome in outcomes) else 1
+
+
+def _what_to_remove(
+    dirs: Dirs, args: argparse.Namespace, project: Path
+) -> tuple[list[str], bool] | None:
+    """Return the clients to take the entry out of and whether to forget the remembered Python: what was named, everything that exists (`--all`), or what the user picks on a terminal; `None` when nothing was named and nobody can be asked."""
+    if args.all:
+        return remove.with_entry(project), bool(remove.remembered_python(dirs, project))
+    if args.client or args.python:
+        return list(args.client), args.python
+    if _stdin_is_terminal() and not args.json:
+        return remove.ask(dirs, project)
+    return None
+
+
+def _remove(dirs: Dirs, args: argparse.Namespace) -> int:
+    """Take back what `init` wrote for one project: the entry of each client named (or found, with `--all`) and, with `--python`, the remembered Python; 1 when a step failed, 2 for a wrong argument or nothing named and nobody to ask."""
+    project = (args.project or Path.cwd()).expanduser().resolve()
+    problem = _remove_problem(args, project)
+    if problem:
+        _error(args, problem)
+        return 2
+    chosen = _what_to_remove(dirs, args, project)
+    if chosen is None:
+        _error(
+            args,
+            "name what to remove: a client (`fachwerk-mcp remove cursor`), `--python` for the remembered Python, or `--all` for everything init wrote",
+        )
+        return 2
+    clients, forget = chosen
+    outcomes = [
+        install.unconfigure(
+            client, project, user=args.user, force=args.force, dry_run=args.dry_run
+        )
+        for client in clients
+    ]
+    if forget:
+        outcomes.append(remove.forget_python(dirs, project, dry_run=args.dry_run))
+    if args.json:
+        print(
+            json.dumps(
+                {
+                    "project": str(project),
+                    "dry_run": args.dry_run,
+                    "removed": [
+                        item.client
+                        for item in outcomes
+                        if item.status == install.STATUS_REMOVED
+                    ],
+                    "results": [
+                        {
+                            "target": item.client,
+                            "status": item.status,
+                            "text": item.text,
+                        }
+                        for item in outcomes
+                    ],
+                },
+                indent=2,
+            )
+        )
+    else:
+        if not outcomes:
+            print("Nothing to remove.")
+        for item in outcomes:
+            print(f"{item.client}: {item.status}: {item.text}")
+        if args.dry_run:
+            print("Nothing was changed (dry run).")
+        elif any(
+            item.status == install.STATUS_REMOVED and item.client != remove.PYTHON
+            for item in outcomes
+        ):
+            print("Start the clients again so that they drop the server.")
+    return 0 if all(item.ok for item in outcomes) else 1
+
+
+def _remove_problem(args: argparse.Namespace, project: Path) -> str:
+    """Return what is wrong with the arguments of `remove` (empty: nothing): an unknown client, `--all` together with names, a project folder that does not exist."""
+    unknown = [name for name in args.client if name not in CLIENTS]
+    if unknown:
+        return f"unknown client {unknown[0]!r}; use one of {', '.join(CLIENTS)}"
+    if args.all and args.client:
+        return "name the clients to remove, or use --all for everything init wrote, not both"
+    if not project.is_dir():
+        return f"{project} is not a folder"
+    return ""
 
 
 def _doctor(dirs: Dirs, args: argparse.Namespace) -> int:
     """Print the report of `doctor` for one project; 1 when a check failed."""
     project = (args.project or Path.cwd()).expanduser().resolve()
-    checks = doctor.project_checks(project, dirs, start=not args.no_start)
-    print(doctor.render(project, checks))
+    checks = doctor.project_checks(
+        project, dirs, start=not args.no_start, hatch=args.hatch
+    )
+    if args.json:
+        print(json.dumps(doctor.as_data(project, checks), indent=2))
+    else:
+        print(doctor.render(project, checks))
     return doctor.exit_code(checks)
 
 
@@ -567,21 +900,23 @@ def main(argv: Sequence[str] | None = None) -> int:
         parser.print_help()
         return 0
     dirs = Dirs.from_environment(os.environ)
+    handler = {
+        "print-config": lambda _dirs, namespace: _print_config(namespace),
+        "init": _init,
+        "remove": _remove,
+        "token": _token,
+        "calls": _calls,
+        "doctor": _doctor,
+        "measure": _measure,
+        "config": settings_commands.run_config,
+        "gate": settings_commands.run_gate,
+        "stdio": _run_stdio,
+    }.get(args.command, _run_serve)
     try:
-        if args.command == "print-config":
-            return _print_config(args)
-        if args.command == "init":
-            return _init(args)
-        handler = {
-            "token": _token,
-            "calls": _calls,
-            "doctor": _doctor,
-            "measure": _measure,
-            "config": settings_commands.run_config,
-            "gate": settings_commands.run_gate,
-            "stdio": _run_stdio,
-        }.get(args.command, _run_serve)
         return handler(dirs, args)
     except SettingsError as error:
         print(f"error: {error}", file=sys.stderr)
         return 2
+    except KeyboardInterrupt:
+        print("\nInterrupted.", file=sys.stderr)
+        return 130  # the status a shell gives a program that Ctrl-C ended
