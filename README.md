@@ -97,4 +97,8 @@ The most relevant of 15 papers on coding agents, tools and cost. They are 2026 p
 - [Does a Language Server Save Tokens?](https://arxiv.org/abs/2608.13568) (Xu): "conditional and usually negative"; grep solved every multi-file rename. fachwerk-mcp answers from its own index, which the paper does not test.
 - [CodeAnchor](https://arxiv.org/abs/2606.26979) (Lin et al.): in a 20-task pilot, agents rarely used an optional call-graph tool. fachwerk-mcp loads its tools from the first turn.
 
+## Support the project
+
+fachwerk-mcp is an open-source project with no sponsor and no company behind it. If it helps you, a star on [GitHub](https://github.com/manfred-kaiser/fachwerk-mcp) is a thank-you and a motivation to keep developing tools like it. Bug reports and feedback on `init` are just as welcome.
+
 [Changelog](https://github.com/manfred-kaiser/fachwerk-mcp/blob/main/CHANGELOG.md) · Built on the official [MCP Python SDK](https://github.com/modelcontextprotocol/python-sdk). MIT licensed.
